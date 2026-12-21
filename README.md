@@ -1,4 +1,4 @@
-# Eternal Darkness World — 0.0.3 True Embodiment
+# Eternal Darkness World — 0.0.4 Character Forge
 
 Juego RPG de acción y fantasía oscura para Windows x64, independiente de EternalLab.
 Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
@@ -13,7 +13,7 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\Release\EternalDarknessWorld.exe
 ```
 
-El workflow **EDW Windows Local** usa un runner self-hosted Windows X64 registrado en este repositorio. Compila y prueba en `D:\actions-runner-edw\EternalDarknessWorld\build` y copia el ejecutable verificado a `D:\actions-runner-edw\EternalDarknessWorld\EternalDarknessWorld.exe`. No instala ni reemplaza EternalLab. Cierra el juego antes de actualizar el ejecutable. La prueba de simulación también puede ejecutarse independientemente en Linux con C++20.
+El workflow **EDW Windows Local** usa un runner self-hosted Windows X64 registrado en este repositorio. Compila y prueba en `D:\actions-runner-edw\EternalDarknessWorld\build-native` y copia el ejecutable verificado a `D:\actions-runner-edw\EternalDarknessWorld\EternalDarknessWorld.exe`. No instala ni reemplaza EternalLab. Cierra el juego antes de actualizar el ejecutable. La prueba de simulación también puede ejecutarse independientemente en Linux con C++20.
 
 ## Jugar
 - Enter: comenzar/continuar. Esc: pausa/continuar (salir en menú inicial).
@@ -46,3 +46,6 @@ Los 24 binarios ECC14 originales del JAR suministrado se encuentran en assets/lo
 - F9: ojos procedurales opcionales sobre la superficie de la cabeza.
 - F10: mostrar/ocultar la guía de personalización.
 El cuerpo masculino blanco se inicia por defecto. Se conservan las animaciones de marcha, carrera y salto, y el ajuste de altura de los pies. La adaptación de ropa es rígida por huesos: aún no incluye el sistema original de deformación corporal, dibujo de facciones ni corrección completa de intersecciones de prendas. Los ojos son una aproximación nativa; no se extrae una malla original de ojos. El directorio assets/lowpoly debe permanecer junto al ejecutable. El modelo cúbico de 0.0.2 se conserva como referencia de rig, no como malla visible.
+
+## Character Forge (0.0.4)
+Enter en el menú abre el creador; F2 permite editar durante el juego. La interfaz nativa original separa Cuerpo, Forma, Rostro y Estilo. Permite elegir los 10 cuerpos, 8 peinados, 6 prendas (3 por categoría corporal), colores de piel, cabello, ropa e iris; modificar altura, constitución, hombros, cintura, caderas, cabeza, brazos y piernas, además de tamaño/separación de ojos. Arrastra para rotar el modelo; rueda para acercar; botón de vista de rostro, selección aleatoria, restablecer y cancelar. Guardar y jugar escribe character.edw junto al ejecutable y lo restaura al abrir la aplicación. Las modificaciones de proporciones son visuales y se aplican al cuerpo, pivotes y accesorios; la física del jugador aún conserva su volumen base. La interfaz no reproduce el diseño de otro videojuego. La carpeta build-native evita reutilizar la caché CMake de la instalación movida.

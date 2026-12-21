@@ -27,7 +27,7 @@ jobs:
           @echo off
           setlocal
           set "DEST=D:\actions-runner-edw\EternalDarknessWorld"
-          set "BUILD=%DEST%\build"
+          set "BUILD=%DEST%\build-native"
           if not exist "%DEST%" mkdir "%DEST%"
           if errorlevel 1 exit /b 1
           cmake -S "%GITHUB_WORKSPACE%" -B "%BUILD%" -G "Visual Studio 17 2022" -A x64
