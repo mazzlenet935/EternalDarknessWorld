@@ -22,6 +22,7 @@
 #include "LowPoly.h"
 #include "Appearance.h"
 #include "Identity.h"
+#include "OriginalParts.h"
 #include "CreatorUI.h"
 #include <type_traits>
 using Microsoft::WRL::ComPtr;
@@ -179,7 +180,9 @@ static void randomIdentity(std::mt19937& rng){
     if(!identityCatalog)return;
     auto choose=[&](size_t n){return std::uniform_int_distribution<size_t>(0,n)(rng);};
     for(size_t i=0;i<identity::faceSlots;++i)identityLook.face[i]=i<4?choose(identityCatalog->faces[i].size()):0;
-    for(size_t i=0;i<identity::partSlots;++i)identityLook.part[i]=0;
+    for(size_t i=0;i<identity::partSlots;++i){identityLook.part[i]=0;identityLook.partColor[i]=0;}
+    // Keep random outfits practical: occasionally add small head or body ornaments.
+    for(size_t i:{size_t(5),size_t(8),size_t(9),size_t(10),size_t(14),size_t(15)})if(choose(3)==0)identityLook.part[i]=choose(identityCatalog->parts[i].size());
     identityLook.voice=choose(identityCatalog->voices.size());
     identityLook.nose=std::uniform_real_distribution<float>(.85f,1.15f)(rng);
 }
@@ -220,12 +223,19 @@ static void avatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly
         if(clothChoice&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(appearance::clothPalette[look.clothColor]));}
         if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hair[hairChoice-1],material(appearance::hairPalette[look.hairColor]));
         if(identityCatalog){
+            static size_t fitBody=999;static std::array<size_t,identity::partSlots> fittedChoice{};
+            static std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
+            if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i]){
                 const auto& part=identityCatalog->parts[i][identityLook.part[i]-1];
-                for(auto& t:part.triangles){
+                if(part.fittedSlot>=0&&fittedChoice[i]!=identityLook.part[i]){
+                    fittedChoice[i]=identityLook.part[i];fittedMeshes[i]=original::fit(part,body);
+                }
+                const auto& triangles=part.fittedSlot>=0?fittedMeshes[i]:part.triangles;
+                for(auto& t:triangles){
                     auto a=worldPoint(appearance::point(matrices,t.bone,t.points[0],look)),b=worldPoint(appearance::point(matrices,t.bone,t.points[1],look)),c=worldPoint(appearance::point(matrices,t.bone,t.points[2],look));
-                    auto n=lowpoly::unit(lowpoly::cross(blank::sub(b,a),blank::sub(c,a)));float light=.55f+.45f*std::abs(n.y);
-                    tri(v,a,b,c,material(blank::mul(t.color,light)));
+                    auto n=lowpoly::unit(lowpoly::cross(blank::sub(b,a),blank::sub(c,a)));float light=.50f+.50f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
+                    tri(v,a,b,c,material(blank::mul(original::tint(t.color,identityLook.partColor[i]),light)));
                 }
             }
             static size_t cachedBody=999;static std::array<size_t,identity::faceSlots> cached{};
@@ -257,7 +267,7 @@ static bool keys[256]{},jumpRequest=false,firstPerson=false,debug=false,focused=
 static enum class Mode{Menu,Playing,Paused,Creator} mode=Mode::Menu;
 static UINT width=1280,height=720;static float yaw=0,pitch=.24f;static bool magicRequest=false,slashRequest=false;
 static void capture(HWND hwnd,bool on);
-enum class Action{Tab,Sub,CatalogPrev,CatalogNext,ChooseFace,ChoosePart,ChooseMotion,ChooseVoice,VoicePlay,Body,Hair,Cloth,Skin,HairColor,ClothColor,EyeColor,Eyes,Slider,Random,Reset,Save,Cancel,Focus,Undo,Redo,RotateLeft,RotateRight,ResetCamera};
+enum class Action{Tab,Sub,CatalogPrev,CatalogNext,ChooseFace,ChoosePart,PartColor,ChooseMotion,ChooseVoice,VoicePlay,Body,Hair,Cloth,Skin,HairColor,ClothColor,EyeColor,Eyes,Slider,Random,Reset,Save,Cancel,Focus,Undo,Redo,RotateLeft,RotateRight,ResetCamera};
 struct Hit {float x,y,w,h;Action action;size_t value;};
 static std::vector<Hit> hits;
 static Mode creatorReturn=Mode::Menu;
@@ -277,6 +287,7 @@ static void selectCategory(size_t cat){
     if(cat==creator::Face)nav.choose(0,identityLook.face[0]);
     if(cat==creator::Marks)nav.choose(0,identityLook.face[4]);
     if(cat==creator::Accessories)nav.choose(0,identityLook.part[5]);
+    if(cat==creator::Equipment)nav.choose(0,identityLook.part[11]);
     if(cat==creator::Voice)nav.choose(0,identityLook.motion);
 }
 static void chooseSub(size_t sub){
@@ -285,7 +296,7 @@ static void chooseSub(size_t sub){
     if(nav.category==creator::Marks)selected=identityLook.face[creator::faceSlot(nav)];
     if(nav.category==creator::Hair&&sub==1)selected=identityLook.part[4];
     if(nav.category==creator::Clothes&&sub>0)selected=identityLook.part[creator::partSlot(nav)];
-    if(nav.category==creator::Accessories)selected=identityLook.part[creator::partSlot(nav)];
+    if(nav.category==creator::Accessories||nav.category==creator::Equipment)selected=identityLook.part[creator::partSlot(nav)];
     if(nav.category==creator::Voice&&sub==0)selected=identityLook.motion;
     nav.choose(sub,selected);catalogCount=0;hits.clear();
 }
@@ -322,6 +333,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
         case Action::CatalogNext:nav.move(1,catalogCount);hits.clear();break;
         case Action::ChooseFace:remember();identityLook.face[creator::faceSlot(nav)]=h.value;break;
         case Action::ChoosePart:remember();identityLook.part[creator::partSlot(nav)]=h.value;break;
+        case Action::PartColor:remember();identityLook.partColor[creator::partSlot(nav)]=h.value;break;
         case Action::ChooseMotion:remember();identityLook.motion=h.value;break;
         case Action::ChooseVoice:remember();identityLook.voice=h.value;voiceSound(2);break;
         case Action::VoicePlay:voiceSound(h.value);break;
@@ -489,19 +501,25 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(">",x+.57f,-.36f,.11f,.10f,Action::CatalogNext,0,false,nav.page+1<Browser::pages(catalogCount));
         const std::string name=selected?items[selected-1].name:"NINGUNO";
         label("ACTUAL: "+name,x,-.52f,w,.06f,gold,.011f);
-        label(std::to_string(items.size())+" OPCIONES",x,-.63f,w,.05f,muted,.010f);
+        if constexpr(std::is_same_v<std::decay_t<decltype(items[0])>,identity::Part>){
+            size_t slot=partSlot(nav),tint=identityLook.partColor[slot];
+            button("ORIG",x,-.605f,.08f,.105f,Action::PartColor,0,tint==0,selected!=0);
+            for(size_t k=0;k<8;++k){float xx=x+.087f+.074f*float(k),ww=.068f,hh=.105f;
+                tile(xx,-.605f,ww,hh,tint==k+1,selected!=0);rect(v,xx+.006f,-.617f,ww-.012f,hh-.024f,material(appearance::clothPalette[k]));if(selected)hits.push_back({xx,-.605f,ww,hh,Action::PartColor,k+1});
+            }
+        }else label(std::to_string(items.size())+" OPCIONES",x,-.63f,w,.05f,muted,.010f);
     };
     // Framing, dark lacquer surfaces and restrained jade/gold accents.
     rect(v,-1,1,2,.18f,ink);rect(v,-1,.82f,2,.004f,gold);
     label("ETERNAL DARKNESS WORLD",-.96f,.956f,1.15f,.071f,gold,.018f);
     label("CREACION DE PERSONAJE",-.96f,.874f,1.05f,.048f,muted,.011f);
-    label("0.0.5.1",.78f,.936f,.17f,.06f,muted,.013f,true);
+    label("0.0.5.2",.78f,.936f,.17f,.06f,muted,.013f,true);
     rect(v,-1,.816f,railRight+1,1.596f,panel);
     rect(v,railRight,.816f,.004f,1.596f,line);
     rect(v,panelLeft,.816f,1-panelLeft,1.596f,panel);
     rect(v,panelLeft,.816f,.004f,1.596f,line);
     for(size_t i=0;i<CategoryCount;++i){
-        float yy=.73f-float(i)*.156f;bool sel=i==nav.category;
+        float yy=.73f-float(i)*.143f;bool sel=i==nav.category;
         if(sel||contains(-.965f,yy,.25f,.132f))rect(v,-.965f,yy,.25f,.132f,sel?active:hover);
         rect(v,-.965f,yy,.005f,.132f,sel?gold:line);
         label(labels[i],-.939f,yy-.036f,.211f,.067f,sel?gold:white,.013f);
@@ -540,7 +558,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         }else catalogGrid(identityCatalog->parts[partSlot(nav)],identityLook.part[partSlot(nav)],Action::ChoosePart,false);
     }else if(nav.category==Accessories){
         // Short labels keep all accessory slots reachable.
-        subs({"OREJAS","COLA","ALAS","GORRO","CABEZA","CUERPO"});
+        subs({"OREJAS","COLA","ALAS","GORROS","CABEZA","CUERPO"});
+        catalogGrid(identityCatalog->parts[partSlot(nav)],identityLook.part[partSlot(nav)],Action::ChoosePart,false);
+    }else if(nav.category==Equipment){
+        subs({"MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR"});
         catalogGrid(identityCatalog->parts[partSlot(nav)],identityLook.part[partSlot(nav)],Action::ChoosePart,false);
     }else{
         subs({"ANIMACIONES","VOCES"});
@@ -574,7 +595,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.5.1 Lunar Forge",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.5.2 Wanderer Collection",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -582,6 +603,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         auto gameDirectory=std::filesystem::path(exePath).parent_path();
         appearanceFile=gameDirectory/L"character.edw";
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
+        original::append(*identityCatalog);
         {std::ifstream saved(appearanceFile);if(appearance::read(saved,look))identity::read(saved,identityLook,*identityCatalog);}
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);World world;auto scene=scenery(world);std::vector<Vertex> v;v.reserve(scene.size()+20000);
@@ -625,7 +647,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"LUNAR FORGE 0.0.5.1",.13f,.012f,aspect,violet);
+                centered(v,"WANDERER COLLECTION 0.0.5.2",.13f,.012f,aspect,violet);
                 centered(v,mode==Mode::Menu?"ENTER - CREAR PERSONAJE":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
                 centered(v,"WASD SPACE SHIFT F5 - F2 PERSONAJE",-.22f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);

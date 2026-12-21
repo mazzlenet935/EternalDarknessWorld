@@ -4,8 +4,8 @@ namespace edw::creator {
 inline constexpr float railRight=-.68f, panelLeft=.24f, headerBottom=.82f, footerTop=-.78f;
 inline constexpr float sliderX=.30f, sliderW=.61f;
 inline constexpr size_t pageSize=12;
-enum Category : size_t {Body,Shape,Face,Marks,Hair,Clothes,Accessories,Voice,CategoryCount};
-inline constexpr const char* labels[]={"CUERPO","PROPORCIONES","ROSTRO","MARCAS","CABELLO","VESTIMENTA","ACCESORIOS","VOZ Y ANIM."};
+enum Category : size_t {Body,Shape,Face,Marks,Hair,Clothes,Accessories,Equipment,Voice,CategoryCount};
+inline constexpr const char* labels[]={"CUERPO","PROPORCIONES","ROSTRO","MARCAS","CABELLO","VESTIMENTA","ACCESORIOS","EQUIPO","VOZ Y ANIM."};
 struct Browser {
     size_t category=Body, sub=0,page=0;
     void open(size_t c){category=std::min(c,size_t(CategoryCount-1));sub=0;page=0;}
@@ -32,5 +32,5 @@ struct History{
 };
 inline float slider(float x,float lo,float hi){return lo+(hi-lo)*std::clamp((x-sliderX)/sliderW,0.f,1.f);}
 inline size_t faceSlot(const Browser& b){return b.category==Marks?3+b.sub+1:b.sub;}
-inline size_t partSlot(const Browser& b){return b.category==Hair?4:b.category==Clothes?b.sub-1:5+b.sub;}
+inline size_t partSlot(const Browser& b){return b.category==Hair?4:b.category==Clothes?b.sub-1:b.category==Equipment?11+b.sub:5+b.sub;}
 }

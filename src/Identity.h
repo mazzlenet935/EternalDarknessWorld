@@ -2,9 +2,9 @@
 #include "Appearance.h"
 #include <functional>
 namespace edw::identity {
-inline constexpr size_t faceSlots=7,partSlots=11;
+inline constexpr size_t faceSlots=7,legacyPartSlots=11,partSlots=16;
 inline constexpr const char* faceLabels[]={"OJOS","IRIS","CEJAS","BOCA","TATUAJE","MARCA","ADORNO"};
-inline constexpr const char* partLabels[]={"SUPERIOR","PANTALON","CALZADO","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO"};
+inline constexpr const char* partLabels[]={"SUPERIOR","PANTALON","CALZADO","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR"};
 struct Reader {
     std::ifstream f;
     explicit Reader(const std::filesystem::path& p,const char* magic):f(p,std::ios::binary){
@@ -18,7 +18,7 @@ struct Reader {
 struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
 struct Triangle{int bone;std::array<Vec,3> points;Vec color;};
-struct Part{std::string name;std::vector<Triangle> triangles;};
+struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};};
 struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};
 struct Motion{std::string name;float length;std::vector<Track> tracks;
     blank::Pose sample(float seconds)const{
@@ -52,23 +52,24 @@ struct Catalog{
     }
 };
 struct Selection{
-    std::array<size_t,faceSlots> face{};std::array<size_t,partSlots> part{};size_t motion{},voice{};
+    std::array<size_t,faceSlots> face{};std::array<size_t,partSlots> part{},partColor{};size_t motion{},voice{};
     float nose=1;
     bool operator==(const Selection&)const=default;
 };
 inline void validate(Selection& x,const Catalog& c){
     for(size_t i=0;i<faceSlots;++i)if(x.face[i]>c.faces[i].size())x.face[i]=0;
-    for(size_t i=0;i<partSlots;++i)if(x.part[i]>c.parts[i].size())x.part[i]=0;
+    for(size_t i=0;i<partSlots;++i){if(x.part[i]>c.parts[i].size())x.part[i]=0;if(x.partColor[i]>8)x.partColor[i]=0;}
     if(x.motion>c.motions.size())x.motion=0;if(x.voice>c.voices.size())x.voice=0;
     if(!std::isfinite(x.nose)||x.nose<.7f||x.nose>1.3f)x.nose=1;
 }
 inline void write(std::ostream& f,const Selection& x){
-    f<<"EDW_IDENTITY_1 "<<x.motion<<' '<<x.voice<<' '<<x.nose<<' ';
-    for(auto n:x.face)f<<n<<' ';for(auto n:x.part)f<<n<<' ';f<<'\n';
+    f<<"EDW_IDENTITY_2 "<<x.motion<<' '<<x.voice<<' '<<x.nose<<' ';
+    for(auto n:x.face)f<<n<<' ';for(auto n:x.part)f<<n<<' ';for(auto n:x.partColor)f<<n<<' ';f<<'\n';
 }
 inline bool read(std::istream& f,Selection& x,const Catalog& c){
-    Selection s;std::string tag;if(!(f>>tag>>s.motion>>s.voice>>s.nose)||tag!="EDW_IDENTITY_1")return false;
-    for(auto& n:s.face)if(!(f>>n))return false;for(auto& n:s.part)if(!(f>>n))return false;
+    Selection s;std::string tag;if(!(f>>tag>>s.motion>>s.voice>>s.nose)||(tag!="EDW_IDENTITY_1"&&tag!="EDW_IDENTITY_2"))return false;
+    for(auto& n:s.face)if(!(f>>n))return false;for(size_t i=0,n=tag=="EDW_IDENTITY_1"?legacyPartSlots:partSlots;i<n;++i)if(!(f>>s.part[i]))return false;
+    if(tag=="EDW_IDENTITY_2")for(auto& n:s.partColor)if(!(f>>n))return false;
     validate(s,c);x=s;return true;
 }
 inline bool depth(const lowpoly::Mesh& mesh,int bone,float x,float y,float& z){
