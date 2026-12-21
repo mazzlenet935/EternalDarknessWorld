@@ -1,0 +1,37 @@
+# Eternal Darkness World — 0.0.1 Genesis
+
+Juego RPG de acción y fantasía oscura para Windows x64, independiente de EternalLab.
+Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
+
+## Compilación
+Requisitos: Visual Studio 2022 con Desarrollo para el escritorio con C++, Windows SDK y CMake 3.21+.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+.\build\Release\EternalDarknessWorld.exe
+```
+
+El workflow **Genesis Windows** compila, ejecuta los tests y empaqueta el ejecutable como artifact.
+No instala ni reemplaza EternalLab. La prueba de simulación también puede ejecutarse independientemente en Linux con C++20.
+
+## Jugar
+- Enter: comenzar/continuar. Esc: pausa/continuar (salir en menú inicial).
+- WASD: movimiento relativo a la cámara. Shift: correr. Espacio: saltar.
+- Ratón: cámara orbital. F5: primera/tercera persona. Alt: liberar/capturar ratón.
+- Clic izquierdo: efecto mágico. Clic derecho: efecto de espada.
+- F3: FPS y triángulos. Alt+F4: cerrar.
+
+## Estado de Genesis
+Escena de ruinas original generada por código, cámara con evitación básica de pilares,
+personaje provisional formado por primitivas, iluminación por cara, niebla, suelo ondulado,
+colisión AABB contra ruinas, salto y gravedad, menú y HUD básico.
+El backend usa swapchain de doble buffer, profundidad, shaders HLSL, sincronización GPU
+con fence y redimensionamiento de ventana. Hay fallback WARP si no se crea dispositivo hardware.
+La simulación se actualiza a 120 Hz de paso fijo.
+
+Limitaciones: el arte es provisional; las barras del HUD son visuales y los ataques no infligen
+daño todavía. No hay importador GLTF/FBX, enemigos, interacción E, guardado, sombras dinámicas,
+materiales PBR o sistema de actualizaciones instalado. La sincronización por fotograma prioriza
+correctitud inicial sobre rendimiento óptimo; se reemplazará por frames en vuelo.
