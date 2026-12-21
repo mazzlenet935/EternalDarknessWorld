@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <memory>
+#include "VoxelWorld.h"
 namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
@@ -12,7 +14,10 @@ struct World {
     bool grounded=true;
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{};
     std::vector<Box> obstacles;
-    World() {
+    std::unique_ptr<voxel::Terrain> terrain;
+    bool flying=false;
+    World(bool voxels=false) {
+        if(voxels){terrain=std::make_unique<voxel::Terrain>();terrain->generate();player={.5f,5.f,.5f};return;}
         for(int i=0;i<7;++i) {
             float z=6.f+i*3.1f;
             obstacles.push_back({{-4.2f,0,z},{1.15f,3.2f,1.15f}});
@@ -23,7 +28,20 @@ struct World {
         obstacles.push_back({{7,0,20},{2.3f,1.4f,2}});
         player.y=ground(0,0);
     }
+    bool collides(float x,float y,float z)const {
+        if(!terrain)return false;
+        int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+1.69f)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
+        for(int a=x0;a<=x1;++a)for(int b=y0;b<=y1;++b)for(int c=z0;c<=z1;++c){
+            voxel::I p{a,b,c};if(a<voxel::Min||a>=voxel::Max||c<voxel::Min||c>=voxel::Max||b<voxel::Bottom)return true;
+            if(!voxel::solid(terrain->get(p)))continue;auto it=terrain->matter.find(p);if(it==terrain->matter.end())return true;
+            auto lo=[](float q,int n){return std::clamp(int(std::floor((q-n)*16)),0,15);};
+            for(int i=lo(x-.31f,a);i<=lo(x+.31f-.001f,a);++i)for(int j=lo(y+.015f,b);j<=lo(y+1.69f,b);++j)for(int k=lo(z-.31f,c);k<=lo(z+.31f-.001f,c);++k)
+                if(it->second.test(voxel::idx(i,j,k)))return true;
+        }
+        return false;
+    }
     bool blocked(float x,float z) const {
+        if(terrain)return x<voxel::Min+.34f||x>=voxel::Max-.34f||z<voxel::Min+.34f||z>=voxel::Max-.34f||(!flying&&collides(x,player.y,z));
         if(std::abs(x)>39 || std::abs(z)>39) return true;
         for(auto& b:obstacles)
             if(std::abs(x-b.p.x)<b.size.x*.5f+.34f &&
@@ -46,6 +64,17 @@ struct World {
         if(!blocked(player.x,player.z+dz*speed*dt)) player.z+=dz*speed*dt;
         if(in.jump&&grounded){vy=5.1f;grounded=false;}
         float previousY=player.y;
+        if(terrain){
+            if(flying){vy=0;grounded=false;}
+            else{
+                vy-=13.5f*dt;float next=player.y+vy*dt;
+                if(collides(player.x,next,player.z)){
+                    float lo=0,hi=1;for(int i=0;i<12;++i){float m=(lo+hi)*.5f;if(collides(player.x,player.y+(next-player.y)*m,player.z))hi=m;else lo=m;}
+                    player.y+=(next-player.y)*lo;grounded=vy<0;if(grounded&&!terrain->creative&&vy<-9)terrain->health=std::max(0.f,terrain->health-(-vy-9)*.6f);vy=0;
+                }else{player.y=next;grounded=collides(player.x,player.y-.025f,player.z);}
+                if(player.y<voxel::Bottom){player={.5f,5.f,.5f};vy=0;}
+            }
+        }else{
         vy-=13.5f*dt; player.y+=vy*dt;
         float floor=ground(player.x,player.z);
         for(auto& b:obstacles) {
@@ -56,6 +85,7 @@ struct World {
         }
         grounded=player.y<=floor;
         if(grounded){player.y=floor;vy=0;}
+        }
         float moved=std::hypot(player.x-lastX,player.z-lastZ);
         float drive=dt>0?std::clamp(moved/(speed*dt),0.f,1.f):0.f;
         float alpha=1.f-std::exp(-12.f*dt);

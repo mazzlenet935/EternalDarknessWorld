@@ -1,0 +1,159 @@
+#pragma once
+#include <array>
+#include <bitset>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+#include <string>
+#include <fstream>
+#include <limits>
+namespace edw::voxel {
+constexpr int CS=16, Side=96, Min=-48, Max=48, Bottom=-100, Top=400, Micro=16, Units=4096, Layers=33;
+enum Block:uint8_t{Air,Grass,Dirt,Stone,Wood,Leaves,Sand,Brick,Glass,Water,Bedrock,Planks,Path,Snow,Clay,Lava,Door,Fence};
+struct I{int x{},y{},z{};bool operator==(const I&)const=default;};
+inline I operator+(I a,I b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+struct Hash{size_t operator()(I p)const noexcept{return size_t(uint32_t(p.x)*73856093u ^ uint32_t(p.y)*19349663u ^ uint32_t(p.z)*83492791u);}};
+constexpr I directions[]={{-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+inline int floorDiv(int x){return x>=0?x/16:(x-15)/16;}
+inline int local(int x){return x-floorDiv(x)*16;}
+inline int idx(int x,int y,int z){return x+16*y+256*z;}
+inline bool inside(I p){return p.x>=Min&&p.x<Max&&p.z>=Min&&p.z<Max&&p.y>=Bottom&&p.y<=Top;}
+inline bool liquid(Block b){return b==Water||b==Lava;}
+inline bool solid(Block b){return b!=Air&&!liquid(b)&&b!=Leaves;}
+inline const char* names[]={"AIRE","GRASS BLOCK","TIERRA","STONE","MADERA","HOJAS","ARENA","LADRILLO","CRISTAL","AGUA","BEDROCK","TABLONES","CAMINO","NIEVE","ARCILLA","LAVA","PUERTA","VALLA"};
+inline float hardness(Block b){switch(b){case Stone:return 1.5f;case Brick:return 2.6f;case Grass:return .6f;case Wood:case Planks:return 1.2f;case Glass:return .45f;case Bedrock:return 1e6f;default:return .65f;}}
+struct Quad{std::array<float,3> p; float u,v;uint8_t axis,side;Block type;};
+struct Chunk{std::array<uint8_t,Units> cells{};std::vector<Quad> mesh;bool dirty=true;int count=0;};
+struct Hit{I cell{},previous{},micro{},previousMicro{};Block type=Air;bool hit=false;};
+struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;};
+class Terrain{
+public:
+ uint32_t seed=12345;std::unordered_map<I,Chunk,Hash> chunks;
+ // A set bit means solid matter; unmodified blocks use no per-cell allocation.
+ std::unordered_map<I,std::bitset<Units>,Hash> matter;
+ std::unordered_map<I,uint8_t,Hash> fluid;
+ std::unordered_map<I,float,Hash> stability,critical;
+ std::unordered_set<I,Hash> altered,queued;
+ std::deque<I> wakeQueue;
+ std::array<int64_t,18> stock{};std::vector<Mob> mobs;
+ int food=3;int selected=Grass;int microSize=4;bool creative=true,microMode=false;float clock=0,health=20,hunger=20,xp=0;
+ static I chunk(I p){return {floorDiv(p.x),floorDiv(p.y),floorDiv(p.z)};}
+ static int index(I p){return idx(local(p.x),local(p.y),local(p.z));}
+ Block get(I p)const{if(!inside(p))return Air;auto it=chunks.find(chunk(p));return it==chunks.end()?Air:Block(it->second.cells[index(p)]);}
+ float integrity(I p)const{auto it=matter.find(p);return it==matter.end()?(get(p)!=Air?1.f:0.f):float(it->second.count())/Units;}
+ bool occupied(I p,I m)const{if(!solid(get(p)))return false;auto it=matter.find(p);return it==matter.end()||it->second.test(idx(m.x,m.y,m.z));}
+ bool solidAt(float x,float y,float z)const{
+    I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};if(!inside(p))return p.y<Bottom||p.x<Min||p.x>=Max||p.z<Min||p.z>=Max;
+    auto micro=[&](float v,int a){return std::clamp(int((v-a)*16),0,15);};return occupied(p,{micro(x,p.x),micro(y,p.y),micro(z,p.z)});
+ }
+ void dirty(I p){auto c=chunk(p);if(auto it=chunks.find(c);it!=chunks.end())it->second.dirty=true;for(auto d:directions){auto q=chunk(p+d);if(q!=c)if(auto it=chunks.find(q);it!=chunks.end())it->second.dirty=true;}}
+ void raw(I p,Block b){if(!inside(p))return;auto key=chunk(p);auto it=chunks.find(key);if(it==chunks.end()){if(!b)return;it=chunks.try_emplace(key).first;}auto& c=it->second;auto& a=c.cells[index(p)];if(a==b)return;c.count+=(b!=Air)-(a!=Air);a=b;c.dirty=true;dirty(p);}
+ void enqueue(I p){if(inside(p)&&get(p)!=Air&&queued.insert(p).second)wakeQueue.push_back(p);}
+ void wake(I p){for(int y=0;y<=20;++y){I q=p+I{0,y,0};if(y>1&&get(q)==Air)break;enqueue(q);for(auto d:directions)enqueue(q+d);}}
+ void set(I p,Block b){if(!inside(p)||get(p)==Bedrock||b==Bedrock)return;raw(p,b);matter.erase(p);fluid.erase(p);if(liquid(b))fluid[p]=8;altered.insert(p);stability.erase(p);critical.erase(p);wake(p);}
+ uint32_t hash(int x,int z)const{uint32_t h=uint32_t(x)*374761393u+uint32_t(z)*668265263u+seed*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
+ float noise(float x,float z,int s)const{int a=int(std::floor(x/s)),b=int(std::floor(z/s));float u=x/s-a,v=z/s-b;u=u*u*(3-2*u);v=v*v*(3-2*v);auto r=[&](int i,int j){return float(hash(i,j)&65535)/65535;};return (r(a,b)*(1-u)+r(a+1,b)*u)*(1-v)+(r(a,b+1)*(1-u)+r(a+1,b+1)*u)*v;}
+ static constexpr int SurfaceY=4;
+ static constexpr float BlockMeters=1.f;
+ int elevation(int,int)const{return SurfaceY+1;}
+ Block surface(int,int)const{return Grass;}
+ void generate(uint32_t s=12345){
+    seed=s;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();
+    // Flat world: exactly 36 horizontal columns, with independently allocated vertical chunks.
+    for(int cz=-3;cz<3;++cz)for(int cx=-3;cx<3;++cx)
+      for(int cy=floorDiv(Bottom);cy<=floorDiv(SurfaceY);++cy){
+        auto& c=chunks[{cx,cy,cz}];
+        for(int y=0;y<CS;++y){int wy=cy*CS+y;if(wy<Bottom||wy>SurfaceY)continue;
+          Block b=wy==Bottom?Bedrock:wy==SurfaceY?Grass:Stone;
+          for(int z=0;z<CS;++z)for(int x=0;x<CS;++x)c.cells[idx(x,y,z)]=b;
+          c.count+=CS*CS;
+        }
+      }
+    food=3;stock.fill(0);stock[Grass]=stock[Stone]=8*Units;
+ }
+ Block topBlock(int x,int z)const{
+    for(int cy=floorDiv(Top);cy>=floorDiv(Bottom);--cy){auto it=chunks.find({floorDiv(x),cy,floorDiv(z)});if(it==chunks.end()||!it->second.count)continue;for(int y=15;y>=0;--y){auto b=Block(it->second.cells[idx(local(x),y,local(z))]);if(b!=Air)return b;}}return Air;
+ }
+ float floorBelow(float x,float y,float z)const{
+    int bx=int(std::floor(x)),bz=int(std::floor(z));for(int by=std::min(Top,int(std::floor(y)));by>=Bottom;--by)if(solid(get({bx,by,bz})))return float(by+1);return Bottom;
+ }
+ Hit ray(float x,float y,float z,float dx,float dy,float dz,float length=6)const{
+    Hit hit;I prev{},pm{};for(float t=0;t<=length;t+=.025f){
+      float a=x+dx*t,b=y+dy*t,c=z+dz*t;I p{int(std::floor(a)),int(std::floor(b)),int(std::floor(c))};
+      I m{std::clamp(int((a-p.x)*16),0,15),std::clamp(int((b-p.y)*16),0,15),std::clamp(int((c-p.z)*16),0,15)};
+      I global{p.x*16+m.x,p.y*16+m.y,p.z*16+m.z};auto id=get(p);
+      if(id!=Air&&(liquid(id)||id==Leaves||occupied(p,m)))return {p,prev,m,pm,id,true};
+      prev=p;pm=global;
+    }return hit;
+ }
+ bool mine(const Hit& h,int radius=4){
+    if(!h.hit||h.type==Bedrock||liquid(h.type)||get(h.cell)!=h.type)return false;
+    auto& mask=matter.try_emplace(h.cell,std::bitset<Units>{}.set()).first->second;int removed=0;
+    for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x){int a=x-h.micro.x,b=y-h.micro.y,c=z-h.micro.z,n=idx(x,y,z);if(a*a+b*b+c*c<=radius*radius&&mask.test(n)){mask.reset(n);++removed;}}
+    if(!removed)return false;stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
+    if(mask.none()){raw(h.cell,Air);matter.erase(h.cell);}wake(h.cell);return true;
+ }
+ bool place(const Hit& h,Block b,bool micro,int size){
+    if(!h.hit||b==Air||b==Bedrock||b>Fence)return false;
+    I p=h.previous;if(micro){if(liquid(b))return false;auto g=h.previousMicro;p={floorDiv(g.x),floorDiv(g.y),floorDiv(g.z)};if(!inside(p)||p.y>=Top)return false;Block old=get(p);if(old!=Air&&old!=b)return false;if(old!=Air&&!matter.contains(p))return false;
+      auto mask=old==Air?std::bitset<Units>{}:matter.at(p);size=std::clamp(size,1,16);int sx=local(g.x)/size*size,sy=local(g.y)/size*size,sz=local(g.z)/size*size;int added=0;
+      for(int z=sz;z<std::min(16,sz+size);++z)for(int y=sy;y<std::min(16,sy+size);++y)for(int x=sx;x<std::min(16,sx+size);++x)if(!mask.test(idx(x,y,z))){mask.set(idx(x,y,z));++added;}
+      if(!added||(!creative&&stock[b]<added))return false;if(!creative)stock[b]-=added;raw(p,b);if(mask.all())matter.erase(p);else matter[p]=mask;if(liquid(b))fluid[p]=8;altered.insert(p);dirty(p);wake(p);return true;
+    }
+    if(!inside(p)||get(p)!=Air||(!creative&&stock[b]<Units))return false;if(!creative)stock[b]-=Units;set(p,b);return true;
+ }
+ float support(I p)const{
+    if(get(p)==Bedrock)return 100;
+    if(!altered.contains(p)&&!matter.contains(p)&&p.y<elevation(p.x,p.z)-2)return 100;
+    auto it=stability.find(p);return it==stability.end()?(!altered.contains(p)?95.f:0.f):it->second;
+ }
+ float contact(I p,I q,int axis,int side)const{
+    if(!solid(get(q)))return 0;const auto a=matter.find(p),b=matter.find(q);if(a==matter.end()&&b==matter.end())return 1;
+    int count=0;for(int u=0;u<16;++u)for(int v=0;v<16;++v){int m[3]{},n[3]{};m[axis]=side?15:0;n[axis]=side?0:15;m[(axis+1)%3]=n[(axis+1)%3]=u;m[(axis+2)%3]=n[(axis+2)%3]=v;if((a==matter.end()||a->second.test(idx(m[0],m[1],m[2])))&&(b==matter.end()||b->second.test(idx(n[0],n[1],n[2]))))++count;}return count/256.f;
+ }
+ void tick(float dt){
+    clock+=dt;int budget=100;while(budget--&&!wakeQueue.empty()){
+      I p=wakeQueue.front();wakeQueue.pop_front();queued.erase(p);Block b=get(p);if(b==Air||b==Bedrock)continue;
+      if(liquid(b)){
+        int level=fluid.contains(p)?fluid[p]:8;I below=p+I{0,-1,0};if(inside(below)&&get(below)==Air){set(below,b);fluid[below]=uint8_t(level);set(p,Air);continue;}
+        for(auto d:{I{1,0,0},I{-1,0,0},I{0,0,1},I{0,0,-1}}){I q=p+d;if(level>1&&inside(q)&&get(q)==Air){raw(q,b);fluid[q]=uint8_t(level/2);fluid[p]=uint8_t(level-level/2);altered.insert(q);enqueue(q);enqueue(p);break;}}continue;
+      }
+      I below=p+I{0,-1,0};if(b==Sand&&get(below)==Air&&inside(below)){
+        auto m=matter.find(p);std::bitset<Units> copy;if(m!=matter.end())copy=m->second;bool partial=m!=matter.end();set(below,b);if(partial)matter[below]=copy;set(p,Air);continue;
+      }
+      if(!solid(b)||(!altered.contains(p)&&!matter.contains(p)&&p.y<elevation(p.x,p.z)-2))continue;
+      float best=0;for(int i:{2,0,1,4,5}){if(b==Sand&&i!=2)continue;I q=p+directions[i];auto area=contact(p,q,i/2,i%2);if(area>0)best=std::max(best,support(q)*integrity(q)*std::sqrt(area)-(i==2?5.f:10.f));}
+      float old=support(p);stability[p]=best;if(std::abs(old-best)>.05f)for(auto d:directions)enqueue(p+d);
+      if(best<=0){if(!critical.contains(p))critical[p]=clock+3;}else critical.erase(p);
+    }
+    std::vector<I> fall;for(auto& [p,t]:critical)if(clock>=t)fall.push_back(p);for(auto p:fall){critical.erase(p);if(support(p)<=0&&get(p)!=Bedrock){set(p,Air);}}
+    for(auto& m:mobs){m.phase+=dt;float nx=m.x+std::cos(m.phase*.33f)*dt*.8f,nz=m.z+std::sin(m.phase*.33f)*dt*.8f;float y=floorBelow(nx,m.y+1,nz);if(std::abs(y-m.y)<=1&&nx>Min+1&&nx<Max-1&&nz>Min+1&&nz<Max-1&&!solidAt(nx,y+.5f,nz)){m.x=nx;m.y=y;m.z=nz;}}
+ }
+ // Greedy merge each exposed plane within a chunk; damaged blocks use the same exposed-face algorithm at 1/16 scale.
+ void rebuild(I key,Chunk& c){
+    c.mesh.clear();if(!c.count){c.dirty=false;return;}I origin{key.x*16,key.y*16,key.z*16};
+    auto emit=[&](int axis,int side,int plane,int u,int v,int w,int h,Block b,float scale,I base){std::array<float,3> p{float(base.x),float(base.y),float(base.z)};p[axis]+=plane*scale;p[(axis+1)%3]+=u*scale;p[(axis+2)%3]+=v*scale;c.mesh.push_back({p,w*scale,h*scale,uint8_t(axis),uint8_t(side),b});};
+    auto merge=[&](std::array<Block,256>& mask,int axis,int side,int plane,float scale,I base){for(int v=0;v<16;++v)for(int u=0;u<16;){auto b=mask[u+v*16];if(!b){++u;continue;}int w=1,h=1;while(u+w<16&&mask[u+w+v*16]==b)++w;bool more=true;while(v+h<16&&more){for(int x=0;x<w;++x)if(mask[u+x+(v+h)*16]!=b){more=false;break;}if(more)++h;}for(int y=0;y<h;++y)for(int x=0;x<w;++x)mask[u+x+(v+y)*16]=Air;emit(axis,side,plane,u,v,w,h,b,scale,base);u+=w;}};
+    for(int axis=0;axis<3;++axis)for(int side=0;side<2;++side)for(int p=0;p<16;++p){
+      std::array<Block,256> mask{};for(int v=0;v<16;++v)for(int u=0;u<16;++u){I l{};int a[3]{};a[axis]=p;a[(axis+1)%3]=u;a[(axis+2)%3]=v;l={a[0],a[1],a[2]};I pos=origin+l;Block b=get(pos);if(!b||matter.contains(pos))continue;I q=pos+directions[axis*2+side];Block adjacent=get(q);if((!adjacent||matter.contains(q)||((liquid(adjacent)||adjacent==Glass||adjacent==Leaves)&&adjacent!=b)))mask[u+v*16]=b;}
+      merge(mask,axis,side,p+side,1,origin);
+    }
+    for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x){I p=origin+I{x,y,z};auto it=matter.find(p);if(it==matter.end())continue;Block b=get(p);
+      for(int axis=0;axis<3;++axis)for(int side=0;side<2;++side)for(int a=0;a<16;++a){std::array<Block,256> mask{};for(int v=0;v<16;++v)for(int u=0;u<16;++u){int m[3]{};m[axis]=a;m[(axis+1)%3]=u;m[(axis+2)%3]=v;if(!it->second.test(idx(m[0],m[1],m[2])))continue;int n[3]={m[0],m[1],m[2]};n[axis]+=side?1:-1;I q=p;if(n[axis]<0||n[axis]>15){q=q+directions[axis*2+side];n[axis]=side?0:15;}if(!occupied(q,{n[0],n[1],n[2]}))mask[u+v*16]=b;}merge(mask,axis,side,a+side,1.f/16,p);}
+    }c.dirty=false;
+ }
+ bool save(std::ostream& out)const{
+    out<<"EDW_FLAT_1 "<<seed<<' '<<clock<<' '<<creative<<' '<<health<<' '<<hunger<<' '<<xp<<' '<<food<<' '<<altered.size()<<'\n';for(auto n:stock)out<<n<<' ';out<<'\n';
+    for(auto p:altered){out<<p.x<<' '<<p.y<<' '<<p.z<<' '<<int(get(p))<<' ';auto m=matter.find(p);out<<(m==matter.end()?"-":m->second.to_string())<<' '<<(fluid.contains(p)?int(fluid.at(p)):0)<<'\n';}return bool(out);
+ }
+ bool load(std::istream& in){std::string tag;uint32_t s;float time,hp,hn,experience;int foods;bool mode;size_t count;if(!(in>>tag>>s>>time>>mode>>hp>>hn>>experience>>foods>>count)||tag!="EDW_FLAT_1"||!std::isfinite(time)||!std::isfinite(hp)||!std::isfinite(hn)||!std::isfinite(experience)||count>Side*Side*501u)return false;
+    std::array<int64_t,18> inv{};for(auto& n:inv)if(!(in>>n)||n<0)return false;
+    struct Change{I p;Block b;std::string mask;int level;};std::vector<Change> edits;for(size_t i=0;i<count;++i){I p;int b,level;std::string m;if(!(in>>p.x>>p.y>>p.z>>b>>m>>level)||!inside(p)||p.y==Bottom||b<0||b>Fence||level<0||level>8||(m!="-"&&(m.size()!=Units||m.find_first_not_of("01")!=std::string::npos)))return false;edits.push_back({p,Block(b),std::move(m),level});}
+    generate(s);clock=time;creative=mode;health=std::clamp(hp,0.f,20.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,experience);food=std::max(0,foods);stock=inv;for(auto& e:edits){set(e.p,e.b);if(liquid(e.b)&&e.level>0)fluid[e.p]=uint8_t(e.level);if(e.b!=Air&&e.mask!="-"){matter[e.p]=std::bitset<Units>(e.mask);dirty(e.p);}}return true;
+ }
+};
+}

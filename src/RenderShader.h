@@ -1,0 +1,32 @@
+#pragma once
+namespace edw::render {
+inline constexpr const char* shader=R"(
+cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; };
+struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;};
+P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
+o.c=v.c; o.world=v.p; o.mat=v.mat; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
+float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+float4 PS(P p):SV_TARGET {
+  float3 color=p.c;
+  if(p.mat>0.5){
+    int code=(int)p.mat-1;
+    int id=code/8; int face=code-id*8; int axis=face/2; int side=face-axis*2;
+    float2 uv=axis==0?p.world.yz:(axis==1?p.world.xz:p.world.xy);
+    float2 px=floor(frac(uv)*16.0);
+    float n=pixelNoise(px+float2(id*19,face*7));
+    float grain=pixelNoise(floor(px/2.0)+float2(id*7,face*11));
+    if(id==1){
+      float y=frac(p.world.y)*16.0;
+      float fringe=11.0+floor(pixelNoise(float2(px.x+px.y,5))*4.0);
+      if((axis==1&&side==0)||(axis!=1&&y<fringe))
+        color*=float3(1.54,.65,.74);
+      color*=.83+.19*n+.15*grain;
+    }else if(id==3){color*=.79+.27*n+.15*grain;}
+    else if(id==10){color*=.55+.55*n+.38*grain;}
+    else color*=.86+.23*n;
+  }
+  return float4(lerp(color,float3(.065,.085,.13),p.fog*.85),1);
+}
+)";
+}

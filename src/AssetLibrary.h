@@ -60,6 +60,7 @@ public:
         for(const auto& m:c.motions)add(Animations,m.name,"CLIP DE ANIMACION","BANCO",bank/"motions.edb");
         for(const auto& v:c.voices)for(auto* type:{"MAGIA","ATAQUE","VISTA PREVIA"})add(Sounds,v.name+" / "+type,"VOZ","BANCO",bank/"voices.edb");
         for(const auto* f:{"faces.edb","parts.edb","motions.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);
+        add(WorldAssets,"WORLD.EDW","MUNDO GUARDADO","ARCHIVO",game/"world.edw",true);
         add(Other,"CHARACTER.EDW","PERSONAJE GUARDADO","ARCHIVO",game/"character.edw",true);
         ec.clear();fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec),end;
         while(!ec&&it!=end){
