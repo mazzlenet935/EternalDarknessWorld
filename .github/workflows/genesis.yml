@@ -26,7 +26,7 @@ jobs:
         run: |
           @echo off
           setlocal
-          set "DEST=D:\actions-runner\ESS Native 2\EternalDarknessWorld"
+          set "DEST=D:\actions-runner-edw\EternalDarknessWorld"
           set "BUILD=%DEST%\build"
           if not exist "%DEST%" mkdir "%DEST%"
           if errorlevel 1 exit /b 1
