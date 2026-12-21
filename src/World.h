@@ -8,11 +8,11 @@ namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
 inline float ground(float x,float z) { return .17f*std::sin(x*.31f)*std::sin(z*.25f); }
-struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; };
+struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
-    float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{};
+    float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
     bool flying=false;
@@ -57,7 +57,14 @@ struct World {
         float dx=std::sin(in.yaw)*f+std::cos(in.yaw)*s;
         float dz=std::cos(in.yaw)*f-std::sin(in.yaw)*s;
         float speed=in.sprint?6.4f:3.4f;
-        if(len>.01f){ facing=std::atan2(dx,dz);walk+=dt*speed*2.5f; }
+        aimYaw=in.yaw;aimPitch=in.pitch;motionTime+=dt;
+        float blendAim=1.f-std::exp(-17.f*dt);
+        leftArm+=(float(in.leftAim)-leftArm)*blendAim;rightArm+=(float(in.rightAim)-rightArm)*blendAim;
+        if(len>.01f||in.leftAim||in.rightAim){
+            float wanted=(in.leftAim||in.rightAim)?in.yaw:std::atan2(dx,dz);
+            float turn=std::remainder(wanted-facing,6.2831853f);
+            facing+=turn*(1.f-std::exp(-14.f*dt));walk+=dt*speed*2.5f;
+        }
         else walk=0;
         float lastX=player.x,lastZ=player.z;
         if(!blocked(player.x+dx*speed*dt,player.z)) player.x+=dx*speed*dt;
@@ -91,7 +98,7 @@ struct World {
         float alpha=1.f-std::exp(-12.f*dt);
         motionBlend+=(drive-motionBlend)*alpha;
         runBlend+=((in.sprint?1.f:0.f)-runBlend)*alpha;
-        if(grounded) gaitPhase=std::fmod(gaitPhase+dt*drive*(1.f+runBlend*.5f),1.f);
+        if(grounded) gaitPhase=std::fmod(gaitPhase+moved/(1.35f+runBlend*.72f),1.f);
         airBlend+=((grounded?0.f:1.f)-airBlend)*alpha;
         if(!grounded)airTime+=dt;else if(airBlend<.01f)airTime=0;
         magic=std::max(0.f,magic-dt); slash=std::max(0.f,slash-dt);
