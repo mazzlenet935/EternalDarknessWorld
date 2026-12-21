@@ -1,4 +1,4 @@
-# Eternal Darkness World — 0.0.2 Embodiment
+# Eternal Darkness World — 0.0.3 True Embodiment
 
 Juego RPG de acción y fantasía oscura para Windows x64, independiente de EternalLab.
 Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
@@ -22,9 +22,9 @@ El workflow **EDW Windows Local** usa un runner self-hosted Windows X64 registra
 - Clic izquierdo: efecto mágico. Clic derecho: efecto de espada.
 - F3: FPS y triángulos. Alt+F4: cerrar.
 
-## Estado de Embodiment
+## Estado de True Embodiment
 Escena de ruinas original generada por código, cámara con evitación básica de pilares,
-modelo Eter Base Blank original, iluminación por cara, niebla, suelo ondulado,
+modelos triangulados originales EternalLowPolyBody, iluminación por cara, niebla, suelo ondulado,
 colisión AABB contra ruinas, salto y gravedad, menú y HUD básico.
 El backend usa swapchain de doble buffer, profundidad, shaders HLSL, sincronización GPU
 con fence y redimensionamiento de ventana. Hay fallback WARP si no se crea dispositivo hardware.
@@ -37,3 +37,12 @@ correctitud inicial sobre rendimiento óptimo; se reemplazará por frames en vue
 
 ## Eter Base Blank
 Modelo neutral CC0 extraído del CustomNPCs Eternal V68 suministrado: 42 huesos, 16 cubos y pivotes originales, escala de juego 1,80 m, material blanco sin rostro, cabello, ropa ni género. Las tablas C++ se generan con `python tools/generate_base_blank.py`; geometría y clips numéricos originales de idle, walk, run y jump en assets/base_blank. El rig jerárquico y la interpolación funcionan sin Java/YSM. Las transiciones se mezclan según movimiento y estado aéreo. El ajuste de altura mantiene el pie inferior cerca del suelo; no es IK por pie. La primera persona aún no dibuja brazos. Los efectos de ataque siguen siendo provisionales.
+
+## Personaje Low Poly original (0.0.3)
+Los 24 binarios ECC14 originales del JAR suministrado se encuentran en assets/lowpoly: 10 cuerpos, 8 cabellos y 6 prendas. Se cargan con validación de formato y se transforman mediante los huesos originales. Los modelos male y female tienen 4.826 y 6.494 triángulos respectivamente.
+- F6: recorrer los 10 cuerpos.
+- F7: sin cabello / ocho peinados.
+- F8: sin ropa / tres conjuntos compatibles con el tipo corporal seleccionado.
+- F9: ojos procedurales opcionales sobre la superficie de la cabeza.
+- F10: mostrar/ocultar la guía de personalización.
+El cuerpo masculino blanco se inicia por defecto. Se conservan las animaciones de marcha, carrera y salto, y el ajuste de altura de los pies. La adaptación de ropa es rígida por huesos: aún no incluye el sistema original de deformación corporal, dibujo de facciones ni corrección completa de intersecciones de prendas. Los ojos son una aproximación nativa; no se extrae una malla original de ojos. El directorio assets/lowpoly debe permanecer junto al ejecutable. El modelo cúbico de 0.0.2 se conserva como referencia de rig, no como malla visible.

@@ -37,6 +37,14 @@ jobs:
           ctest --test-dir "%BUILD%" -C Release --output-on-failure
           if errorlevel 1 exit /b 1
           if not exist "%BUILD%\Release\EternalDarknessWorld.exe" exit /b 1
+          if not exist "%DEST%\assets\lowpoly" mkdir "%DEST%\assets\lowpoly"
+          if errorlevel 1 exit /b 1
+          copy /Y "%GITHUB_WORKSPACE%\assets\lowpoly\*.bin" "%DEST%\assets\lowpoly"
+          if errorlevel 1 exit /b 1
+          for %%F in ("%GITHUB_WORKSPACE%\assets\lowpoly\*.bin") do (
+            fc /B "%%F" "%DEST%\assets\lowpoly\%%~nxF" >nul
+            if errorlevel 1 exit /b 1
+          )
           copy /Y "%BUILD%\Release\EternalDarknessWorld.exe" "%DEST%\EternalDarknessWorld.exe"
           if errorlevel 1 exit /b 1
           copy /Y "%GITHUB_WORKSPACE%\README.md" "%DEST%\README.md"

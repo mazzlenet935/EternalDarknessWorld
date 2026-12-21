@@ -17,6 +17,7 @@
 #include <climits>
 #include "World.h"
 #include "BaseBlank.h"
+#include "LowPoly.h"
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
 using namespace edw;
@@ -155,7 +156,10 @@ static std::vector<Vertex> scenery(const World& world){
     }
     return v;
 }
-static void avatar(std::vector<Vertex>&v,const World& w,bool first){
+static size_t bodyChoice=0,hairChoice=0,clothChoice=0;
+static bool eyesEnabled=false;
+static bool customizationHint=true;
+static void avatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly::Catalog& catalog){
     auto p=w.player;float yaw=w.facing;auto part=[&](float x,float y,float z,Vec s,Color c){box(v,{p.x+x*cosf(yaw)+z*sinf(yaw),p.y+y,p.z-x*sinf(yaw)+z*cosf(yaw)},s,c,yaw);};
     if(!first){
         // Ground-contact shadow proxy, not a dynamic shadow map.
@@ -165,23 +169,31 @@ static void avatar(std::vector<Vertex>&v,const World& w,bool first){
         auto running=blank::sampleClip(2,w.gaitPhase);
         auto airborne=blank::sampleClip(3,std::clamp(w.airTime/.75f,0.f,1.f));
         auto pose=blank::blend(blank::blend(idle,blank::blend(walking,running,w.runBlend),w.motionBlend),airborne,w.airBlend);
-        auto body=blank::mesh(pose);
-        // Keep the lowest animated foot grounded without affecting collision height.
-        float low=10.f;for(auto& cube:body)for(auto& q:cube)low=std::min(low,q.y);
-        float footCorrection=-low*(1.f-w.airBlend);
-        const int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,2,6,4},{1,5,7,3},{2,3,7,6},{0,4,5,1}};
-        for(auto& cube:body){
-            for(auto& q:cube){float x=q.x,z=q.z;q={p.x+x*cosf(yaw)+z*sinf(yaw),p.y+q.y+footCorrection,p.z-x*sinf(yaw)+z*cosf(yaw)};}
-            for(auto& f:faces){
-                Vec a=cube[f[0]],b=cube[f[1]],c=cube[f[2]],d=cube[f[3]];
-                Vec u=blank::sub(b,a),t=blank::sub(c,a);
-                Vec n{u.y*t.z-u.z*t.y,u.z*t.x-u.x*t.z,u.x*t.y-u.y*t.x};
-                float len=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
-                // Faces are inward in the original winding; invert normal for lighting.
-                float diffuse=len>0?std::max(0.f,(-n.x*.35f-n.y*.84f-n.z*.41f)/len):0.f;
-                float light=.58f+.42f*diffuse;
-                quad(v,a,b,c,d,{light,light,light});
+        const auto& body=catalog.bodies[bodyChoice];
+        auto matrices=blank::transforms(pose);
+        float footCorrection=-lowpoly::footHeight(body,matrices)*(1.f-w.airBlend);
+        const float cy=cosf(yaw),sy=sinf(yaw);
+        auto worldPoint=[&](Vec q){return Vec{p.x+q.x*cy+q.z*sy,p.y+q.y+footCorrection,p.z-q.x*sy+q.z*cy};};
+        auto drawMesh=[&](const lowpoly::Mesh& mesh,Color color){
+            for(auto& t:mesh)for(size_t i=0;i<3;++i){
+                Vec q=worldPoint(lowpoly::point(matrices,t.bone,t.points[i]));
+                Vec n=lowpoly::normal(matrices,t.bone,t.normals[i]);
+                n={n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy};
+                float light=.48f+.52f*std::max(0.f,n.x*.35f+n.y*.84f+n.z*.41f);
+                v.push_back({q.x,q.y,q.z,color.r*light,color.g*light,color.b*light,0});
             }
+        };
+        drawMesh(body,{.94f,.94f,.94f});
+        if(clothChoice){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],{.20f,.15f,.28f});}
+        if(hairChoice)drawMesh(catalog.hair[hairChoice-1],{.16f,.12f,.21f});
+        if(eyesEnabled){
+            // Original face surface with native, optional eye details.
+            auto eyeDisc=[&](float center,float y,float rx,float ry,float offset,Color co){
+                auto at=[&](float x,float yy,Vec& out){float z;if(!lowpoly::faceDepth(body,x,yy,z))return false;out=worldPoint(lowpoly::point(matrices,10,{x,yy,z-offset}));return true;};
+                Vec mid;if(!at(center,y,mid))return;
+                for(int i=0;i<16;++i){float a=i*XM_2PI/16,b=(i+1)*XM_2PI/16;Vec q,r;if(at(center+rx*cosf(a),y+ry*sinf(a),q)&&at(center+rx*cosf(b),y+ry*sinf(b),r))tri(v,mid,q,r,co);}
+            };
+            for(float x:{-.067f,.067f}){eyeDisc(x,.225f,.042f,.021f,.004f,{.93f,.93f,.95f});eyeDisc(x,.225f,.015f,.018f,.007f,{.20f,.13f,.33f});eyeDisc(x,.225f,.007f,.011f,.009f,{.03f,.02f,.04f});}
         }
     }
     if(w.magic>0){float d=(.55f-w.magic)*9+1;part(0,1.2f,d,{.29f,.29f,.29f},{.67f,.22f,.96f});}
@@ -207,6 +219,11 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(wp==VK_ESCAPE){if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
             else if(wp==VK_F5)firstPerson=!firstPerson;
             else if(wp==VK_F3)debug=!debug;
+            else if(wp==VK_F6){bodyChoice=(bodyChoice+1)%lowpoly::bodyCount;customizationHint=true;}
+            else if(wp==VK_F7){hairChoice=(hairChoice+1)%9;customizationHint=true;}
+            else if(wp==VK_F8){clothChoice=(clothChoice+1)%4;customizationHint=true;}
+            else if(wp==VK_F9){eyesEnabled=!eyesEnabled;customizationHint=true;}
+            else if(wp==VK_F10)customizationHint=!customizationHint;
             else if(wp==VK_MENU&&mode==Mode::Playing)capture(hwnd,!captured);
             else if(wp==VK_SPACE&&mode==Mode::Playing)jumpRequest=true;
         }
@@ -226,8 +243,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.2 Embodiment",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.3 True Embodiment",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
+        wchar_t exePath[32768]{};
+        DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
+        if(!pathLength||pathLength>=32768)throw std::runtime_error("Could not locate game executable");
+        lowpoly::Catalog catalog(std::filesystem::path(exePath).parent_path()/L"assets"/L"lowpoly");
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);World world;auto scene=scenery(world);std::vector<Vertex> v;v.reserve(scene.size()+20000);
         using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
         bool running=true;while(running){
@@ -239,7 +260,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 accumulator+=std::min(elapsed,.1f);if(magicRequest){world.magic=.55f;magicRequest=false;}if(slashRequest){world.slash=.32f;slashRequest=false;}
                 while(accumulator>=1.f/120){world.step({float(keys['W'])-float(keys['S']),float(keys['D'])-float(keys['A']),yaw,keys[VK_SHIFT],jumpRequest},1.f/120);jumpRequest=false;accumulator-=1.f/120;}
             }else accumulator=0;
-            v=scene;avatar(v,world,firstPerson&&mode==Mode::Playing);UINT worldCount=UINT(v.size());
+            v=scene;avatar(v,world,firstPerson&&mode==Mode::Playing,catalog);UINT worldCount=UINT(v.size());
             Vec target{world.player.x,world.player.y+(firstPerson&&mode==Mode::Playing?1.63f:1.38f),world.player.z};
             Vec eye=target;XMVECTOR direction=XMVectorSet(sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch),0);
             if(firstPerson&&mode==Mode::Playing){target={eye.x+sinf(yaw)*cosf(pitch),eye.y-sinf(pitch),eye.z+cosf(yaw)*cosf(pitch)};}
@@ -250,7 +271,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"EMBODIMENT 0.0.2",.13f,.012f,aspect,violet);
+                centered(v,"TRUE EMBODIMENT 0.0.3",.13f,.012f,aspect,violet);
                 centered(v,mode==Mode::Menu?"ENTER - COMENZAR":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
                 centered(v,"WASD  SPACE  SHIFT  F5",-.22f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
@@ -258,6 +279,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 rect(v,-.95f,-.79f,.48f,.16f,{.035f,.04f,.075f});text(v,"VIDA",-.93f,-.81f,.008f,aspect,white);rect(v,-.93f,-.89f,.43f,.035f,{.52f,.15f,.25f});
                 rect(v,.47f,-.79f,.48f,.16f,{.035f,.04f,.075f});text(v,"ESPIRITU",.49f,-.81f,.008f,aspect,white);rect(v,.49f,-.89f,.43f,.035f,violet);
                 rect(v,-.012f/aspect,.002f,.024f/aspect,.004f,white);rect(v,-.002f/aspect,.012f,.004f/aspect,.024f,white);
+            }
+            if(mode==Mode::Playing&&customizationHint){
+                char info[120];std::snprintf(info,sizeof info,"F6 %s  F7 PELO %zu  F8 ROPA %zu  F9 OJOS %s",lowpoly::bodyLabels[bodyChoice],hairChoice,clothChoice,eyesEnabled?"SI":"NO");
+                rect(v,-.97f,.87f,1.94f,.09f,{.035f,.04f,.075f});
+                centered(v,info,.85f,.008f,aspect,white);
             }
             fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
             if(debug){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f  TRI %u",fps,worldCount/3);text(v,buf,-.96f,.96f,.009f,aspect,white);}
