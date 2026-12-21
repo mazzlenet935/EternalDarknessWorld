@@ -1,4 +1,4 @@
-name: Genesis Windows Local
+name: EDW Windows Local
 on:
   push:
     branches: [main]
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build, test and deploy Genesis locally
+      - name: Build, test and deploy EDW locally
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'

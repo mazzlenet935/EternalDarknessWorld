@@ -16,6 +16,7 @@
 #include <iterator>
 #include <climits>
 #include "World.h"
+#include "BaseBlank.h"
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
 using namespace edw;
@@ -159,11 +160,29 @@ static void avatar(std::vector<Vertex>&v,const World& w,bool first){
     if(!first){
         // Ground-contact shadow proxy, not a dynamic shadow map.
         for(int i=0;i<24;i++){float a=i*XM_2PI/24,b=(i+1)*XM_2PI/24;Vec c{p.x,ground(p.x,p.z)+.018f,p.z};Vec q{p.x+.48f*cosf(a),0,p.z+.37f*sinf(a)},r{p.x+.48f*cosf(b),0,p.z+.37f*sinf(b)};q.y=ground(q.x,q.z)+.018f;r.y=ground(r.x,r.z)+.018f;tri(v,c,q,r,{.045f,.06f,.07f});}
-        float swing=sinf(w.walk)*.18f;Color robe{.09f,.10f,.18f},armor{.23f,.22f,.32f},skin{.63f,.51f,.45f};
-        part(0,.72f,0,{.61f,.72f,.36f},robe);part(0,1.43f,0,{.36f,.34f,.33f},skin);part(0,1.68f,0,{.39f,.13f,.37f},robe);
-        part(-.18f,.08f,swing,{.22f,.67f,.27f},robe);part(.18f,.08f,-swing,{.22f,.67f,.27f},robe);
-        part(-.41f,.83f,-swing,{.2f,.57f,.25f},armor);part(.41f,.83f,swing,{.2f,.57f,.25f},armor);
-        part(0,.75f,0,{.64f,.11f,.4f},{.44f,.28f,.69f});part(.43f,.2f,.2f,{.075f,1.25f,.08f},{.65f,.72f,.85f});
+        auto idle=blank::sampleClip(0,0);
+        auto walking=blank::sampleClip(1,w.gaitPhase);
+        auto running=blank::sampleClip(2,w.gaitPhase);
+        auto airborne=blank::sampleClip(3,std::clamp(w.airTime/.75f,0.f,1.f));
+        auto pose=blank::blend(blank::blend(idle,blank::blend(walking,running,w.runBlend),w.motionBlend),airborne,w.airBlend);
+        auto body=blank::mesh(pose);
+        // Keep the lowest animated foot grounded without affecting collision height.
+        float low=10.f;for(auto& cube:body)for(auto& q:cube)low=std::min(low,q.y);
+        float footCorrection=-low*(1.f-w.airBlend);
+        const int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,2,6,4},{1,5,7,3},{2,3,7,6},{0,4,5,1}};
+        for(auto& cube:body){
+            for(auto& q:cube){float x=q.x,z=q.z;q={p.x+x*cosf(yaw)+z*sinf(yaw),p.y+q.y+footCorrection,p.z-x*sinf(yaw)+z*cosf(yaw)};}
+            for(auto& f:faces){
+                Vec a=cube[f[0]],b=cube[f[1]],c=cube[f[2]],d=cube[f[3]];
+                Vec u=blank::sub(b,a),t=blank::sub(c,a);
+                Vec n{u.y*t.z-u.z*t.y,u.z*t.x-u.x*t.z,u.x*t.y-u.y*t.x};
+                float len=std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
+                // Faces are inward in the original winding; invert normal for lighting.
+                float diffuse=len>0?std::max(0.f,(-n.x*.35f-n.y*.84f-n.z*.41f)/len):0.f;
+                float light=.58f+.42f*diffuse;
+                quad(v,a,b,c,d,{light,light,light});
+            }
+        }
     }
     if(w.magic>0){float d=(.55f-w.magic)*9+1;part(0,1.2f,d,{.29f,.29f,.29f},{.67f,.22f,.96f});}
     if(w.slash>0){for(int i=0;i<10;i++){float a=-1.2f+i*.24f;part(sinf(a)*1.4f,.8f+.1f*i,cosf(a)*1.4f,{.16f,.11f,.16f},{.6f,.77f,1});}}
@@ -207,7 +226,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.1 Genesis",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.2 Embodiment",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);World world;auto scene=scenery(world);std::vector<Vertex> v;v.reserve(scene.size()+20000);
         using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
@@ -221,7 +240,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 while(accumulator>=1.f/120){world.step({float(keys['W'])-float(keys['S']),float(keys['D'])-float(keys['A']),yaw,keys[VK_SHIFT],jumpRequest},1.f/120);jumpRequest=false;accumulator-=1.f/120;}
             }else accumulator=0;
             v=scene;avatar(v,world,firstPerson&&mode==Mode::Playing);UINT worldCount=UINT(v.size());
-            Vec target{world.player.x,world.player.y+1.42f,world.player.z};
+            Vec target{world.player.x,world.player.y+(firstPerson&&mode==Mode::Playing?1.63f:1.38f),world.player.z};
             Vec eye=target;XMVECTOR direction=XMVectorSet(sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch),0);
             if(firstPerson&&mode==Mode::Playing){target={eye.x+sinf(yaw)*cosf(pitch),eye.y-sinf(pitch),eye.z+cosf(yaw)*cosf(pitch)};}
             else{float dist=4.6f;for(float d=.4f;d<=4.6f;d+=.15f){float x=target.x-sinf(yaw)*cosf(pitch)*d,z=target.z-cosf(yaw)*cosf(pitch)*d,y=target.y+sinf(pitch)*d;bool hit=y<ground(x,z)+.2f;for(auto& b:world.obstacles)if(std::abs(x-b.p.x)<b.size.x*.5f+.15f&&std::abs(z-b.p.z)<b.size.z*.5f+.15f&&y<b.p.y+b.size.y+.15f&&y>b.p.y-.15f)hit=true;if(hit){dist=std::max(.3f,d-.15f);break;}}
@@ -231,7 +250,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"GENESIS 0.0.1",.13f,.012f,aspect,violet);
+                centered(v,"EMBODIMENT 0.0.2",.13f,.012f,aspect,violet);
                 centered(v,mode==Mode::Menu?"ENTER - COMENZAR":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
                 centered(v,"WASD  SPACE  SHIFT  F5",-.22f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);

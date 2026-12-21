@@ -10,6 +10,7 @@ struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
+    float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{};
     std::vector<Box> obstacles;
     World() {
         for(int i=0;i<7;++i) {
@@ -40,6 +41,7 @@ struct World {
         float speed=in.sprint?6.4f:3.4f;
         if(len>.01f){ facing=std::atan2(dx,dz);walk+=dt*speed*2.5f; }
         else walk=0;
+        float lastX=player.x,lastZ=player.z;
         if(!blocked(player.x+dx*speed*dt,player.z)) player.x+=dx*speed*dt;
         if(!blocked(player.x,player.z+dz*speed*dt)) player.z+=dz*speed*dt;
         if(in.jump&&grounded){vy=5.1f;grounded=false;}
@@ -54,6 +56,14 @@ struct World {
         }
         grounded=player.y<=floor;
         if(grounded){player.y=floor;vy=0;}
+        float moved=std::hypot(player.x-lastX,player.z-lastZ);
+        float drive=dt>0?std::clamp(moved/(speed*dt),0.f,1.f):0.f;
+        float alpha=1.f-std::exp(-12.f*dt);
+        motionBlend+=(drive-motionBlend)*alpha;
+        runBlend+=((in.sprint?1.f:0.f)-runBlend)*alpha;
+        if(grounded) gaitPhase=std::fmod(gaitPhase+dt*drive*(1.f+runBlend*.5f),1.f);
+        airBlend+=((grounded?0.f:1.f)-airBlend)*alpha;
+        if(!grounded)airTime+=dt;else if(airBlend<.01f)airTime=0;
         magic=std::max(0.f,magic-dt); slash=std::max(0.f,slash-dt);
     }
 };

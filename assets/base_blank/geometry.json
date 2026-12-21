@@ -1,0 +1,696 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.eter.base_blank",
+        "texture_width": 64,
+        "texture_height": 64,
+        "visible_bounds_width": 4,
+        "visible_bounds_height": 4.5,
+        "visible_bounds_offset": [
+          0,
+          1.75,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "Root",
+          "pivot": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "MAllBody",
+          "parent": "Root",
+          "pivot": [
+            0,
+            20,
+            0
+          ]
+        },
+        {
+          "name": "AllBody",
+          "parent": "MAllBody",
+          "pivot": [
+            0,
+            20,
+            0
+          ]
+        },
+        {
+          "name": "UpBody",
+          "parent": "AllBody",
+          "pivot": [
+            0,
+            20,
+            0
+          ]
+        },
+        {
+          "name": "UpperBody",
+          "parent": "UpBody",
+          "pivot": [
+            0,
+            25,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.5,
+                19.0,
+                -2.0
+              ],
+              "size": [
+                7.0,
+                11.0,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Chest",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            27,
+            0
+          ]
+        },
+        {
+          "name": "Waist",
+          "parent": "UpBody",
+          "pivot": [
+            0,
+            20,
+            0
+          ]
+        },
+        {
+          "name": "Neck",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            30,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -1.5,
+                29.2,
+                -1.5
+              ],
+              "size": [
+                3.0,
+                2.0,
+                3.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "AllHead",
+          "parent": "Neck",
+          "pivot": [
+            0,
+            31,
+            0
+          ]
+        },
+        {
+          "name": "MHead",
+          "parent": "AllHead",
+          "pivot": [
+            0,
+            31,
+            0
+          ]
+        },
+        {
+          "name": "Head",
+          "parent": "MHead",
+          "pivot": [
+            0,
+            31,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.5,
+                31.0,
+                -3.5
+              ],
+              "size": [
+                7.0,
+                7.0,
+                7.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Face",
+          "parent": "Head",
+          "pivot": [
+            0,
+            34,
+            -3.5
+          ]
+        },
+        {
+          "name": "Eyes",
+          "parent": "Face",
+          "pivot": [
+            0,
+            34,
+            -3.5
+          ]
+        },
+        {
+          "name": "Hair",
+          "parent": "Head",
+          "pivot": [
+            0,
+            35,
+            0
+          ]
+        },
+        {
+          "name": "Arm",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            29,
+            0
+          ]
+        },
+        {
+          "name": "LeftArm",
+          "parent": "Arm",
+          "pivot": [
+            3.75,
+            28.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            -8
+          ],
+          "cubes": [
+            {
+              "origin": [
+                2.3,
+                22.5,
+                -1.5
+              ],
+              "size": [
+                2.9,
+                6.5,
+                3.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "LeftForeArm",
+          "parent": "LeftArm",
+          "pivot": [
+            3.75,
+            23.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                2.4,
+                17.5,
+                -1.5
+              ],
+              "size": [
+                2.7,
+                5.5,
+                3.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "LeftHand",
+          "parent": "LeftForeArm",
+          "pivot": [
+            3.75,
+            18.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                2.35,
+                15.3,
+                -1.6
+              ],
+              "size": [
+                2.8,
+                2.7,
+                3.2
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "LeftHandLocator",
+          "parent": "LeftHand",
+          "pivot": [
+            3.75,
+            16.0,
+            0
+          ]
+        },
+        {
+          "name": "SheathLocator",
+          "parent": "LeftHand",
+          "pivot": [
+            3.75,
+            16.0,
+            0
+          ]
+        },
+        {
+          "name": "LeftWaistLocator",
+          "parent": "LeftHand",
+          "pivot": [
+            3.75,
+            16.0,
+            0
+          ]
+        },
+        {
+          "name": "RightArm",
+          "parent": "Arm",
+          "pivot": [
+            -3.75,
+            28.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            8
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5.2,
+                22.5,
+                -1.5
+              ],
+              "size": [
+                2.9,
+                6.5,
+                3.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightForeArm",
+          "parent": "RightArm",
+          "pivot": [
+            -3.75,
+            23.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5.1,
+                17.5,
+                -1.5
+              ],
+              "size": [
+                2.7,
+                5.5,
+                3.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightHand",
+          "parent": "RightForeArm",
+          "pivot": [
+            -3.75,
+            18.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5.15,
+                15.3,
+                -1.6
+              ],
+              "size": [
+                2.8,
+                2.7,
+                3.2
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightHandLocator",
+          "parent": "RightHand",
+          "pivot": [
+            -3.75,
+            16.0,
+            0
+          ]
+        },
+        {
+          "name": "BladeLocator",
+          "parent": "RightHand",
+          "pivot": [
+            -3.75,
+            16.0,
+            0
+          ]
+        },
+        {
+          "name": "LeftShoulderLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            3.5,
+            29.5,
+            0
+          ]
+        },
+        {
+          "name": "RightShoulderLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            -3.5,
+            29.5,
+            0
+          ]
+        },
+        {
+          "name": "ElytraLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            28.5,
+            2.0
+          ]
+        },
+        {
+          "name": "BackpackLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            27.0,
+            2.0
+          ]
+        },
+        {
+          "name": "RifleLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            0,
+            24.0,
+            2.2
+          ]
+        },
+        {
+          "name": "PistolLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            -3.0,
+            20.5,
+            -1.5
+          ]
+        },
+        {
+          "name": "RightWaistLocator",
+          "parent": "UpperBody",
+          "pivot": [
+            -3.0,
+            19.0,
+            0
+          ]
+        },
+        {
+          "name": "DownBody",
+          "parent": "AllBody",
+          "pivot": [
+            0,
+            20,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.4,
+                16.5,
+                -2.0
+              ],
+              "size": [
+                6.8,
+                4.5,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Pelvis",
+          "parent": "DownBody",
+          "pivot": [
+            0,
+            18,
+            0
+          ]
+        },
+        {
+          "name": "Legs",
+          "parent": "DownBody",
+          "pivot": [
+            0,
+            18,
+            0
+          ]
+        },
+        {
+          "name": "LeftLeg",
+          "parent": "Legs",
+          "pivot": [
+            1.8,
+            17.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0.1,
+                9.5,
+                -2.0
+              ],
+              "size": [
+                3.4,
+                8.0,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "LeftLowerLeg",
+          "parent": "LeftLeg",
+          "pivot": [
+            1.8,
+            10.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0.2,
+                1.8,
+                -2.0
+              ],
+              "size": [
+                3.2,
+                8.0,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "LeftFoot",
+          "parent": "LeftLowerLeg",
+          "pivot": [
+            1.8,
+            2.5,
+            0.5
+          ],
+          "cubes": [
+            {
+              "origin": [
+                0.1,
+                -0.2,
+                -3.8
+              ],
+              "size": [
+                3.4,
+                2.2,
+                5.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightLeg",
+          "parent": "Legs",
+          "pivot": [
+            -1.8,
+            17.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.5,
+                9.5,
+                -2.0
+              ],
+              "size": [
+                3.4,
+                8.0,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightLowerLeg",
+          "parent": "RightLeg",
+          "pivot": [
+            -1.8,
+            10.0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.4,
+                1.8,
+                -2.0
+              ],
+              "size": [
+                3.2,
+                8.0,
+                4.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "RightFoot",
+          "parent": "RightLowerLeg",
+          "pivot": [
+            -1.8,
+            2.5,
+            0.5
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -3.5,
+                -0.2,
+                -3.8
+              ],
+              "size": [
+                3.4,
+                2.2,
+                5.0
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

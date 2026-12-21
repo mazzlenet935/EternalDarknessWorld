@@ -1,0 +1,51 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "Eter Base Blank",
+    "tips": "Neutral blank body for Eternal administrative character creator",
+    "license": {
+      "type": "CC 0"
+    },
+    "authors": [
+      {
+        "name": "Eternal Studio",
+        "role": "Neutral character-creator base"
+      },
+      {
+        "name": "YSM Default Boy / Default Controllers",
+        "role": "CC0 proportion and rig references"
+      }
+    ],
+    "eter_source_models": [
+      "misc/3_default_boy",
+      "misc/4_default_controllers"
+    ],
+    "eter_owner": "CustomNPCs / Eternal Character Creator"
+  },
+  "properties": {
+    "height_scale": 0.85,
+    "width_scale": 0.85,
+    "preview_animation": "idle",
+    "default_texture": "white",
+    "free": true,
+    "disable_preview_rotation": false,
+    "all_cutout": false
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json",
+        "tac": "animations/tac.animation.json"
+      },
+      "texture": [
+        {
+          "uv": "textures/white.png"
+        }
+      ]
+    }
+  }
+}
