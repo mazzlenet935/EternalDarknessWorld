@@ -1,4 +1,4 @@
-# Eternal Darkness World — 0.0.4 Character Forge
+# Eternal Darkness World — 0.0.5 Eternal Identity
 
 Juego RPG de acción y fantasía oscura para Windows x64, independiente de EternalLab.
 Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
@@ -7,6 +7,10 @@ Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
 Requisitos: Visual Studio 2022 con Desarrollo para el escritorio con C++, Windows SDK y CMake 3.21+.
 
 ```powershell
+$zip = Join-Path $env:TEMP 'edw-identity.zip'
+$stream = [System.IO.File]::Create($zip)
+try { Get-ChildItem assets/identity-pack/bank-*.part | Sort-Object Name | ForEach-Object { $b = [System.IO.File]::ReadAllBytes($_.FullName); $stream.Write($b,0,$b.Length) } } finally { $stream.Dispose() }
+Expand-Archive -LiteralPath $zip -DestinationPath assets/identity -Force
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
@@ -49,3 +53,9 @@ El cuerpo masculino blanco se inicia por defecto. Se conservan las animaciones d
 
 ## Character Forge (0.0.4)
 Enter en el menú abre el creador; F2 permite editar durante el juego. La interfaz nativa original separa Cuerpo, Forma, Rostro y Estilo. Permite elegir los 10 cuerpos, 8 peinados, 6 prendas (3 por categoría corporal), colores de piel, cabello, ropa e iris; modificar altura, constitución, hombros, cintura, caderas, cabeza, brazos y piernas, además de tamaño/separación de ojos. Arrastra para rotar el modelo; rueda para acercar; botón de vista de rostro, selección aleatoria, restablecer y cancelar. Guardar y jugar escribe character.edw junto al ejecutable y lo restaura al abrir la aplicación. Las modificaciones de proporciones son visuales y se aplican al cuerpo, pivotes y accesorios; la física del jugador aún conserva su volumen base. La interfaz no reproduce el diseño de otro videojuego. La carpeta build-native evita reutilizar la caché CMake de la instalación movida.
+
+## 0.0.5 — Eternal Identity
+F2 opens the in-game character creator. Detalles: original facial atlas choices (eyes, iris, brows, mouth, tattoos, marks, decorations), nose adjustment and blinking. Piezas: layered CC0 wardrobe. Voz: nine selectable voice profiles, preview and attack sounds, plus numeric-keyframe animations for preview. Selection is appended to character.edw; older saves remain valid.
+
+The native banks contain 566 atlas variants, 8 CC0 wardrobe meshes, 19 numeric animation previews and 27 voice samples. Atlas appearance and clothing colors are sampled to colored geometry; full UV texture rendering, garment coverage/cloth physics, other YSM licenses and expression-driven animation channels are not included. See assets/identity/credits.json after extraction. Sound playback uses Windows WinMM; only one voice sample plays at a time. The original mod is not required at runtime.
+

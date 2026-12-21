@@ -1,0 +1,106 @@
+#pragma once
+#include "Appearance.h"
+#include <functional>
+namespace edw::identity {
+inline constexpr size_t faceSlots=7,partSlots=11;
+inline constexpr const char* faceLabels[]={"OJOS","IRIS","CEJAS","BOCA","TATUAJE","MARCA","ADORNO"};
+inline constexpr const char* partLabels[]={"SUPERIOR","PANTALON","CALZADO","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO"};
+struct Reader {
+    std::ifstream f;
+    explicit Reader(const std::filesystem::path& p,const char* magic):f(p,std::ios::binary){
+        char m[4];if(!f.read(m,4)||std::string(m,4)!=magic)throw std::runtime_error("Invalid identity bank: "+p.string());
+    }
+    template<class T>T get(){T x{};if(!f.read(reinterpret_cast<char*>(&x),sizeof x))throw std::runtime_error("Truncated identity bank");return x;}
+    uint32_t count(uint32_t max){auto n=get<uint32_t>();if(n>max)throw std::runtime_error("Invalid bank count");return n;}
+    std::string name(){std::string s(count(100),' ');if(!f.read(s.data(),s.size()))throw std::runtime_error("Invalid name");return s;}
+    std::vector<unsigned char> bytes(size_t n){std::vector<unsigned char> b(n);if(!f.read(reinterpret_cast<char*>(b.data()),n))throw std::runtime_error("Invalid data");return b;}
+};
+struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
+struct Face{std::string name;std::vector<Layer> layers;};
+struct Triangle{int bone;std::array<Vec,3> points;Vec color;};
+struct Part{std::string name;std::vector<Triangle> triangles;};
+struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};
+struct Motion{std::string name;float length;std::vector<Track> tracks;
+    blank::Pose sample(float seconds)const{
+        blank::Pose p{};float t=std::fmod(std::max(0.f,seconds),length);
+        for(auto& tr:tracks){auto& k=tr.keys;Vec v=k.front().value;
+            for(size_t i=1;i<k.size();++i){if(t<=k[i].time){float dt=k[i].time-k[i-1].time;v=blank::mix(k[i-1].value,k[i].value,dt>0?std::clamp((t-k[i-1].time)/dt,0.f,1.f):0.f);break;}v=k[i].value;}
+            auto& b=p[tr.bone];if(tr.channel==0)b.rotation=v;else if(tr.channel==1)b.position=v;else b.scale=v;
+        }return p;
+    }
+};
+struct Voice{std::string name;std::array<std::vector<unsigned char>,3> sounds;};
+struct Catalog{
+    std::array<std::vector<Face>,faceSlots> faces;
+    std::array<std::vector<Part>,partSlots> parts;
+    std::vector<Motion> motions;std::vector<Voice> voices;
+    explicit Catalog(const std::filesystem::path& dir){
+        {Reader r(dir/"faces.edb","EDF1");auto n=r.count(2000);while(n--){
+            auto slot=r.count(faceSlots-1);Face f{r.name(),{}};auto count=r.count(32);while(count--){
+                Layer l{};l.x=r.get<float>();l.y=r.get<float>();l.w=r.get<float>();l.h=r.get<float>();l.cols=r.count(64);l.rows=r.count(64);l.rgba=r.bytes(size_t(l.cols)*l.rows*4);f.layers.push_back(std::move(l));}
+            faces[slot].push_back(std::move(f));}}
+        {Reader r(dir/"parts.edb","EDP1");auto n=r.count(512);while(n--){
+            auto slot=r.count(partSlots-1);Part p{r.name(),{}};auto count=r.count(100000);p.triangles.reserve(count);while(count--){
+                Triangle t{};t.bone=int(r.count(blank::boneCount-1));for(auto& v:t.points)v={r.get<float>(),r.get<float>(),r.get<float>()};
+                auto c=r.bytes(4);t.color={c[0]/255.f,c[1]/255.f,c[2]/255.f};p.triangles.push_back(t);}
+            parts[slot].push_back(std::move(p));}}
+        {Reader r(dir/"motions.edb","EDA1");auto n=r.count(512);while(n--){
+            Motion m{r.name(),r.get<float>(),{}};if(!(m.length>0)||!std::isfinite(m.length))throw std::runtime_error("Invalid motion length");auto count=r.count(256);while(count--){
+                Track t{r.count(blank::boneCount-1),r.count(2),{}};auto k=r.count(10000);if(!k)throw std::runtime_error("Empty track");while(k--)t.keys.push_back({r.get<float>(),{r.get<float>(),r.get<float>(),r.get<float>()}});m.tracks.push_back(std::move(t));}motions.push_back(std::move(m));}}
+        {Reader r(dir/"voices.edb","EDV1");auto n=r.count(64);while(n--){
+            Voice v{r.name(),{}};for(auto& s:v.sounds)s=r.bytes(r.count(4000000));voices.push_back(std::move(v));}}
+    }
+};
+struct Selection{
+    std::array<size_t,faceSlots> face{};std::array<size_t,partSlots> part{};size_t motion{},voice{};
+    float nose=1;
+    bool operator==(const Selection&)const=default;
+};
+inline void validate(Selection& x,const Catalog& c){
+    for(size_t i=0;i<faceSlots;++i)if(x.face[i]>c.faces[i].size())x.face[i]=0;
+    for(size_t i=0;i<partSlots;++i)if(x.part[i]>c.parts[i].size())x.part[i]=0;
+    if(x.motion>c.motions.size())x.motion=0;if(x.voice>c.voices.size())x.voice=0;
+    if(!std::isfinite(x.nose)||x.nose<.7f||x.nose>1.3f)x.nose=1;
+}
+inline void write(std::ostream& f,const Selection& x){
+    f<<"EDW_IDENTITY_1 "<<x.motion<<' '<<x.voice<<' '<<x.nose<<' ';
+    for(auto n:x.face)f<<n<<' ';for(auto n:x.part)f<<n<<' ';f<<'\n';
+}
+inline bool read(std::istream& f,Selection& x,const Catalog& c){
+    Selection s;std::string tag;if(!(f>>tag>>s.motion>>s.voice>>s.nose)||tag!="EDW_IDENTITY_1")return false;
+    for(auto& n:s.face)if(!(f>>n))return false;for(auto& n:s.part)if(!(f>>n))return false;
+    validate(s,c);x=s;return true;
+}
+inline bool depth(const lowpoly::Mesh& mesh,int bone,float x,float y,float& z){
+    bool hit=false;z=100.f;
+    for(auto& t:mesh)if(t.bone==bone){
+        auto a=t.points[0],b=t.points[1],c=t.points[2];
+        float d=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(std::abs(d)<1e-9f)continue;
+        float u=((b.y-c.y)*(x-c.x)+(c.x-b.x)*(y-c.y))/d,v=((c.y-a.y)*(x-c.x)+(a.x-c.x)*(y-c.y))/d;
+        if(u>=-.0001f&&v>=-.0001f&&u+v<=1.0001f){z=std::min(z,u*a.z+v*b.z+(1-u-v)*c.z);hit=true;}
+    }return hit;
+}
+inline Vec nose(Vec p,float scale){
+    if(p.z>=0)return p;
+    const float weight=appearance::region(p.x,0,.052f)*appearance::region(p.y,.16f,.065f);
+    p.z-=weight*(scale-1.f)*.07f;return p;
+}
+inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,size_t slot){
+    std::vector<Triangle> result;int bone=slot<4?10:4;float centerY=slot==0||slot==1?.225f:slot==2?.30f:slot==3?.115f:.0f;
+    for(auto& l:face.layers){
+        for(uint32_t y=0;y<l.rows;++y)for(uint32_t x=0;x<l.cols;++x){
+            auto i=(size_t(y)*l.cols+x)*4;auto a=l.rgba[i+3];if(a<110)continue;
+            float factor=slot<4?.036f:.055f;
+            float xx=l.x*factor, yy=centerY-l.y*factor;
+            // Source plane coordinates are centered per layer; vertical plane top is negative.
+            float w=l.w*factor,h=l.h*factor;
+            auto at=[&](float u,float v,Vec& p){float px=xx+u*w,py=yy-v*h,z;if(!depth(mesh,bone,px,py,z))return false;p={px,py,z-.003f-float(slot)*.001f};return true;};
+            float u=float(x)/l.cols,v=float(y)/l.rows,u1=float(x+1)/l.cols,v1=float(y+1)/l.rows;
+            Vec q,r,s,t;if(at(u,v,q)&&at(u1,v,r)&&at(u1,v1,s)&&at(u,v1,t)){
+                Vec c{l.rgba[i]/255.f,l.rgba[i+1]/255.f,l.rgba[i+2]/255.f};
+                result.push_back({bone,{q,r,s},c});result.push_back({bone,{q,s,t},c});
+            }
+        }
+    }return result;
+}
+}
