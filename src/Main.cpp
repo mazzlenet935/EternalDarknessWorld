@@ -1,0 +1,249 @@
+#include <windows.h>
+#include <windowsx.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <d3dcompiler.h>
+#include <DirectXMath.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <cstdio>
+#include <iterator>
+#include <climits>
+#include "World.h"
+using Microsoft::WRL::ComPtr;
+using namespace DirectX;
+using namespace edw;
+struct Vertex { float x,y,z,r,g,b,ui; };
+struct Color {float r,g,b;};
+static void ck(HRESULT hr){if(FAILED(hr)){char msg[80];std::snprintf(msg,sizeof msg,"DirectX error 0x%08lX",static_cast<unsigned long>(hr));throw std::runtime_error(msg);}}
+static D3D12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE t){D3D12_HEAP_PROPERTIES h{};h.Type=t;h.CreationNodeMask=h.VisibleNodeMask=1;return h;}
+static D3D12_RESOURCE_DESC buffer(UINT64 bytes){D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=bytes;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;return d;}
+static D3D12_RESOURCE_BARRIER barrier(ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b){D3D12_RESOURCE_BARRIER t{};t.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;t.Transition={r,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,a,b};return t;}
+static constexpr const char* shader=R"(
+cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; };
+struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;};
+P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
+o.c=v.c; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-10)/36); return o;}
+float4 PS(P p):SV_TARGET {return float4(lerp(p.c,float3(.065,.085,.13),p.fog*.85),1);}
+)";
+class Renderer {
+    static constexpr UINT N=2, capacity=400000;
+    ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<IDXGISwapChain3> swap;ComPtr<ID3D12DescriptorHeap> rtHeap,dsHeap;
+    ComPtr<ID3D12Resource> targets[N], depth, vertices;
+    ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
+    ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso,uiPso;
+    ComPtr<ID3D12Fence> fence;HANDLE eventHandle{};UINT64 fenceNumber=0;
+    UINT stride{},w{},h{};Vertex* mapped{};
+    void wait(){++fenceNumber;ck(queue->Signal(fence.Get(),fenceNumber));if(fence->GetCompletedValue()<fenceNumber){ck(fence->SetEventOnCompletion(fenceNumber,eventHandle));WaitForSingleObject(eventHandle,INFINITE);}}
+    void surfaces(){
+        auto handle=rtHeap->GetCPUDescriptorHandleForHeapStart();
+        for(UINT i=0;i<N;i++){ck(swap->GetBuffer(i,IID_PPV_ARGS(&targets[i])));device->CreateRenderTargetView(targets[i].Get(),nullptr,handle);handle.ptr+=stride;}
+        D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=w;d.Height=h;d.DepthOrArraySize=1;d.MipLevels=1;d.Format=DXGI_FORMAT_D32_FLOAT;d.SampleDesc.Count=1;d.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+        D3D12_CLEAR_VALUE clear{};clear.Format=d.Format;clear.DepthStencil.Depth=1;
+        auto hp=heap(D3D12_HEAP_TYPE_DEFAULT);ck(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_DEPTH_WRITE,&clear,IID_PPV_ARGS(&depth)));
+        device->CreateDepthStencilView(depth.Get(),nullptr,dsHeap->GetCPUDescriptorHandleForHeapStart());
+    }
+public:
+    Renderer(HWND hwnd,UINT width,UINT height):w(width),h(height){
+        ComPtr<IDXGIFactory4> factory;ck(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)));
+        if(FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)))){
+            ComPtr<IDXGIAdapter> warp;ck(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ck(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
+        }
+        D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;ck(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)));
+        DXGI_SWAP_CHAIN_DESC1 sd{};sd.Width=w;sd.Height=h;sd.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=N;sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        ComPtr<IDXGISwapChain1> sc;ck(factory->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&sc));ck(sc.As(&swap));factory->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.NumDescriptors=N;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtHeap)));
+        hd.NumDescriptors=1;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsHeap)));stride=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);surfaces();
+        D3D12_ROOT_PARAMETER param{};param.ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param.Constants.Num32BitValues=20;param.ShaderVisibility=D3D12_SHADER_VISIBILITY_VERTEX;
+        D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=1;rs.pParameters=&param;rs.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        ComPtr<ID3DBlob> serialized,error;ck(D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&serialized,&error));ck(device->CreateRootSignature(0,serialized->GetBufferPointer(),serialized->GetBufferSize(),IID_PPV_ARGS(&root)));
+        ComPtr<ID3DBlob> vs,ps;ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"VS","vs_5_0",0,0,&vs,&error));ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"PS","ps_5_0",0,0,&ps,&error));
+        D3D12_INPUT_ELEMENT_DESC layout[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",0,DXGI_FORMAT_R32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.VS={vs->GetBufferPointer(),vs->GetBufferSize()};p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};p.InputLayout={layout,3};
+        p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;p.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;p.RasterizerState.DepthClipEnable=TRUE;
+        auto& blend=p.BlendState.RenderTarget[0];blend.SrcBlend=D3D12_BLEND_ONE;blend.DestBlend=D3D12_BLEND_ZERO;blend.BlendOp=D3D12_BLEND_OP_ADD;blend.SrcBlendAlpha=D3D12_BLEND_ONE;blend.DestBlendAlpha=D3D12_BLEND_ZERO;blend.BlendOpAlpha=D3D12_BLEND_OP_ADD;blend.LogicOp=D3D12_LOGIC_OP_NOOP;blend.RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
+        p.DepthStencilState.DepthEnable=TRUE;p.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;p.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS;
+        p.DepthStencilState.FrontFace={D3D12_STENCIL_OP_KEEP,D3D12_STENCIL_OP_KEEP,D3D12_STENCIL_OP_KEEP,D3D12_COMPARISON_FUNC_ALWAYS};p.DepthStencilState.BackFace=p.DepthStencilState.FrontFace;
+        p.SampleMask=UINT_MAX;p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;p.NumRenderTargets=1;p.RTVFormats[0]=sd.Format;p.DSVFormat=DXGI_FORMAT_D32_FLOAT;p.SampleDesc.Count=1;
+        ck(device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pso)));p.DepthStencilState.DepthEnable=FALSE;p.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;ck(device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&uiPso)));
+        auto hp=heap(D3D12_HEAP_TYPE_UPLOAD);auto bd=buffer(sizeof(Vertex)*capacity);ck(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&vertices)));D3D12_RANGE read{0,0};ck(vertices->Map(0,&read,reinterpret_cast<void**>(&mapped)));
+        ck(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)));ck(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),pso.Get(),IID_PPV_ARGS(&list)));ck(list->Close());
+        ck(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));eventHandle=CreateEvent(nullptr,FALSE,FALSE,nullptr);if(!eventHandle)throw std::runtime_error("Fence event creation failed");
+    }
+    ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
+    void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
+    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye){
+        if(v.size()>capacity)throw std::runtime_error("Vertex capacity exceeded");
+        memcpy(mapped,v.data(),v.size()*sizeof(Vertex));ck(allocator->Reset());ck(list->Reset(allocator.Get(),pso.Get()));
+        UINT i=swap->GetCurrentBackBufferIndex();auto b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET);list->ResourceBarrier(1,&b);
+        auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
+        const float sky[]={.065f,.085f,.13f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
+        D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
+        struct Constants{XMFLOAT4X4 vp;float eye[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;
+        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,20,&c,0);
+        D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);list->DrawInstanced(worldCount,1,0,0);
+        list->SetPipelineState(uiPso.Get());list->DrawInstanced(UINT(v.size())-worldCount,1,worldCount,0);
+        b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);ck(swap->Present(1,0));wait();
+    }
+};
+static void tri(std::vector<Vertex>& v,Vec a,Vec b,Vec c,Color co,float ui=0){for(auto p:{a,b,c})v.push_back({p.x,p.y,p.z,co.r,co.g,co.b,ui});}
+static void quad(std::vector<Vertex>& v,Vec a,Vec b,Vec c,Vec d,Color co,float ui=0){tri(v,a,b,c,co,ui);tri(v,a,c,d,co,ui);}
+static Color shade(Color c,float k){return {c.r*k,c.g*k,c.b*k};}
+static void box(std::vector<Vertex>& v,Vec p,Vec s,Color co,float yaw=0){
+    Vec q[8];for(int i=0;i<8;i++){float x=(i&1?1.f:-1.f)*s.x*.5f,z=(i&4?1.f:-1.f)*s.z*.5f;q[i]={p.x+x*cosf(yaw)+z*sinf(yaw),p.y+(i&2?s.y:0),p.z-x*sinf(yaw)+z*cosf(yaw)};}
+    const int f[6][4]={{0,1,3,2},{4,6,7,5},{0,2,6,4},{1,5,7,3},{2,3,7,6},{0,4,5,1}};
+    const float light[]={.64f,.84f,.55f,.77f,1,.4f};
+    for(int i=0;i<6;i++)quad(v,q[f[i][0]],q[f[i][1]],q[f[i][2]],q[f[i][3]],shade(co,light[i]));
+}
+static void rect(std::vector<Vertex>&v,float x,float y,float w,float h,Color c){quad(v,{x,y,0},{x+w,y,0},{x+w,y-h,0},{x,y-h,0},c,1);}
+static const char* glyph(char c){
+    switch(c){
+    case 'A':return "01110100011000111111100011000110001";case 'B':return "11110100011000111110100011000111110";
+    case 'C':return "01111100001000010000100001000001111";case 'D':return "11110100011000110001100011000111110";
+    case 'E':return "11111100001000011110100001000011111";case 'F':return "11111100001000011110100001000010000";
+    case 'G':return "01111100001000010111100011000101111";case 'H':return "10001100011000111111100011000110001";
+    case 'I':return "11111001000010000100001000010011111";case 'J':return "00111000100001000010000101001001100";
+    case 'K':return "10001100101010011000101001001010001";case 'L':return "10000100001000010000100001000011111";
+    case 'M':return "10001110111010110101100011000110001";case 'N':return "10001110011010110011100011000110001";
+    case 'O':return "01110100011000110001100011000101110";case 'P':return "11110100011000111110100001000010000";
+    case 'Q':return "01110100011000110001101011001001101";case 'R':return "11110100011000111110101001001010001";
+    case 'S':return "01111100001000001110000010000111110";case 'T':return "11111001000010000100001000010000100";
+    case 'U':return "10001100011000110001100011000101110";case 'V':return "10001100011000110001100010101000100";
+    case 'W':return "10001100011000110101101011101110001";case 'X':return "10001100010101000100010101000110001";
+    case 'Y':return "10001100010101000100001000010000100";case 'Z':return "11111000010001000100010001000011111";
+    case '0':return "01110100011001110101110011000101110";case '1':return "00100011000010000100001000010001110";
+    case '2':return "01110100010000100010001000100011111";case '3':return "11110000010000101110000010000111110";
+    case '4':return "00010001100101010010111110001000010";case '5':return "11111100001000011110000010000111110";
+    case '6':return "01110100001000011110100011000101110";case '7':return "11111000010001000100010000100001000";
+    case '8':return "01110100011000101110100011000101110";case '9':return "01110100011000101111000010000101110";
+    case '.':return "00000000000000000000000000011000110";case '-':return "00000000000000011111000000000000000";
+    default:return "00000000000000000000000000000000000";
+    }
+}
+static void text(std::vector<Vertex>&v,const char* s,float x,float y,float scale,float aspect,Color c){
+    float sx=scale/aspect;for(;*s;s++,x+=6*sx){auto g=glyph(*s);for(int j=0;j<35;j++)if(g[j]=='1')rect(v,x+(j%5)*sx,y-(j/5)*scale,sx*.9f,scale*.9f,c);}
+}
+static void centered(std::vector<Vertex>&v,const char* s,float y,float scale,float aspect,Color c){text(v,s,-float(strlen(s))*3*scale/aspect,y,scale,aspect,c);}
+static std::vector<Vertex> scenery(const World& world){
+    std::vector<Vertex> v;v.reserve(90000);
+    for(int z=-40;z<40;z++)for(int x=-40;x<40;x++){
+        float a=float(x),b=float(z),k=.9f+.1f*sinf(a*1.7f+b*2.1f);
+        Color c=std::abs(x)<3&&z>0?Color{.15f,.17f,.19f}:Color{.085f,.135f,.125f};
+        quad(v,{a,ground(a,b),b},{a+1,ground(a+1,b),b},{a+1,ground(a+1,b+1),b+1},{a,ground(a,b+1),b+1},shade(c,k));
+    }
+    for(auto& b:world.obstacles){
+        box(v,b.p,b.size,{.23f,.27f,.32f});
+        if(b.size.y>2&&b.size.x<2){
+            box(v,{b.p.x,b.p.y,b.p.z},{b.size.x*1.3f,.28f,b.size.z*1.3f},{.34f,.34f,.39f});
+            box(v,{b.p.x,b.p.y+b.size.y,b.p.z},{b.size.x*1.35f,.22f,b.size.z*1.35f},{.34f,.34f,.39f});
+            box(v,{b.p.x,b.p.y+b.size.y+.22f,b.p.z},{.28f,.55f,.28f},{.41f,.24f,.8f});
+        }
+    }
+    for(int i=0;i<18;i++){float x=(i%2?1.f:-1.f)*(9.f+float(i%4)*4),z=-15.f+float(i)*2.7f;
+        box(v,{x,ground(x,z),z},{.38f,4.f,.38f},{.12f,.09f,.11f});
+        box(v,{x,3.f,z},{2.5f,1.9f,2.4f},{.07f,.16f,.16f},float(i));
+        box(v,{x,4.3f,z},{1.6f,1.6f,1.6f},{.1f,.2f,.19f},float(i));
+    }
+    return v;
+}
+static void avatar(std::vector<Vertex>&v,const World& w,bool first){
+    auto p=w.player;float yaw=w.facing;auto part=[&](float x,float y,float z,Vec s,Color c){box(v,{p.x+x*cosf(yaw)+z*sinf(yaw),p.y+y,p.z-x*sinf(yaw)+z*cosf(yaw)},s,c,yaw);};
+    if(!first){
+        // Ground-contact shadow proxy, not a dynamic shadow map.
+        for(int i=0;i<24;i++){float a=i*XM_2PI/24,b=(i+1)*XM_2PI/24;Vec c{p.x,ground(p.x,p.z)+.018f,p.z};Vec q{p.x+.48f*cosf(a),0,p.z+.37f*sinf(a)},r{p.x+.48f*cosf(b),0,p.z+.37f*sinf(b)};q.y=ground(q.x,q.z)+.018f;r.y=ground(r.x,r.z)+.018f;tri(v,c,q,r,{.045f,.06f,.07f});}
+        float swing=sinf(w.walk)*.18f;Color robe{.09f,.10f,.18f},armor{.23f,.22f,.32f},skin{.63f,.51f,.45f};
+        part(0,.72f,0,{.61f,.72f,.36f},robe);part(0,1.43f,0,{.36f,.34f,.33f},skin);part(0,1.68f,0,{.39f,.13f,.37f},robe);
+        part(-.18f,.08f,swing,{.22f,.67f,.27f},robe);part(.18f,.08f,-swing,{.22f,.67f,.27f},robe);
+        part(-.41f,.83f,-swing,{.2f,.57f,.25f},armor);part(.41f,.83f,swing,{.2f,.57f,.25f},armor);
+        part(0,.75f,0,{.64f,.11f,.4f},{.44f,.28f,.69f});part(.43f,.2f,.2f,{.075f,1.25f,.08f},{.65f,.72f,.85f});
+    }
+    if(w.magic>0){float d=(.55f-w.magic)*9+1;part(0,1.2f,d,{.29f,.29f,.29f},{.67f,.22f,.96f});}
+    if(w.slash>0){for(int i=0;i<10;i++){float a=-1.2f+i*.24f;part(sinf(a)*1.4f,.8f+.1f*i,cosf(a)*1.4f,{.16f,.11f,.16f},{.6f,.77f,1});}}
+}
+static bool keys[256]{},jumpRequest=false,firstPerson=false,debug=false,focused=true,captured=false,minimized=false;
+static enum class Mode{Menu,Playing,Paused} mode=Mode::Menu;
+static UINT width=1280,height=720;static float yaw=0,pitch=.24f;static bool magicRequest=false,slashRequest=false;
+static void capture(HWND hwnd,bool on){
+    if(on==captured)return;captured=on;
+    if(on){RECT r;GetClientRect(hwnd,&r);POINT a{r.left,r.top},b{r.right,r.bottom};ClientToScreen(hwnd,&a);ClientToScreen(hwnd,&b);RECT clip{a.x,a.y,b.x,b.y};ClipCursor(&clip);SetCapture(hwnd);ShowCursor(FALSE);SetCursorPos((a.x+b.x)/2,(a.y+b.y)/2);}
+    else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
+}
+static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    switch(msg){
+    case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
+    case WM_SETFOCUS:focused=true;return 0;
+    case WM_KILLFOCUS:focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=false;if(mode==Mode::Playing)mode=Mode::Paused;capture(hwnd,false);return 0;
+    case WM_KEYDOWN:case WM_SYSKEYDOWN:{
+        bool fresh=(lp&(1LL<<30))==0;if(wp<256)keys[wp]=true;
+        if(fresh){
+            if(wp==VK_RETURN&&mode!=Mode::Playing){mode=Mode::Playing;capture(hwnd,true);}
+            else if(wp==VK_ESCAPE){if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
+            else if(wp==VK_F5)firstPerson=!firstPerson;
+            else if(wp==VK_F3)debug=!debug;
+            else if(wp==VK_MENU&&mode==Mode::Playing)capture(hwnd,!captured);
+            else if(wp==VK_SPACE&&mode==Mode::Playing)jumpRequest=true;
+        }
+        if(msg==WM_SYSKEYDOWN&&wp==VK_F4)return DefWindowProcW(hwnd,msg,wp,lp);return 0;}
+    case WM_KEYUP:case WM_SYSKEYUP:if(wp<256)keys[wp]=false;return 0;
+    case WM_LBUTTONDOWN:if(mode==Mode::Playing){if(!captured)capture(hwnd,true);else magicRequest=true;}return 0;
+    case WM_RBUTTONDOWN:if(mode==Mode::Playing&&captured)slashRequest=true;return 0;
+    case WM_MOUSEMOVE:if(captured&&focused&&mode==Mode::Playing){
+        RECT r;GetClientRect(hwnd,&r);int cx=r.right/2,cy=r.bottom/2;int dx=GET_X_LPARAM(lp)-cx,dy=GET_Y_LPARAM(lp)-cy;
+        if(dx||dy){yaw+=dx*.003f;pitch=std::clamp(pitch+dy*.0025f,-.75f,1.1f);POINT c{cx,cy};ClientToScreen(hwnd,&c);SetCursorPos(c.x,c.y);}
+    }return 0;
+    case WM_DESTROY:capture(hwnd,false);PostQuitMessage(0);return 0;
+    default:return DefWindowProcW(hwnd,msg,wp,lp);
+    }
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
+    try{
+        WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
+        RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.1 Genesis",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        if(!hwnd)throw std::runtime_error("Window creation failed");
+        ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);World world;auto scene=scenery(world);std::vector<Vertex> v;v.reserve(scene.size()+20000);
+        using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
+        bool running=true;while(running){
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
+            auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;
+            if(minimized||!width||!height){Sleep(20);accumulator=0;continue;}
+            renderer.resize(width,height);
+            if(mode==Mode::Playing&&focused){
+                accumulator+=std::min(elapsed,.1f);if(magicRequest){world.magic=.55f;magicRequest=false;}if(slashRequest){world.slash=.32f;slashRequest=false;}
+                while(accumulator>=1.f/120){world.step({float(keys['W'])-float(keys['S']),float(keys['D'])-float(keys['A']),yaw,keys[VK_SHIFT],jumpRequest},1.f/120);jumpRequest=false;accumulator-=1.f/120;}
+            }else accumulator=0;
+            v=scene;avatar(v,world,firstPerson&&mode==Mode::Playing);UINT worldCount=UINT(v.size());
+            Vec target{world.player.x,world.player.y+1.42f,world.player.z};
+            Vec eye=target;XMVECTOR direction=XMVectorSet(sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch),0);
+            if(firstPerson&&mode==Mode::Playing){target={eye.x+sinf(yaw)*cosf(pitch),eye.y-sinf(pitch),eye.z+cosf(yaw)*cosf(pitch)};}
+            else{float dist=4.6f;for(float d=.4f;d<=4.6f;d+=.15f){float x=target.x-sinf(yaw)*cosf(pitch)*d,z=target.z-cosf(yaw)*cosf(pitch)*d,y=target.y+sinf(pitch)*d;bool hit=y<ground(x,z)+.2f;for(auto& b:world.obstacles)if(std::abs(x-b.p.x)<b.size.x*.5f+.15f&&std::abs(z-b.p.z)<b.size.z*.5f+.15f&&y<b.p.y+b.size.y+.15f&&y>b.p.y-.15f)hit=true;if(hit){dist=std::max(.3f,d-.15f);break;}}
+                XMFLOAT3 e;XMStoreFloat3(&e,XMVectorSubtract(XMVectorSet(target.x,target.y,target.z,1),XMVectorScale(direction,dist)));eye={e.x,e.y,e.z};}
+            float aspect=float(width)/height;XMMATRIX view=XMMatrixLookAtLH(XMVectorSet(eye.x,eye.y,eye.z,1),XMVectorSet(target.x,target.y,target.z,1),XMVectorSet(0,1,0,0));XMMATRIX projection=XMMatrixPerspectiveFovLH(XMConvertToRadians(65),aspect,.06f,110);
+            Color white{.85f,.88f,.96f},violet{.57f,.34f,.85f},muted{.43f,.52f,.65f};
+            if(mode!=Mode::Playing){
+                rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
+                centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
+                centered(v,"GENESIS 0.0.1",.13f,.012f,aspect,violet);
+                centered(v,mode==Mode::Menu?"ENTER - COMENZAR":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
+                centered(v,"WASD  SPACE  SHIFT  F5",-.22f,.009f,aspect,muted);
+                centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
+            }else{
+                rect(v,-.95f,-.79f,.48f,.16f,{.035f,.04f,.075f});text(v,"VIDA",-.93f,-.81f,.008f,aspect,white);rect(v,-.93f,-.89f,.43f,.035f,{.52f,.15f,.25f});
+                rect(v,.47f,-.79f,.48f,.16f,{.035f,.04f,.075f});text(v,"ESPIRITU",.49f,-.81f,.008f,aspect,white);rect(v,.49f,-.89f,.43f,.035f,violet);
+                rect(v,-.012f/aspect,.002f,.024f/aspect,.004f,white);rect(v,-.002f/aspect,.012f,.004f/aspect,.024f,white);
+            }
+            fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
+            if(debug){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f  TRI %u",fps,worldCount/3);text(v,buf,-.96f,.96f,.009f,aspect,white);}
+            renderer.draw(v,worldCount,view*projection,eye);
+        }
+        return 0;
+    }catch(const std::exception& e){ClipCursor(nullptr);MessageBoxA(nullptr,e.what(),"Eternal Darkness World - Error",MB_OK|MB_ICONERROR);return 1;}
+}
