@@ -1,4 +1,4 @@
-# Eternal Darkness World — 0.0.5 Eternal Identity
+# Eternal Darkness World — 0.0.5.1 Lunar Forge
 
 Juego RPG de acción y fantasía oscura para Windows x64, independiente de EternalLab.
 Fundación escrita en C++20, Win32 y DirectX 12; sin Qt ni motor externo.
@@ -58,4 +58,8 @@ Enter en el menú abre el creador; F2 permite editar durante el juego. La interf
 F2 opens the in-game character creator. Detalles: original facial atlas choices (eyes, iris, brows, mouth, tattoos, marks, decorations), nose adjustment and blinking. Piezas: layered CC0 wardrobe. Voz: nine selectable voice profiles, preview and attack sounds, plus numeric-keyframe animations for preview. Selection is appended to character.edw; older saves remain valid.
 
 The native banks contain 566 atlas variants, 8 CC0 wardrobe meshes, 19 numeric animation previews and 27 voice samples. Atlas appearance and clothing colors are sampled to colored geometry; full UV texture rendering, garment coverage/cloth physics, other YSM licenses and expression-driven animation channels are not included. See assets/identity/credits.json after extraction. Sound playback uses Windows WinMM; only one voice sample plays at a time. The original mod is not required at runtime.
+
+
+## 0.0.5.1 — Lunar Forge
+Creador renovado (F2): navegación lateral, catálogo paginado de selección directa, miniaturas de los atlas originales, colores, proporciones y nariz, cámara con giro/centrado y zoom independiente, selección de animaciones/voces y deshacer/rehacer (Ctrl+Z/Ctrl+Y, hasta 40 cambios). Tab/Shift+Tab recorre categorías; flechas izquierda/derecha cambian de página del catálogo. La rueda sobre el catálogo cambia página y sobre el personaje controla el zoom. Guardar y jugar conserva el formato character.edw de 0.0.5. Las miniaturas son imágenes de los atlas, no renderizados previos de las mallas.
 

@@ -22,6 +22,8 @@
 #include "LowPoly.h"
 #include "Appearance.h"
 #include "Identity.h"
+#include "CreatorUI.h"
+#include <type_traits>
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
 using namespace edw;
@@ -133,11 +135,12 @@ static const char* glyph(char c){
     case '8':return "01110100011000101110100011000101110";case '9':return "01110100011000101111000010000101110";
     case '.':return "00000000000000000000000000011000110";case '-':return "00000000000000011111000000000000000";
     case '+':return "00000001000010011111001000010000000";case '/':return "00001000100001000100010000100010000";case '%':return "11001110100010000100010001011100110";
+    case '<':return "00001000100010001000001000001000001";case '>':return "10000010000010000010001000100010000";case ':':return "00000000000010000000001000000000000";
     default:return "00000000000000000000000000000000000";
     }
 }
 static void text(std::vector<Vertex>&v,const char* s,float x,float y,float scale,float aspect,Color c){
-    float sx=scale/aspect;for(;*s;s++,x+=6*sx){auto g=glyph(*s);for(int j=0;j<35;j++)if(g[j]=='1')rect(v,x+(j%5)*sx,y-(j/5)*scale,sx*.9f,scale*.9f,c);}
+    float sx=scale/aspect;for(;*s;s++,x+=6*sx){auto g=glyph(*s);for(int j=0;j<35;j++)if(g[j]=='1')rect(v,x+(j%5)*sx,y-(j/5)*scale,sx,scale,c);}
 }
 static void centered(std::vector<Vertex>&v,const char* s,float y,float scale,float aspect,Color c){text(v,s,-float(strlen(s))*3*scale/aspect,y,scale,aspect,c);}
 static std::vector<Vertex> scenery(const World& world){
@@ -166,7 +169,7 @@ static appearance::Appearance look,previousLook;
 static identity::Selection identityLook,previousIdentity;
 static std::unique_ptr<identity::Catalog> identityCatalog;
 static float identityClock=0;
-static size_t identityPage=0;
+
 static void voiceSound(size_t index){
     if(!identityCatalog||!identityLook.voice||index>=3)return;
     auto& data=identityCatalog->voices[identityLook.voice-1].sounds[index];
@@ -254,18 +257,44 @@ static bool keys[256]{},jumpRequest=false,firstPerson=false,debug=false,focused=
 static enum class Mode{Menu,Playing,Paused,Creator} mode=Mode::Menu;
 static UINT width=1280,height=720;static float yaw=0,pitch=.24f;static bool magicRequest=false,slashRequest=false;
 static void capture(HWND hwnd,bool on);
-enum class Action{FacePrevious,FaceNext,PartPrevious,PartNext,Page,MotionPrevious,MotionNext,VoicePrevious,VoiceNext,VoicePlay,NoseDown,NoseUp,Tab,Body,Hair,Cloth,Skin,HairColor,ClothColor,EyeColor,Eyes,Slider,Random,Reset,Save,Cancel,Focus};
+enum class Action{Tab,Sub,CatalogPrev,CatalogNext,ChooseFace,ChoosePart,ChooseMotion,ChooseVoice,VoicePlay,Body,Hair,Cloth,Skin,HairColor,ClothColor,EyeColor,Eyes,Slider,Random,Reset,Save,Cancel,Focus,Undo,Redo,RotateLeft,RotateRight,ResetCamera};
 struct Hit {float x,y,w,h;Action action;size_t value;};
 static std::vector<Hit> hits;
 static Mode creatorReturn=Mode::Menu;
-static size_t creatorTab=0;
+static creator::Browser nav;
+static creator::History history;
+static size_t catalogCount=0;
+static float mouseX=-2,mouseY=-2;
 static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static bool faceFocus=false,previewDrag=false;
 static int dragX=0,dragY=0,dragSlider=-1;
 static std::filesystem::path appearanceFile;
 static std::string saveError;
 static std::mt19937 creatorRng(std::random_device{}());
-static void openCreator(HWND hwnd){previousLook=look;previousIdentity=identityLook;identityPage=0;creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);creatorTab=0;previewYaw=0;previewPitch=.03f;previewZoom=2.6f;faceFocus=false;saveError.clear();hits.clear();}
+static void resetCamera(){previewYaw=0;previewPitch=.03f;previewZoom=2.8f;}
+static void selectCategory(size_t cat){
+    nav.open(cat);faceFocus=cat==creator::Face||cat==creator::Hair;catalogCount=0;hits.clear();
+    if(cat==creator::Face)nav.choose(0,identityLook.face[0]);
+    if(cat==creator::Marks)nav.choose(0,identityLook.face[4]);
+    if(cat==creator::Accessories)nav.choose(0,identityLook.part[5]);
+    if(cat==creator::Voice)nav.choose(0,identityLook.motion);
+}
+static void chooseSub(size_t sub){
+    size_t selected=0;nav.choose(sub);
+    if(nav.category==creator::Face&&sub<4)selected=identityLook.face[creator::faceSlot(nav)];
+    if(nav.category==creator::Marks)selected=identityLook.face[creator::faceSlot(nav)];
+    if(nav.category==creator::Hair&&sub==1)selected=identityLook.part[4];
+    if(nav.category==creator::Clothes&&sub>0)selected=identityLook.part[creator::partSlot(nav)];
+    if(nav.category==creator::Accessories)selected=identityLook.part[creator::partSlot(nav)];
+    if(nav.category==creator::Voice&&sub==0)selected=identityLook.motion;
+    nav.choose(sub,selected);catalogCount=0;hits.clear();
+}
+static void remember(){history.record({look,identityLook});}
+static void restoreHistory(bool redo){
+    creator::Snapshot current{look,identityLook};
+    if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;PlaySoundA(nullptr,nullptr,0);}
+}
+static void openCreator(HWND hwnd){previousLook=look;previousIdentity=identityLook;history.clear();creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);selectCategory(creator::Body);resetCamera();saveError.clear();}
 static bool saveLook(){
     auto temp=appearanceFile;temp+=L".tmp";
     {std::ofstream f(temp,std::ios::trunc);if(!appearance::write(f,look))return false;identity::write(f,identityLook);f.close();if(!f)return false;}
@@ -280,39 +309,44 @@ static void finishCreator(HWND hwnd,bool save){
     hits.clear();
 }
 static void sliderAt(size_t i,float x){
-    float t=std::clamp((x-.24f)/.67f,0.f,1.f);
-    look.morph[i]=appearance::low[i]+(appearance::high[i]-appearance::low[i])*t;
+    if(i==appearance::MorphCount)identityLook.nose=creator::slider(x,.7f,1.3f);
+    else look.morph[i]=creator::slider(x,appearance::low[i],appearance::high[i]);
 }
 static void creatorClick(HWND hwnd,int mx,int my){
     float x=2.f*mx/std::max(1u,width)-1.f,y=1.f-2.f*my/std::max(1u,height);
     for(auto it=hits.rbegin();it!=hits.rend();++it){const auto h=*it;if(x<h.x||x>h.x+h.w||y>h.y||y<h.y-h.h)continue;
         switch(h.action){
-        case Action::Tab:creatorTab=h.value;identityPage=0;faceFocus=h.value==2||h.value==4;break;
-        case Action::FacePrevious:case Action::FaceNext:{auto& n=identityLook.face[h.value];auto count=identityCatalog->faces[h.value].size()+1;n=(n+count+(h.action==Action::FaceNext?1:count-1))%count;break;}
-        case Action::PartPrevious:case Action::PartNext:{auto& n=identityLook.part[h.value];auto count=identityCatalog->parts[h.value].size()+1;n=(n+count+(h.action==Action::PartNext?1:count-1))%count;break;}
-        case Action::Page:identityPage=h.value;break;
-        case Action::MotionPrevious:case Action::MotionNext:{auto count=identityCatalog->motions.size()+1;identityLook.motion=(identityLook.motion+count+(h.action==Action::MotionNext?1:count-1))%count;break;}
-        case Action::VoicePrevious:case Action::VoiceNext:{auto count=identityCatalog->voices.size()+1;identityLook.voice=(identityLook.voice+count+(h.action==Action::VoiceNext?1:count-1))%count;voiceSound(2);break;}
+        case Action::Tab:selectCategory(h.value);break;
+        case Action::Sub:chooseSub(h.value);break;
+        case Action::CatalogPrev:nav.move(-1,catalogCount);hits.clear();break;
+        case Action::CatalogNext:nav.move(1,catalogCount);hits.clear();break;
+        case Action::ChooseFace:remember();identityLook.face[creator::faceSlot(nav)]=h.value;break;
+        case Action::ChoosePart:remember();identityLook.part[creator::partSlot(nav)]=h.value;break;
+        case Action::ChooseMotion:remember();identityLook.motion=h.value;break;
+        case Action::ChooseVoice:remember();identityLook.voice=h.value;voiceSound(2);break;
         case Action::VoicePlay:voiceSound(h.value);break;
-        case Action::NoseDown:identityLook.nose=std::max(.7f,identityLook.nose-.05f);break;
-        case Action::NoseUp:identityLook.nose=std::min(1.3f,identityLook.nose+.05f);break;
-        case Action::Body:look.body=h.value;break;
-        case Action::Hair:look.hair=h.value;break;
-        case Action::Cloth:look.cloth=h.value;break;
-        case Action::Skin:look.skin=h.value;break;
-        case Action::HairColor:look.hairColor=h.value;break;
-        case Action::ClothColor:look.clothColor=h.value;break;
-        case Action::EyeColor:look.eyeColor=h.value;look.eyes=true;break;
-        case Action::Eyes:look.eyes=!look.eyes;break;
-        case Action::Slider:dragSlider=int(h.value);sliderAt(h.value,x);SetCapture(hwnd);break;
-        case Action::Random:appearance::randomize(look,creatorRng);randomIdentity(creatorRng);break;
-        case Action::Reset:look=appearance::Appearance{};identityLook={};break;
+        case Action::Body:remember();look.body=h.value;break;
+        case Action::Hair:remember();look.hair=h.value;identityLook.part[4]=0;break;
+        case Action::Cloth:remember();look.cloth=h.value;std::fill_n(identityLook.part.begin(),4,size_t(0));break;
+        case Action::Skin:remember();look.skin=h.value;break;
+        case Action::HairColor:remember();look.hairColor=h.value;break;
+        case Action::ClothColor:remember();look.clothColor=h.value;break;
+        case Action::EyeColor:remember();look.eyeColor=h.value;look.eyes=true;break;
+        case Action::Eyes:remember();look.eyes=!look.eyes;break;
+        case Action::Slider:remember();dragSlider=int(h.value);sliderAt(h.value,x);SetCapture(hwnd);break;
+        case Action::Random:remember();appearance::randomize(look,creatorRng);randomIdentity(creatorRng);chooseSub(nav.sub);break;
+        case Action::Reset:remember();look=appearance::Appearance{};identityLook={};chooseSub(nav.sub);break;
         case Action::Save:finishCreator(hwnd,true);break;
         case Action::Cancel:finishCreator(hwnd,false);break;
         case Action::Focus:faceFocus=!faceFocus;break;
+        case Action::Undo:restoreHistory(false);chooseSub(nav.sub);break;
+        case Action::Redo:restoreHistory(true);chooseSub(nav.sub);break;
+        case Action::RotateLeft:previewYaw-=.35f;break;
+        case Action::RotateRight:previewYaw+=.35f;break;
+        case Action::ResetCamera:resetCamera();break;
         }return;
     }
-    if(x<.15f&&y<.79f&&y>-.75f){previewDrag=true;dragX=mx;dragY=my;SetCapture(hwnd);}
+    if(x>creator::railRight&&x<creator::panelLeft&&y<creator::headerBottom&&y>-.55f){previewDrag=true;dragX=mx;dragY=my;SetCapture(hwnd);}
 }
 static void capture(HWND hwnd,bool on){
     if(on==captured)return;captured=on;
@@ -321,6 +355,7 @@ static void capture(HWND hwnd,bool on){
 }
 static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
+    case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
     case WM_SETFOCUS:focused=true;return 0;
     case WM_KILLFOCUS:if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;ReleaseCapture();}focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=false;if(mode==Mode::Playing)mode=Mode::Paused;capture(hwnd,false);return 0;
@@ -332,12 +367,16 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(wp==VK_RETURN&&mode==Mode::Paused){mode=Mode::Playing;capture(hwnd,true);}
             else if(wp==VK_F2&&mode!=Mode::Creator)openCreator(hwnd);
             else if(wp==VK_ESCAPE){if(mode==Mode::Creator)finishCreator(hwnd,false);else if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
-            else if(wp==VK_F5)firstPerson=!firstPerson;
+            else if(mode==Mode::Creator&&wp==VK_TAB)selectCategory((nav.category+(keys[VK_SHIFT]?creator::CategoryCount-1:1))%creator::CategoryCount);
+            else if(mode==Mode::Creator&&wp=='Z'&&keys[VK_CONTROL]){restoreHistory(false);chooseSub(nav.sub);}
+            else if(mode==Mode::Creator&&wp=='Y'&&keys[VK_CONTROL]){restoreHistory(true);chooseSub(nav.sub);}
+            else if(mode==Mode::Creator&&(wp==VK_LEFT||wp==VK_RIGHT)&&catalogCount){nav.move(wp==VK_LEFT?-1:1,catalogCount);hits.clear();}
+            else if(wp==VK_F5&&mode!=Mode::Creator)firstPerson=!firstPerson;
             else if(wp==VK_F3)debug=!debug;
-            else if(wp==VK_F6){bodyChoice=(bodyChoice+1)%lowpoly::bodyCount;customizationHint=true;}
-            else if(wp==VK_F7){hairChoice=(hairChoice+1)%9;customizationHint=true;}
-            else if(wp==VK_F8){clothChoice=(clothChoice+1)%4;customizationHint=true;}
-            else if(wp==VK_F9){eyesEnabled=!eyesEnabled;customizationHint=true;}
+            else if(wp==VK_F6&&mode!=Mode::Creator){bodyChoice=(bodyChoice+1)%lowpoly::bodyCount;customizationHint=true;}
+            else if(wp==VK_F7&&mode!=Mode::Creator){hairChoice=(hairChoice+1)%9;customizationHint=true;}
+            else if(wp==VK_F8&&mode!=Mode::Creator){clothChoice=(clothChoice+1)%4;customizationHint=true;}
+            else if(wp==VK_F9&&mode!=Mode::Creator){eyesEnabled=!eyesEnabled;customizationHint=true;}
             else if(wp==VK_F10)customizationHint=!customizationHint;
             else if(wp==VK_MENU&&mode==Mode::Playing)capture(hwnd,!captured);
             else if(wp==VK_SPACE&&mode==Mode::Playing)jumpRequest=true;
@@ -346,10 +385,17 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_KEYUP:case WM_SYSKEYUP:if(wp<256)keys[wp]=false;return 0;
     case WM_LBUTTONDOWN:if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(!captured)capture(hwnd,true);else magicRequest=true;}return 0;
     case WM_LBUTTONUP:if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;ReleaseCapture();}return 0;
-    case WM_MOUSEWHEEL:if(mode==Mode::Creator){previewZoom=std::clamp(previewZoom-GET_WHEEL_DELTA_WPARAM(wp)/120.f*.22f,1.85f,5.f);return 0;}return DefWindowProcW(hwnd,msg,wp,lp);
+    case WM_CAPTURECHANGED:if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;}return 0;
+    case WM_MOUSEWHEEL:if(mode==Mode::Creator){
+        POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(hwnd,&pt);
+        float x=2.f*pt.x/std::max(1u,width)-1.f;int delta=GET_WHEEL_DELTA_WPARAM(wp);
+        if(x>creator::panelLeft&&catalogCount){nav.move(delta>0?-1:1,catalogCount);hits.clear();}
+        else if(x>creator::railRight&&x<creator::panelLeft)previewZoom=std::clamp(previewZoom-delta/120.f*.22f,1.85f,5.f);
+        return 0;}return DefWindowProcW(hwnd,msg,wp,lp);
     case WM_RBUTTONDOWN:if(mode==Mode::Playing&&captured)slashRequest=true;return 0;
     case WM_MOUSEMOVE:if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
+        mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
         if(dragSlider>=0)sliderAt(size_t(dragSlider),2.f*mx/std::max(1u,width)-1.f);
         if(previewDrag){previewYaw+=(mx-dragX)*.009f;previewPitch=std::clamp(previewPitch+(my-dragY)*.005f,-.45f,.45f);dragX=mx;dragY=my;}return 0;
     }if(captured&&focused&&mode==Mode::Playing){
@@ -361,114 +407,174 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
 }
 static void creatorUI(std::vector<Vertex>& v,float aspect){
-    hits.clear();
-    const Color panel{.055f,.057f,.091f},card{.105f,.104f,.155f},line{.24f,.23f,.34f},
-        accent{.67f,.48f,.86f},white{.91f,.90f,.95f},muted{.53f,.55f,.67f},active{.24f,.17f,.36f};
-    auto label=[&](const char* s,float x,float y,float w,float h,Color c,float maxScale=.012f){
-        float sc=std::min(maxScale,std::min(h/9.f,w*aspect/(std::max<size_t>(1,strlen(s))*6.f)));
-        text(v,s,x,y,sc,aspect,c);
+    using namespace creator;
+    hits.clear();catalogCount=0;
+    const Color ink{.025f,.038f,.049f},panel{.045f,.067f,.079f},card{.065f,.106f,.117f},line{.17f,.27f,.28f},
+        gold{.78f,.65f,.37f},jade{.34f,.75f,.66f},white{.92f,.93f,.89f},muted{.55f,.67f,.68f},active{.10f,.23f,.22f},hover{.12f,.19f,.20f};
+    auto label=[&](const std::string& s,float x,float y,float w,float h,Color c,float maxScale=.014f,bool center=false){
+        if(s.empty())return;
+        float sc=std::min(maxScale,std::min(h/8.f,w*aspect/(float(s.size())*6.f)));
+        text(v,s.c_str(),center?x+(w-float(s.size())*6.f*sc/aspect)*.5f:x,y,sc,aspect,c);
     };
-    auto button=[&](const char* s,float x,float y,float w,float h,Action action,size_t value=0,bool chosen=false){
-        rect(v,x,y,w,h,chosen?accent:line);rect(v,x+.0025f,y-.004f,w-.005f,h-.008f,chosen?active:card);
-        float sc=std::min(.012f,std::min(h/9.f,(w-.022f)*aspect/(std::max<size_t>(1,strlen(s))*6.f)));
-        float tx=x+(w-float(strlen(s))*6*sc/aspect)*.5f;
-        text(v,s,tx,y-(h-7*sc)*.5f,sc,aspect,chosen?white:muted);
-        hits.push_back({x,y,w,h,action,value});
+    auto contains=[&](float x,float y,float w,float h){return mouseX>=x&&mouseX<=x+w&&mouseY<=y&&mouseY>=y-h;};
+    auto tile=[&](float x,float y,float w,float h,bool chosen,bool enabled){
+        Color border=chosen?gold:(contains(x,y,w,h)&&enabled?jade:line);
+        rect(v,x,y,w,h,border);rect(v,x+.003f,y-.005f,w-.006f,h-.010f,chosen?active:(contains(x,y,w,h)&&enabled?hover:card));
     };
+    auto button=[&](const std::string& s,float x,float y,float w,float h,Action action,size_t value=0,bool chosen=false,bool enabled=true){
+        tile(x,y,w,h,chosen,enabled);
+        if(action==Action::Save)rect(v,x+.003f,y-.005f,w-.006f,h-.010f,contains(x,y,w,h)?Color{.88f,.76f,.48f}:gold);
+        float sc=std::min(.014f,std::min(h/9.f,(w-.025f)*aspect/(float(std::max<size_t>(1,s.size()))*6.f)));
+        text(v,s.c_str(),x+(w-float(s.size())*6.f*sc/aspect)*.5f,y-(h-7*sc)*.5f,sc,aspect,action==Action::Save?ink:(enabled?(chosen?gold:white):muted));
+        if(enabled)hits.push_back({x,y,w,h,action,value});
+    };
+    const float x=.28f,w=.68f;
+    auto subtitle=[&](const std::string& s,float y){label(s,x,y,w,.065f,muted,.012f);};
     auto swatches=[&](const Vec* colors,size_t selected,float y,Action action){
-        for(size_t i=0;i<8;++i){float x=.24f+.085f*float(i),w=.072f,h=.073f;
-            rect(v,x,y,w,h,i==selected?accent:line);rect(v,x+.004f,y-.006f,w-.008f,h-.012f,material(colors[i]));
-            hits.push_back({x,y,w,h,action,i});
+        for(size_t i=0;i<8;++i){float xx=x+.085f*float(i),ww=.075f,hh=.10f;
+            tile(xx,y,ww,hh,i==selected,true);rect(v,xx+.008f,y-.012f,ww-.016f,hh-.024f,material(colors[i]));
+            if(i==selected){rect(v,xx+.02f,y-.077f,ww-.04f,.009f,gold);}
+            hits.push_back({xx,y,ww,hh,action,i});
         }
     };
     auto morphSlider=[&](size_t i,float y){
-        label(appearance::morphLabels[i],.24f,y,.50f,.075f,white,.010f);
-        char percent[16];std::snprintf(percent,sizeof percent,"%d",int(std::lround(look.morph[i]*100)));
-        label(percent,.85f,y,.065f,.075f,muted,.010f);
-        constexpr float x=.24f,w=.67f;
-        float t=(look.morph[i]-appearance::low[i])/(appearance::high[i]-appearance::low[i]);
-        rect(v,x,y-.069f,w,.019f,line);rect(v,x,y-.069f,w*t,.019f,accent);
-        rect(v,x+w*t-.008f,y-.049f,.016f,.058f,white);
-        hits.push_back({x-.015f,y-.033f,w+.03f,.095f,Action::Slider,i});
+        bool isNose=i==appearance::MorphCount;float val=isNose?identityLook.nose:look.morph[i],lo=isNose?.7f:appearance::low[i],hi=isNose?1.3f:appearance::high[i];
+        label(isNose?"NARIZ":appearance::morphLabels[i],x,y,.49f,.055f,white,.011f);
+        label(std::to_string(int(std::lround(val*100)))+"%",.82f,y,.11f,.055f,gold,.011f,true);
+        float t=(val-lo)/(hi-lo);float xx=sliderX,ww=sliderW;
+        rect(v,xx,y-.064f,ww,.020f,line);rect(v,xx,y-.064f,ww*t,.020f,jade);
+        rect(v,xx+ww*t-.007f,y-.048f,.014f,.053f,gold);
+        hits.push_back({xx-.015f,y-.031f,ww+.03f,.085f,Action::Slider,i});
     };
-    // Header, preview footer, and a persistent right-hand wardrobe panel.
-    rect(v,-1,1,2,.17f,{.035f,.037f,.067f});
-    rect(v,-1,.835f,2,.005f,accent);
-    label("ETERNAL DARKNESS WORLD",-.95f,.953f,.9f,.075f,accent,.013f);
-    label("FORJA DE PERSONAJE",-.95f,.875f,.95f,.064f,white,.010f);
-    label("0.0.5",.82f,.94f,.13f,.075f,muted,.011f);
-    rect(v,.15f,.83f,.85f,1.83f,panel);
-    rect(v,.15f,.83f,.005f,1.83f,line);
-    const char* tabs[]={"CUERPO","FORMA","ROSTRO","ESTILO","DETALLES","PIEZAS","VOZ"};
-    for(size_t i=0;i<7;++i)button(tabs[i],.18f+.114f*float(i),.79f,.109f,.12f,Action::Tab,i,i==creatorTab);
-    auto selector=[&](const char* title,const std::string& value,float y,Action previous,Action next,size_t idx){
-        label(title,.24f,y,.66f,.06f,white,.009f);
-        button("-",.24f,y-.064f,.10f,.09f,previous,idx);
-        label(value.c_str(),.36f,y-.085f,.42f,.065f,muted,.009f);
-        button("+",.81f,y-.064f,.10f,.09f,next,idx);
+    auto subs=[&](const std::vector<std::string>& names){
+        const float ww=w/float(names.size());
+        for(size_t i=0;i<names.size();++i)button(names[i],x+ww*float(i),.65f,ww-.008f,.095f,Action::Sub,i,nav.sub==i);
     };
-    if(creatorTab==0){
-        label("TIPO CORPORAL",.24f,.625f,.65f,.075f,white);
-        for(size_t i=0;i<lowpoly::bodyCount;++i){float x=.23f+float(i%2)*.354f,y=.54f-float(i/2)*.131f;button(lowpoly::bodyLabels[i],x,y,.337f,.112f,Action::Body,i,look.body==i);}
-        label("COLOR DE PIEL",.24f,-.16f,.67f,.075f,white);
-        swatches(appearance::skinPalette,look.skin,-.25f,Action::Skin);
-        label("FORMA Y RASGOS EN LAS OTRAS PESTANAS",.24f,-.43f,.69f,.070f,muted,.009f);
-    }else if(creatorTab==1){
-        label("PROPORCIONES",.24f,.625f,.67f,.07f,white);
-        for(size_t i=0;i<8;++i)morphSlider(i,.535f-float(i)*.157f);
-    }else if(creatorTab==2){
-        label("FACCIONES",.24f,.625f,.67f,.07f,white);
-        button(look.eyes?"OJOS ACTIVOS":"OJOS DESACTIVADOS",.24f,.52f,.67f,.125f,Action::Eyes,0,look.eyes);
-        label("COLOR DE IRIS",.24f,.345f,.67f,.075f,white);
-        swatches(appearance::eyePalette,look.eyeColor,.255f,Action::EyeColor);
-        morphSlider(appearance::EyeSize,.085f);morphSlider(appearance::EyeSpacing,-.12f);
-        label("COLOR DE PIEL",.24f,-.32f,.67f,.075f,white);
-        swatches(appearance::skinPalette,look.skin,-.415f,Action::Skin);
-    }else if(creatorTab==3){
-        label("PEINADO",.24f,.625f,.67f,.075f,white);
-        for(size_t i=0;i<9;++i){char s[24];if(i==0)std::snprintf(s,sizeof s,"SIN PELO");else std::snprintf(s,sizeof s,"PELO %zu",i);button(s,.24f+float(i%3)*.227f,.54f-float(i/3)*.1f,.211f,.086f,Action::Hair,i,look.hair==i);}
-        label("COLOR DE CABELLO",.24f,.213f,.67f,.075f,white);
-        swatches(appearance::hairPalette,look.hairColor,.133f,Action::HairColor);
-        label("VESTIMENTA",.24f,-.035f,.67f,.075f,white);
-        for(size_t i=0;i<4;++i){char s[24];if(i==0)std::snprintf(s,sizeof s,"SIN ROPA");else std::snprintf(s,sizeof s,"CONJUNTO %zu",i);button(s,.24f+float(i%2)*.339f,-.12f-float(i/2)*.10f,.322f,.087f,Action::Cloth,i,look.cloth==i);}
-        label("COLOR DE ROPA",.24f,-.35f,.67f,.07f,white);
-        swatches(appearance::clothPalette,look.clothColor,-.435f,Action::ClothColor);
-    }else if(creatorTab==4){
-        for(size_t i=0;i<identity::faceSlots;++i){
-            auto n=identityLook.face[i];auto& list=identityCatalog->faces[i];
-            std::string value=n?list[n-1].name+" "+std::to_string(n)+"/"+std::to_string(list.size()):"SIN PIEZA ("+std::to_string(list.size())+")";
-            selector(identity::faceLabels[i],value,.625f-float(i)*.165f,Action::FacePrevious,Action::FaceNext,i);
+    auto faceThumb=[&](const identity::Face& f,float xx,float yy,float ww,float hh){
+        if(f.layers.empty())return;
+        const Color sampleSkin{.77f,.65f,.56f};rect(v,xx,yy,ww,hh,sampleSkin);
+        float minx=1000,miny=1000,maxx=-1000,maxy=-1000;
+        for(auto& l:f.layers)if(l.cols&&l.rows&&l.w>0&&l.h>0){minx=std::min(minx,l.x);miny=std::min(miny,l.y);maxx=std::max(maxx,l.x+l.w);maxy=std::max(maxy,l.y+l.h);}
+        if(maxx<=minx||maxy<=miny)return;
+        float sc=std::min(ww*aspect/(maxx-minx),hh/(maxy-miny));
+        const float ox=xx+(ww-(maxx-minx)*sc/aspect)*.5f,oy=yy-(hh-(maxy-miny)*sc)*.5f;
+        for(auto& l:f.layers){if(!l.cols||!l.rows)continue;const unsigned cols=std::min(24u,l.cols),rows=std::min(24u,l.rows);
+            float pw=l.w*sc/aspect/cols,ph=l.h*sc/rows;
+            for(unsigned r=0;r<rows;++r)for(unsigned c=0;c<cols;++c){
+                size_t k=(size_t(r*l.rows/rows)*l.cols+c*l.cols/cols)*4;if(k+3>=l.rgba.size()||l.rgba[k+3]<35)continue;
+                float a=l.rgba[k+3]/255.f;Color co{sampleSkin.r*(1-a)+l.rgba[k]/255.f*a,sampleSkin.g*(1-a)+l.rgba[k+1]/255.f*a,sampleSkin.b*(1-a)+l.rgba[k+2]/255.f*a};
+                rect(v,ox+(l.x-minx)*sc/aspect+pw*c,oy-(l.y-miny)*sc-ph*r,pw,ph,co);
+            }
         }
-        selector("NARIZ",std::to_string(int(identityLook.nose*100))+"%",-.535f,Action::NoseDown,Action::NoseUp,0);
-    }else if(creatorTab==5){
-        for(size_t i=0;i<6;++i){size_t k=i+identityPage*6;if(k>=identity::partSlots)break;auto n=identityLook.part[k];auto& list=identityCatalog->parts[k];
-            selector(identity::partLabels[k],n?list[n-1].name:"SIN PIEZA ("+std::to_string(list.size())+")",.625f-float(i)*.18f,Action::PartPrevious,Action::PartNext,k);}
-        button("ROPA",.24f,-.52f,.31f,.1f,Action::Page,0,identityPage==0);
-        button("ADORNOS",.60f,-.52f,.31f,.1f,Action::Page,1,identityPage==1);
-    }else{
-        auto n=identityLook.motion;selector("ANIMACION DE PRUEBA",n?identityCatalog->motions[n-1].name:"REPOSO ORIGINAL",.61f,Action::MotionPrevious,Action::MotionNext,0);
-        n=identityLook.voice;selector("PERFIL DE VOZ",n?identityCatalog->voices[n-1].name:"SILENCIO",.32f,Action::VoicePrevious,Action::VoiceNext,0);
-        button("ESCUCHAR VOZ",.24f,.06f,.67f,.12f,Action::VoicePlay,2);
-        button("ATAQUE 1",.24f,-.12f,.32f,.12f,Action::VoicePlay,0);
-        button("ATAQUE 2",.59f,-.12f,.32f,.12f,Action::VoicePlay,1);
-        label("LA VOZ SE USA AL ATACAR EN EL MUNDO",.24f,-.33f,.67f,.065f,muted,.009f);
+    };
+    auto catalogGrid=[&](const auto& items,size_t selected,Action action,bool pictures){
+        catalogCount=items.size()+1;nav.clamp(catalogCount);
+        const size_t start=nav.page*pageSize,end=std::min(start+pageSize,catalogCount);
+        for(size_t i=start;i<end;++i){size_t j=i-start;float xx=pictures?x+float(j%4)*.17f:x+float(j%2)*.343f,yy=pictures?.46f-float(j/4)*.255f:.46f-float(j/2)*.125f,ww=pictures?.16f:.332f,hh=pictures?.237f:.112f;
+            tile(xx,yy,ww,hh,i==selected,true);
+            if(i==0)label("NINGUNO",xx+.008f,yy-(pictures?.075f:.030f),ww-.016f,.055f,muted,.013f,true);
+            else{
+                if constexpr(std::is_same_v<std::decay_t<decltype(items[0])>,identity::Face>){
+                    if(pictures)faceThumb(items[i-1],xx+.013f,yy-.018f,ww-.026f,.143f);
+                }else{
+                    label(items[i-1].name,xx+.008f,yy-.018f,ww-.016f,.052f,white,.011f,true);
+                }
+                label(std::to_string(i),xx+.008f,yy-(pictures?.181f:.075f),ww-.016f,.036f,i==selected?gold:muted,.009f,true);
+            }
+            hits.push_back({xx,yy,ww,hh,action,i});
+        }
+        if(items.empty())label("SIN RECURSOS DISPONIBLES",x,.13f,w,.07f,muted,.012f,true);
+        button("<",x,-.36f,.11f,.10f,Action::CatalogPrev,0,false,nav.page>0);
+        label(std::to_string(nav.page+1)+" / "+std::to_string(Browser::pages(catalogCount)),x+.13f,-.385f,.42f,.055f,white,.012f,true);
+        button(">",x+.57f,-.36f,.11f,.10f,Action::CatalogNext,0,false,nav.page+1<Browser::pages(catalogCount));
+        const std::string name=selected?items[selected-1].name:"NINGUNO";
+        label("ACTUAL: "+name,x,-.52f,w,.06f,gold,.011f);
+        label(std::to_string(items.size())+" OPCIONES",x,-.63f,w,.05f,muted,.010f);
+    };
+    // Framing, dark lacquer surfaces and restrained jade/gold accents.
+    rect(v,-1,1,2,.18f,ink);rect(v,-1,.82f,2,.004f,gold);
+    label("ETERNAL DARKNESS WORLD",-.96f,.956f,1.15f,.071f,gold,.018f);
+    label("CREACION DE PERSONAJE",-.96f,.874f,1.05f,.048f,muted,.011f);
+    label("0.0.5.1",.78f,.936f,.17f,.06f,muted,.013f,true);
+    rect(v,-1,.816f,railRight+1,1.596f,panel);
+    rect(v,railRight,.816f,.004f,1.596f,line);
+    rect(v,panelLeft,.816f,1-panelLeft,1.596f,panel);
+    rect(v,panelLeft,.816f,.004f,1.596f,line);
+    for(size_t i=0;i<CategoryCount;++i){
+        float yy=.73f-float(i)*.156f;bool sel=i==nav.category;
+        if(sel||contains(-.965f,yy,.25f,.132f))rect(v,-.965f,yy,.25f,.132f,sel?active:hover);
+        rect(v,-.965f,yy,.005f,.132f,sel?gold:line);
+        label(labels[i],-.939f,yy-.036f,.211f,.067f,sel?gold:white,.013f);
+        hits.push_back({-.965f,yy,.25f,.132f,Action::Tab,i});
     }
-    rect(v,.19f,-.73f,.78f,.004f,line);
-    button("CANCELAR",.19f,-.78f,.36f,.14f,Action::Cancel);
-    button("GUARDAR Y JUGAR",.57f,-.78f,.39f,.14f,Action::Save,0,true);
-    rect(v,-1,-.76f,1.15f,.24f,{.045f,.047f,.077f});
-    button(faceFocus?"CUERPO ENTERO":"VER ROSTRO",-.96f,-.80f,.32f,.12f,Action::Focus);
-    button("ALEATORIO",-.61f,-.80f,.31f,.12f,Action::Random);
-    button("RESTABLECER",-.27f,-.80f,.38f,.12f,Action::Reset);
-    label("ARRASTRA PARA GIRAR - RUEDA PARA ACERCAR",-.96f,-.68f,1.06f,.07f,muted,.010f);
-    if(!saveError.empty())label(saveError.c_str(),-.96f,-.58f,1.09f,.075f,{1,.30f,.32f});
+    label("TAB - CATEGORIAS",-.95f,-.62f,.245f,.053f,muted,.010f);
+    label(labels[nav.category],x,.767f,w,.085f,white,.019f);
+    if(nav.category==Body){
+        subtitle("MODELO BASE",.65f);
+        for(size_t i=0;i<lowpoly::bodyCount;++i)button(lowpoly::bodyLabels[i],x+float(i%2)*.343f,.55f-float(i/2)*.154f,.332f,.127f,Action::Body,i,look.body==i);
+        subtitle("TONO DE PIEL",-.27f);swatches(appearance::skinPalette,look.skin,-.36f,Action::Skin);
+    }else if(nav.category==Shape){
+        for(size_t i=0;i<8;++i)morphSlider(i,.62f-float(i)*.163f);
+    }else if(nav.category==Face){
+        subs({"OJOS","IRIS","CEJAS","BOCA","AJUSTES"});
+        if(nav.sub<4)catalogGrid(identityCatalog->faces[faceSlot(nav)],identityLook.face[faceSlot(nav)],Action::ChooseFace,true);
+        else{
+            button(look.eyes?"OJOS BASE ACTIVOS":"OJOS BASE INACTIVOS",x,.47f,w,.10f,Action::Eyes,0,look.eyes);
+            subtitle("COLOR DE IRIS BASE",.30f);swatches(appearance::eyePalette,look.eyeColor,.21f,Action::EyeColor);
+            morphSlider(appearance::EyeSize,.01f);morphSlider(appearance::EyeSpacing,-.17f);morphSlider(appearance::MorphCount,-.35f);
+        }
+    }else if(nav.category==Marks){
+        subs({"TATUAJES","MARCAS","ADORNOS"});
+        catalogGrid(identityCatalog->faces[faceSlot(nav)],identityLook.face[faceSlot(nav)],Action::ChooseFace,true);
+    }else if(nav.category==Hair){
+        subs({"BASE","PIEZAS"});
+        if(nav.sub==0){
+            for(size_t i=0;i<9;++i)button(i?"PEINADO "+std::to_string(i):"SIN CABELLO",x+float(i%3)*.227f,.46f-float(i/3)*.135f,.215f,.112f,Action::Hair,i,look.hair==i&&!identityLook.part[4]);
+            subtitle("COLOR DE CABELLO BASE",-.02f);swatches(appearance::hairPalette,look.hairColor,-.11f,Action::HairColor);
+        }else catalogGrid(identityCatalog->parts[4],identityLook.part[4],Action::ChoosePart,false);
+    }else if(nav.category==Clothes){
+        subs({"CONJUNTO","TORSO","PIERNAS","CALZADO","FALDA"});
+        if(nav.sub==0){
+            for(size_t i=0;i<4;++i)button(i?"CONJUNTO "+std::to_string(i):"SIN CONJUNTO",x+float(i%2)*.343f,.46f-float(i/2)*.15f,.332f,.125f,Action::Cloth,i,look.cloth==i&&std::none_of(identityLook.part.begin(),identityLook.part.begin()+4,[](size_t k){return k!=0;}));
+            subtitle("COLOR DEL CONJUNTO BASE",.06f);swatches(appearance::clothPalette,look.clothColor,-.03f,Action::ClothColor);
+        }else catalogGrid(identityCatalog->parts[partSlot(nav)],identityLook.part[partSlot(nav)],Action::ChoosePart,false);
+    }else if(nav.category==Accessories){
+        // Short labels keep all accessory slots reachable.
+        subs({"OREJAS","COLA","ALAS","GORRO","CABEZA","CUERPO"});
+        catalogGrid(identityCatalog->parts[partSlot(nav)],identityLook.part[partSlot(nav)],Action::ChoosePart,false);
+    }else{
+        subs({"ANIMACIONES","VOCES"});
+        if(nav.sub==0)catalogGrid(identityCatalog->motions,identityLook.motion,Action::ChooseMotion,false);
+        else{
+            auto& items=identityCatalog->voices;
+            for(size_t i=0;i<=items.size();++i)button(i?items[i-1].name:"SIN VOZ",x+float(i%2)*.343f,.46f-float(i/2)*.11f,.332f,.096f,Action::ChooseVoice,i,identityLook.voice==i);
+            button("PROBAR VOZ",x,-.16f,w,.11f,Action::VoicePlay,2,false,identityLook.voice!=0);
+            button("ATAQUE 1",x,-.30f,.332f,.10f,Action::VoicePlay,0,false,identityLook.voice!=0);
+            button("ATAQUE 2",x+.343f,-.30f,.332f,.10f,Action::VoicePlay,1,false,identityLook.voice!=0);
+        }
+    }
+    // Compact preview toolbar, separate from the asset selectors.
+    label("VISTA 3D",railRight+.035f,.75f,.32f,.06f,jade,.012f);
+    button(faceFocus?"CUERPO":"ROSTRO",-.06f,.75f,.25f,.095f,Action::Focus,0,faceFocus);
+    button("GIRAR IZQ",-.64f,-.57f,.25f,.09f,Action::RotateLeft);
+    button("CENTRAR",-.37f,-.57f,.25f,.09f,Action::ResetCamera);
+    button("GIRAR DER",-.10f,-.57f,.25f,.09f,Action::RotateRight);
+    label("ARRASTRA PARA GIRAR / RUEDA PARA ZOOM",-.64f,-.695f,.82f,.05f,muted,.010f,true);
+    rect(v,-1,footerTop,2,.22f,ink);rect(v,-1,footerTop,2,.004f,gold);
+    button("DESHACER",-.96f,-.835f,.225f,.11f,Action::Undo,0,false,!history.past.empty());
+    button("REHACER",-.72f,-.835f,.225f,.11f,Action::Redo,0,false,!history.future.empty());
+    button("ALEATORIO",-.48f,-.835f,.225f,.11f,Action::Random);
+    button("REINICIAR",-.24f,-.835f,.225f,.11f,Action::Reset);
+    button("CANCELAR",.27f,-.835f,.25f,.11f,Action::Cancel);
+    button("GUARDAR Y JUGAR",.535f,-.835f,.425f,.11f,Action::Save,0,true);
+    if(!saveError.empty())label(saveError,-.64f,-.48f,.82f,.055f,{1,.30f,.32f},.012f,true);
 }
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.5 Eternal Identity",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.5.1 Lunar Forge",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -495,7 +601,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 // Original dark-fantasy pedestal; no editor/world clutter in the fitting room.
                 for(int i=0;i<64;++i){float a=i*XM_2PI/64,b=(i+1)*XM_2PI/64;
                     Vec q{.83f*cosf(a),-.012f,.83f*sinf(a)},r{.83f*cosf(b),-.012f,.83f*sinf(b)};
-                    tri(v,{0,-.012f,0},q,r,{.13f,.115f,.19f});quad(v,q,r,{r.x,-.12f,r.z},{q.x,-.12f,q.z},{.24f,.16f,.32f});
+                    tri(v,{0,-.012f,0},q,r,{.07f,.13f,.14f});quad(v,q,r,{r.x,-.12f,r.z},{q.x,-.12f,q.z},{.32f,.26f,.16f});
+                    Vec u{.77f*cosf(a),-.009f,.77f*sinf(a)},t{.77f*cosf(b),-.009f,.77f*sinf(b)};
+                    quad(v,u,t,{r.x,-.009f,r.z},{q.x,-.009f,q.z},{.57f,.43f,.20f});
                 }
                 static World mannequin;avatar(v,mannequin,false,catalog,true);
             }else{v=scene;avatar(v,world,firstPerson&&mode==Mode::Playing,catalog);}
@@ -511,13 +619,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 eye={sinf(previewYaw)*cosf(previewPitch)*distance,target.y+sinf(previewPitch)*distance,cosf(previewYaw)*cosf(previewPitch)*distance};
             }
             float aspect=float(width)/height;XMMATRIX view=XMMatrixLookAtLH(XMVectorSet(eye.x,eye.y,eye.z,1),XMVectorSet(target.x,target.y,target.z,1),XMVectorSet(0,1,0,0));XMMATRIX projection=XMMatrixPerspectiveFovLH(XMConvertToRadians(65),aspect,.06f,110);
-            if(creating)projection.r[2]=XMVectorAdd(projection.r[2],XMVectorSet(-.42f,0,0,0));
+            if(creating)projection.r[2]=XMVectorAdd(projection.r[2],XMVectorSet((creator::railRight+creator::panelLeft)*.5f,.06f,0,0));
             Color white{.85f,.88f,.96f},violet{.57f,.34f,.85f},muted{.43f,.52f,.65f};
             if(creating){creatorUI(v,aspect);}
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ETERNAL IDENTITY 0.0.5",.13f,.012f,aspect,violet);
+                centered(v,"LUNAR FORGE 0.0.5.1",.13f,.012f,aspect,violet);
                 centered(v,mode==Mode::Menu?"ENTER - CREAR PERSONAJE":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
                 centered(v,"WASD SPACE SHIFT F5 - F2 PERSONAJE",-.22f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
