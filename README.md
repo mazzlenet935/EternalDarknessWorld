@@ -13,8 +13,7 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\Release\EternalDarknessWorld.exe
 ```
 
-El workflow **Genesis Windows** compila, ejecuta los tests y empaqueta el ejecutable como artifact.
-No instala ni reemplaza EternalLab. La prueba de simulación también puede ejecutarse independientemente en Linux con C++20.
+El workflow **Genesis Windows Local** usa un runner self-hosted Windows X64 registrado en este repositorio. Compila y prueba en `D:\actions-runner\ESS Native 2\EternalDarknessWorld\build` y copia el ejecutable verificado a `D:\actions-runner\ESS Native 2\EternalDarknessWorld\EternalDarknessWorld.exe`. No instala ni reemplaza EternalLab. Cierra el juego antes de actualizar el ejecutable. La prueba de simulación también puede ejecutarse independientemente en Linux con C++20.
 
 ## Jugar
 - Enter: comenzar/continuar. Esc: pausa/continuar (salir en menú inicial).

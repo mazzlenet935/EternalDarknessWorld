@@ -1,30 +1,40 @@
-name: Genesis Windows
+name: Genesis Windows Local
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: eternal-darkness-world-local
+  cancel-in-progress: false
 jobs:
   windows:
-    runs-on: windows-2022
-    timeout-minutes: 20
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-      - name: Build
-        run: cmake --build build --config Release --parallel
-      - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
-      - name: Package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path package
-          Copy-Item build/Release/EternalDarknessWorld.exe package/
-          Copy-Item README.md package/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          name: EternalDarknessWorld-0.0.1-Genesis-Windows-x64
-          path: package/
-          if-no-files-found: error
+          persist-credentials: false
+      - name: Build, test and deploy Genesis locally
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $destination = 'D:\actions-runner\ESS Native 2\EternalDarknessWorld'
+          $build = Join-Path $destination 'build'
+          $source = $env:GITHUB_WORKSPACE
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          cmake -S "$source" -B "$build" -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $LASTEXITCODE" }
+          cmake --build "$build" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
+          ctest --test-dir "$build" -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Tests failed: $LASTEXITCODE" }
+          $exe = Join-Path $build 'Release\EternalDarknessWorld.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Executable was not produced" }
+          $installed = Join-Path $destination 'EternalDarknessWorld.exe'
+          Copy-Item -LiteralPath $exe -Destination $installed -Force
+          Copy-Item -LiteralPath (Join-Path $source 'README.md') -Destination (Join-Path $destination 'README.md') -Force
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath $installed).Hash) { throw "Installed executable hash mismatch" }
+          Get-Item -LiteralPath $installed | Select-Object FullName, Length, LastWriteTime
+          Get-FileHash -LiteralPath $installed
