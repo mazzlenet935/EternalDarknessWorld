@@ -63,10 +63,10 @@ inline void aimArm(lowpoly::Matrices& m,const appearance::Appearance& a,int uppe
     orient(m,hand,wrist,tip,direction,strength*.85f);
 }
 // Find a nearby microvoxel surface, not the top of a potentially hollow block.
-inline float surfaceNear(const World& w,float x,float z){
-    if(!w.terrain)return ground(x,z);
+inline float surfaceNear(const World& w,float x,float z,const voxel::Terrain* terrain=nullptr){
+    if(!terrain)terrain=w.terrain.get();if(!terrain)return ground(x,z);
     float top=w.player.y+.40f,bottom=w.player.y-.75f;
-    for(float y=top;y>=bottom;y-=1.f/32)if(w.terrain->solidAt(x,y,z)&&!w.terrain->solidAt(x,y+.035f,z))return y+.032f;
+    for(float y=top;y>=bottom;y-=1.f/32)if(terrain->solidAt(x,y,z)&&!terrain->solidAt(x,y+.035f,z))return y+.032f;
     return w.player.y;
 }
 inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,int knee,int foot,Vec target,float weight){
@@ -81,7 +81,7 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
     k=pivot(m,knee,a);f=pivot(m,foot,a);orient(m,knee,k,blank::sub(f,k),blank::sub(solvedF,k),weight);
     f=pivot(m,foot,a);orient(m,foot,f,blank::vector(m[foot],{0,1,0}),{0,1,0},weight);
 }
-inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a){
+inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr){
     auto m=appearance::transforms(gait(w),a);
     if(w.grounded&&!w.flying){
         float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=1.f-w.airBlend;
@@ -95,7 +95,7 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a){
             float lift=ph<.58f?0.f:std::sin(Pi*t)*(.10f+.08f*w.runBlend)*w.motionBlend;
             Vec rest=appearance::deform(blank::bones[foot].pivot,a);float x=-rest.x*blank::modelScale;
             float wx=w.player.x+x*cy+z*sy,wz=w.player.z-x*sy+z*cy;
-            float dy=std::clamp(surfaceNear(w,wx,wz)-w.player.y,-.36f,.30f);
+            float dy=std::clamp(surfaceNear(w,wx,wz,terrain)-w.player.y,-.36f,.30f);
             Vec target{rest.x,rest.y+(dy+lift)/blank::modelScale,rest.z-z/blank::modelScale};
             legIK(m,a,hip,knee,foot,target,weight);
         }

@@ -30,6 +30,7 @@ struct World {
     }
     bool collides(float x,float y,float z)const {
         if(!terrain)return false;
+        for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,1.67f))return true;
         int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+1.69f)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
         for(int a=x0;a<=x1;++a)for(int b=y0;b<=y1;++b)for(int c=z0;c<=z1;++c){
             voxel::I p{a,b,c};if(a<voxel::Min||a>=voxel::Max||c<voxel::Min||c>=voxel::Max||b<voxel::Bottom)return true;
@@ -67,8 +68,15 @@ struct World {
         }
         else walk=0;
         float lastX=player.x,lastZ=player.z;
-        if(!blocked(player.x+dx*speed*dt,player.z)) player.x+=dx*speed*dt;
-        if(!blocked(player.x,player.z+dz*speed*dt)) player.z+=dz*speed*dt;
+        auto horizontal=[&](float x,float z){
+            if(!blocked(x,z)){player.x=x;player.z=z;return;}
+            if(terrain&&grounded&&!flying&&std::hypot(x-player.x,z-player.z)>.00001f){
+                for(float h=1.f/16;h<=.26f;h+=1.f/16){if(collides(player.x,player.y+h,player.z))break;
+                    if(!collides(x,player.y+h,z)){player={x,player.y+h,z};return;}}
+            }
+        };
+        horizontal(player.x+dx*speed*dt,player.z);
+        horizontal(player.x,player.z+dz*speed*dt);
         if(in.jump&&grounded){vy=5.1f;grounded=false;}
         float previousY=player.y;
         if(terrain){

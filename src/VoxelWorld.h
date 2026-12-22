@@ -31,7 +31,12 @@ struct Quad{std::array<float,3> p; float u,v;uint8_t axis,side;Block type;};
 struct Chunk{std::array<uint8_t,Units> cells{};std::vector<Quad> mesh;bool dirty=true;int count=0;};
 struct Hit{I cell{},previous{},micro{},previousMicro{};Block type=Air;bool hit=false;};
 struct Repair{Block type;std::bitset<Units> mask;float due;};
-struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;};
+struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;};
+struct DynamicBox{float x,y,z,w,h,d,yaw;};
+inline bool intersects(const DynamicBox& b,float x,float y,float z,float r,float h){
+ if(y+h<=b.y||y>=b.y+b.h)return false;float dx=x-b.x,dz=z-b.z,c=std::cos(b.yaw),s=std::sin(b.yaw),a=std::abs(c),k=std::abs(s);
+ return std::abs(dx)<r+b.w*.5f*a+b.d*.5f*k&&std::abs(dz)<r+b.w*.5f*k+b.d*.5f*a&&std::abs(dx*c-dz*s)<b.w*.5f+r*(a+k)&&std::abs(dx*s+dz*c)<b.d*.5f+r*(a+k);
+}
 class Terrain{
 public:
  uint32_t seed=12345;std::unordered_map<I,Chunk,Hash> chunks;
@@ -41,16 +46,17 @@ public:
  std::unordered_map<I,float,Hash> stability,critical;
  std::unordered_map<I,Repair,Hash> repairs;
  static constexpr float RepairDelay=10.f;
- std::unordered_set<I,Hash> altered,queued;
+ std::unordered_set<I,Hash> altered,queued,architectural;
  std::deque<I> wakeQueue;
- std::array<int64_t,18> stock{};std::vector<Mob> mobs;
+ std::array<int64_t,18> stock{};std::vector<Mob> mobs;std::vector<DynamicBox> dynamicBoxes;
  int food=3;int selected=Grass;int microSize=4;bool creative=true,microMode=false;float clock=0,health=20,hunger=20,xp=0;
  static I chunk(I p){return {floorDiv(p.x),floorDiv(p.y),floorDiv(p.z)};}
  static int index(I p){return idx(local(p.x),local(p.y),local(p.z));}
  Block get(I p)const{if(!inside(p))return Air;auto it=chunks.find(chunk(p));return it==chunks.end()?Air:Block(it->second.cells[index(p)]);}
  float integrity(I p)const{auto it=matter.find(p);return it==matter.end()?(get(p)!=Air?1.f:0.f):float(it->second.count())/Units;}
  bool occupied(I p,I m)const{if(!solid(get(p)))return false;auto it=matter.find(p);return it==matter.end()||it->second.test(idx(m.x,m.y,m.z));}
- bool solidAt(float x,float y,float z)const{
+ bool solidAt(float x,float y,float z)const{for(auto& b:dynamicBoxes)if(intersects(b,x,y,z,.001f,.001f))return true;return staticSolidAt(x,y,z);}
+ bool staticSolidAt(float x,float y,float z)const{
     I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};if(!inside(p))return p.y<Bottom||p.x<Min||p.x>=Max||p.z<Min||p.z>=Max;
     auto micro=[&](float v,int a){return std::clamp(int((v-a)*16),0,15);};return occupied(p,{micro(x,p.x),micro(y,p.y),micro(z,p.z)});
  }
@@ -66,7 +72,7 @@ public:
  int elevation(int,int)const{return SurfaceY+1;}
  Block surface(int,int)const{return Grass;}
  void generate(uint32_t s=12345){
-    seed=s;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();
+    seed=s;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();
     // Flat world: exactly 36 horizontal columns, with independently allocated vertical chunks.
     for(int cz=-3;cz<3;++cz)for(int cx=-3;cx<3;++cx)
       for(int cy=floorDiv(Bottom);cy<=floorDiv(SurfaceY);++cy){
@@ -83,7 +89,9 @@ public:
     for(int cy=floorDiv(Top);cy>=floorDiv(Bottom);--cy){auto it=chunks.find({floorDiv(x),cy,floorDiv(z)});if(it==chunks.end()||!it->second.count)continue;for(int y=15;y>=0;--y){auto b=Block(it->second.cells[idx(local(x),y,local(z))]);if(b!=Air)return b;}}return Air;
  }
  float floorBelow(float x,float y,float z)const{
-    int bx=int(std::floor(x)),bz=int(std::floor(z));for(int by=std::min(Top,int(std::floor(y)));by>=Bottom;--by)if(solid(get({bx,by,bz})))return float(by+1);return Bottom;
+    int bx=int(std::floor(x)),bz=int(std::floor(z));int mx=std::clamp(int((x-bx)*16),0,15),mz=std::clamp(int((z-bz)*16),0,15);
+    for(int by=std::min(Top,int(std::floor(y)));by>=Bottom;--by){I p{bx,by,bz};if(!solid(get(p)))continue;auto m=matter.find(p);if(m==matter.end())return float(by+1);
+       for(int my=15;my>=0;--my)if(m->second.test(idx(mx,my,mz)))return by+(my+1)/16.f;}return Bottom;
  }
  Hit ray(float x,float y,float z,float dx,float dy,float dz,float length=6)const{
     // Exact grid traversal at microvoxel resolution; every crossing has a single face.
@@ -135,7 +143,7 @@ public:
     if(!creative)stock[b]-=Units;repairs.erase(p);set(p,b);return true;
  }
  float support(I p)const{
-    if(get(p)==Bedrock)return 100;
+    if(get(p)==Bedrock||architectural.contains(p))return 100;
     if(!altered.contains(p)&&!matter.contains(p)&&p.y<elevation(p.x,p.z)-2)return 100;
     auto it=stability.find(p);return it==stability.end()?(!altered.contains(p)?95.f:0.f):it->second;
  }
@@ -166,6 +174,7 @@ public:
       I below=p+I{0,-1,0};if(b==Sand&&get(below)==Air&&inside(below)){
         auto m=matter.find(p);std::bitset<Units> copy;if(m!=matter.end())copy=m->second;bool partial=m!=matter.end();set(below,b);if(partial)matter[below]=copy;set(p,Air);continue;
       }
+      if(architectural.contains(p)){critical.erase(p);continue;}
       if(!solid(b)||(!altered.contains(p)&&!matter.contains(p)&&p.y<elevation(p.x,p.z)-2))continue;
       float best=0;for(int i:{2,0,1,4,5}){if(b==Sand&&i!=2)continue;I q=p+directions[i];auto area=contact(p,q,i/2,i%2);if(area>0)best=std::max(best,support(q)*integrity(q)*std::sqrt(area)-(i==2?5.f:10.f));}
       float old=support(p);stability[p]=best;if(std::abs(old-best)>.05f)for(auto d:directions)enqueue(p+d);
