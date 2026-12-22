@@ -12,6 +12,10 @@ struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitc
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
+    static constexpr float Gravity=13.5f,JumpHeight=2.2f;
+    bool airJumpUsed=false,jumpWasDown=false,jumpChain=false;
+    float jumpOriginY=0;
+    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;}
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
@@ -77,20 +81,27 @@ struct World {
         };
         horizontal(player.x+dx*speed*dt,player.z);
         horizontal(player.x,player.z+dz*speed*dt);
-        if(in.jump&&grounded){vy=5.1f;grounded=false;}
+        bool pressed=in.jump&&!jumpWasDown;jumpWasDown=in.jump;
+        if(grounded){airJumpUsed=false;jumpChain=false;}
+        if(!flying&&pressed&&(grounded||!airJumpUsed)){
+            if(grounded){jumpOriginY=player.y;jumpChain=true;}else airJumpUsed=true;
+            vy=std::sqrt(2.f*Gravity*JumpHeight);grounded=false;
+        }
+        if(flying){airJumpUsed=false;jumpChain=false;}
+
         float previousY=player.y;
         if(terrain){
             if(flying){vy=0;grounded=false;}
             else{
-                vy-=13.5f*dt;float next=player.y+vy*dt;
+                float next=player.y+vy*dt-.5f*Gravity*dt*dt;vy-=Gravity*dt;
                 if(collides(player.x,next,player.z)){
                     float lo=0,hi=1;for(int i=0;i<12;++i){float m=(lo+hi)*.5f;if(collides(player.x,player.y+(next-player.y)*m,player.z))hi=m;else lo=m;}
-                    player.y+=(next-player.y)*lo;grounded=vy<0;if(grounded&&!terrain->creative&&vy<-9)terrain->health=std::max(0.f,terrain->health-(-vy-9)*.6f);vy=0;
-                }else{player.y=next;grounded=collides(player.x,player.y-.025f,player.z);}
-                if(player.y<voxel::Bottom){player={.5f,5.f,.5f};vy=0;}
+                    player.y+=(next-player.y)*lo;grounded=vy<0;if(grounded&&!terrain->creative&&vy<-9&&(!jumpChain||player.y<jumpOriginY-.5f))terrain->health=std::max(0.f,terrain->health-(-vy-9)*.6f);vy=0;
+                }else{player.y=next;grounded=vy<=0&&collides(player.x,player.y-.025f,player.z);}
+                if(player.y<voxel::Bottom){player={.5f,5.f,.5f};resetJump();}
             }
         }else{
-        vy-=13.5f*dt; player.y+=vy*dt;
+        player.y+=vy*dt-.5f*Gravity*dt*dt;vy-=Gravity*dt;
         float floor=ground(player.x,player.z);
         for(auto& b:obstacles) {
             float top=b.p.y+b.size.y;
@@ -101,6 +112,7 @@ struct World {
         grounded=player.y<=floor;
         if(grounded){player.y=floor;vy=0;}
         }
+        if(grounded){airJumpUsed=false;jumpChain=false;}
         float moved=std::hypot(player.x-lastX,player.z-lastZ);
         float drive=dt>0?std::clamp(moved/(speed*dt),0.f,1.f):0.f;
         float alpha=1.f-std::exp(-12.f*dt);
