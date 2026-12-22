@@ -30,11 +30,11 @@ inline void orient(lowpoly::Matrices& m,int joint,Vec origin,Vec from,Vec to,flo
 inline blank::Pose gait(const World& w){
     blank::Pose p{};float move=w.motionBlend,run=w.runBlend,air=w.airBlend,phase=w.gaitPhase*2*Pi,crouch=w.crouchBlend;
     float breathe=std::sin(w.motionTime*2.1f),stride=std::sin(phase)*move*(1-air);
-    p[2].position.y=-.36f*move+.24f*std::cos(phase*2)*move*(1-air)+.075f*breathe-.45f*crouch/blank::modelScale;
+    p[2].position.y=-.36f*move+.24f*std::cos(phase*2)*move*(1-air)+.075f*breathe-(.45f*crouch+.12f*w.landingBlend+w.lowProfile*.50f)/blank::modelScale;
     p[4].rotation.x=(3+run*9)*move*(1-air)+24.f*crouch;
     p[4].rotation.y=4.f*stride;
-    p[4].rotation.z=2.f*stride;
-    p[15].rotation.x=-(24+run*17)*stride;p[21].rotation.x=(24+run*17)*stride;
+    p[4].rotation.z=2.f*stride-8.f*w.localSide*move;
+    p[15].rotation.x=-(24+run*17)*stride*w.localForward;p[21].rotation.x=(24+run*17)*stride*w.localForward;
     p[16].rotation.x=-5-12*move;p[22].rotation.x=-5-12*move;
     p[15].rotation.z=-2.f;p[21].rotation.z=2.f;
     p[36].rotation.x=18.f*stride;p[39].rotation.x=-18.f*stride;
@@ -46,6 +46,30 @@ inline blank::Pose gait(const World& w){
     p[36].rotation.x-=36.f*crouch;p[39].rotation.x-=36.f*crouch;
     p[37].rotation.x+=72.f*crouch;p[40].rotation.x+=72.f*crouch;
     p[15].rotation.x+=-12*air;p[21].rotation.x+=-12*air;
+    if(w.evading()){
+        float t=w.actionProgress(),envelope=std::sin(Pi*t),b=std::min(1.f,envelope*2.5f);
+        blank::Pose q=p;
+        if(w.evasion==fluid::Evasion::Roll){
+            // Full forward somersault about the pelvis, tucking limbs during the rotation.
+            q[2].rotation.x=360.f*fluid::smooth(t);
+            q[2].position.y=-.44f/blank::modelScale;
+            q[4].rotation.x=32;q[36].rotation.x=q[39].rotation.x=-78;
+            q[37].rotation.x=q[40].rotation.x=115;
+            q[15].rotation.x=q[21].rotation.x=-65;q[16].rotation.x=q[22].rotation.x=-80;
+            p=blank::blend(p,q,b);p[2].rotation.x=q[2].rotation.x;
+        }else if(w.evasion==fluid::Evasion::Slide){
+            q[2].position.y=-.55f/blank::modelScale;q[4].rotation.x=-24;
+            q[36].rotation.x=-78;q[37].rotation.x=32;q[39].rotation.x=-54;q[40].rotation.x=92;
+            q[15].rotation.x=-25;q[21].rotation.x=22;
+            p=blank::blend(p,q,b);
+        }else{
+            q[2].position.y=-.19f/blank::modelScale;
+            q[4].rotation.z=-20.f*(w.actionX*std::cos(w.facing)-w.actionZ*std::sin(w.facing));
+            q[36].rotation.x=-32;q[39].rotation.x=16;q[37].rotation.x=55;q[40].rotation.x=32;
+            p=blank::blend(p,q,b);
+        }
+    }
+    p[4].rotation.y+=-18.f*w.meleeAttack.pose(.13f,.25f,.52f);
     float head=angleDiff(w.aimYaw,w.facing)*180/Pi;
     p[8].rotation.y=std::clamp(-head,-62.f,62.f);
     p[8].rotation.x=std::clamp(w.aimPitch*180/Pi,-45.f,38.f);
@@ -86,7 +110,7 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
 }
 inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr){
     auto m=appearance::transforms(gait(w),a);
-    if(w.grounded&&!w.flying){
+    if(w.grounded&&!w.flying&&!w.evading()){
         float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=1.f-w.airBlend;
         for(int side=0;side<2;++side){
             int hip=side?39:36,knee=side?40:37,foot=side?41:38;
@@ -100,10 +124,42 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
             float wx=w.player.x+x*cy+z*sy,wz=w.player.z-x*sy+z*cy;
             float dy=std::clamp(surfaceNear(w,wx,wz,terrain)-w.player.y,-.36f,.30f);
             Vec target{rest.x,rest.y+(dy+lift)/blank::modelScale,rest.z-z/blank::modelScale};
+            if(w.feet[side].ready){
+                Vec pos=w.feet[side].point;
+                float lx=(pos.x-w.player.x)*cy-(pos.z-w.player.z)*sy;
+                float lz=(pos.x-w.player.x)*sy+(pos.z-w.player.z)*cy;
+                // Maintain morph-specific stance width while tracking the world-space anchor.
+                target={-lx/blank::modelScale+rest.x-(side?-1.8f:1.8f),
+                    rest.y+std::clamp(pos.y-w.player.y,-.38f,.34f)/blank::modelScale,
+                    rest.z-lz/blank::modelScale};
+                wx=pos.x;wz=pos.z;
+            }
             legIK(m,a,hip,knee,foot,target,weight);
+            if(w.feet[side].ready&&w.feet[side].stance&&w.motionBlend>.10f){
+                float sx=std::clamp((surfaceNear(w,wx+.07f,wz,terrain)-surfaceNear(w,wx-.07f,wz,terrain))/.14f,-.55f,.55f);
+                float sz=std::clamp((surfaceNear(w,wx,wz+.09f,terrain)-surfaceNear(w,wx,wz-.09f,terrain))/.18f,-.55f,.55f);
+                Vec normal{sx*cy-sz*sy,1,sx*sy+sz*cy};
+                orient(m,foot,pivot(m,foot,a),blank::vector(m[foot],{0,1,0}),normal,weight*.65f);
+            }
         }
     }
-    Vec dir=aimDirection(w);aimArm(m,a,15,16,17,dir,w.leftArm);aimArm(m,a,21,22,23,dir,w.rightArm);
+    Vec dir=aimDirection(w);
+    if(!w.evading()){
+        if(w.magicAttack.active()){
+            float k=w.magicAttack.pose(.18f,.28f,.64f);
+            float y=angleDiff(w.magicAttack.heading,w.facing),p=w.magicAttack.pitch;
+            Vec cast{-std::sin(y)*std::cos(p),-std::sin(p)+std::max(0.f,-k)*.65f,-std::cos(y)*std::cos(p)};
+            float strength=fluid::smooth(w.magicAttack.time/.10f)*(1-fluid::smooth((w.magicAttack.time-.43f)/.21f));
+            aimArm(m,a,15,16,17,cast,strength);
+        }else aimArm(m,a,15,16,17,dir,w.leftArm);
+        if(w.meleeAttack.active()){
+            float k=w.meleeAttack.pose(.13f,.25f,.52f);
+            float sweep=angleDiff(w.meleeAttack.heading,w.facing)+k*1.08f;
+            Vec strike{-std::sin(sweep),.18f-.40f*k,-std::cos(sweep)};
+            float strength=fluid::smooth(w.meleeAttack.time/.06f)*(1-fluid::smooth((w.meleeAttack.time-.31f)/.21f));
+            aimArm(m,a,21,22,23,strike,strength);
+        }else aimArm(m,a,21,22,23,dir,w.rightArm);
+    }
     return m;
 }
 inline bool armBone(int bone){return descendant(bone,15)||descendant(bone,21);}

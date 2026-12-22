@@ -3,27 +3,76 @@
 #include <cmath>
 #include <vector>
 #include <memory>
+#include <array>
 #include "VoxelWorld.h"
+#include "FluidMotion.h"
 namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
 inline float ground(float x,float z) { return .17f*std::sin(x*.31f)*std::sin(z*.25f); }
-struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{}; };
+struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{},roll{},dodge{},cast{},attack{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
     static constexpr float Gravity=13.5f,JumpHeight=2.2f;
     bool airJumpUsed=false,jumpWasDown=false,jumpChain=false;
     float jumpOriginY=0;
-    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;}
+    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;vx=vz=0;evasion=fluid::Evasion::None;actionTime=actionCooldown=0;actionBlend=lowProfile=crouchBlend=landingBlend=0;feet={};magicAttack.cancel();meleeAttack.cancel();magic=slash=0;}
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
     bool flying=false;
-    float crouchBlend{};
+    float crouchBlend{},vx{},vz{},localForward{},localSide{},landingBlend{};
+    fluid::Evasion evasion=fluid::Evasion::None;
+    float actionTime{},actionCooldown{},actionX{},actionZ{},actionBlend{};
+    bool crouchWasDown=false,rollWasDown=false,dodgeWasDown=false;
+    fluid::Attack magicAttack,meleeAttack;
+    bool magicImpact=false,meleeImpact=false;
+    struct Foot{Vec anchor{},start{},target{},point{};bool ready=false,stance=false;};
+    std::array<Foot,2> feet{};
+    float actionProgress()const{return evasion==fluid::Evasion::None?0.f:std::clamp(actionTime/fluid::duration(evasion),0.f,1.f);}
+    bool evading()const{return evasion!=fluid::Evasion::None;}
+    bool invulnerable()const{return (evasion==fluid::Evasion::Roll||evasion==fluid::Evasion::Dodge)&&actionProgress()>.10f&&actionProgress()<.72f;}
+    float lowProfile{};
+    float surface(float x,float z,float reference)const{
+        if(!terrain)return ground(x,z);
+        for(float y=reference+.30f;y>=reference-.60f;y-=1.f/32)
+            if(terrain->solidAt(x,y,z)&&!terrain->solidAt(x,y+.035f,z))return y+.032f;
+        return reference;
+    }
+    void updateFeet(float dt,float speed){
+        if(!grounded||flying||evading()){feet={};return;}
+        float cy=std::cos(facing),sy=std::sin(facing);
+        for(int i=0;i<2;++i){
+            auto& foot=feet[i];float x=i?.085f:-.085f;
+            Vec home{player.x+x*cy,player.y,player.z-x*sy};
+            float phase=std::fmod(gaitPhase+i*.5f,1.f);bool stance=phase<.58f;
+            if(!foot.ready){foot.ready=true;foot.anchor=foot.start=foot.target=foot.point=home;foot.point.y=foot.anchor.y=surface(home.x,home.z,player.y);foot.stance=stance;}
+            if(speed<.10f){
+                foot.point.x=fluid::approach(foot.point.x,home.x,14,dt);foot.point.z=fluid::approach(foot.point.z,home.z,14,dt);
+                foot.point.y=fluid::approach(foot.point.y,surface(foot.point.x,foot.point.z,player.y),18,dt);
+                foot.anchor=foot.start=foot.target=foot.point;foot.stance=stance;continue;
+            }
+            float reach=(.22f+.13f*runBlend)*(1.f-.43f*crouchBlend);
+            Vec ahead{home.x+vx/std::max(speed,.1f)*reach,player.y,home.z+vz/std::max(speed,.1f)*reach};
+            ahead.y=surface(ahead.x,ahead.z,player.y);
+            if(stance){
+                if(!foot.stance)foot.anchor=foot.point=foot.target;
+                // Keep the contact fixed in world coordinates until toe-off, unless turning would overextend the leg.
+                if(std::hypot(foot.anchor.x-home.x,foot.anchor.z-home.z)>.48f){foot.anchor.x=fluid::approach(foot.anchor.x,home.x,18,dt);foot.anchor.z=fluid::approach(foot.anchor.z,home.z,18,dt);}
+                foot.anchor.y=fluid::approach(foot.anchor.y,surface(foot.anchor.x,foot.anchor.z,player.y),22,dt);
+                foot.point=foot.anchor;
+            }else{
+                if(foot.stance)foot.start=foot.point;
+                foot.target=ahead;float t=(phase-.58f)/.42f,b=fluid::smooth(t);
+                foot.point={foot.start.x+(ahead.x-foot.start.x)*b,foot.start.y+(ahead.y-foot.start.y)*b+std::sin(3.14159265f*t)*(.12f+.08f*runBlend),foot.start.z+(ahead.z-foot.start.z)*b};
+            }
+            foot.stance=stance;
+        }
+    }
     static constexpr float StandingHeight=1.69f,CrouchingHeight=1.22f;
     static float heightAt(float blend){return StandingHeight+(CrouchingHeight-StandingHeight)*blend;}
-    float bodyHeight()const{return heightAt(crouchBlend);}
+    float bodyHeight()const{return heightAt(crouchBlend)-lowProfile;}
     World(bool voxels=false) {
         if(voxels){terrain=std::make_unique<voxel::Terrain>();terrain->generate();player={.5f,5.f,.5f};return;}
         for(int i=0;i<7;++i) {
@@ -67,48 +116,99 @@ struct World {
         float dx=std::sin(in.yaw)*f+std::cos(in.yaw)*s;
         float dz=std::cos(in.yaw)*f-std::sin(in.yaw)*s;
         // Ctrl lowers the body gradually; never stand up into a ceiling.
-        float desired=(in.crouch&&!flying)?1.f:0.f;
+        actionCooldown=std::max(0.f,actionCooldown-dt);
+        bool rollPress=in.roll&&!rollWasDown,dodgePress=in.dodge&&!dodgeWasDown,crouchPress=in.crouch&&!crouchWasDown;
+        rollWasDown=in.roll;dodgeWasDown=in.dodge;crouchWasDown=in.crouch;
+        if(flying||!grounded){evasion=fluid::Evasion::None;actionTime=0;}
+        if(!evading()&&grounded&&!flying&&actionCooldown<=0){
+            if(rollPress)evasion=fluid::Evasion::Roll;
+            else if(dodgePress)evasion=fluid::Evasion::Dodge;
+            else if(crouchPress&&in.sprint&&std::hypot(vx,vz)>4.5f)evasion=fluid::Evasion::Slide;
+            if(evading()){
+                actionTime=0;actionCooldown=fluid::duration(evasion)+.24f;
+                float n=std::hypot(dx,dz);
+                if(n>.01f){actionX=dx/n;actionZ=dz/n;}
+                else if(evasion==fluid::Evasion::Dodge){actionX=-std::sin(in.yaw);actionZ=-std::cos(in.yaw);}
+                else{actionX=std::sin(facing);actionZ=std::cos(facing);}
+                
+            }
+        }
+        float desired=((in.crouch&&!flying)||evasion==fluid::Evasion::Roll||evasion==fluid::Evasion::Slide)?1.f:0.f;
+        float lowTarget=evasion==fluid::Evasion::Roll?.30f:evasion==fluid::Evasion::Slide?.22f:0.f;
+        float nextLow=fluid::approach(lowProfile,lowTarget,24,dt);
+        if(nextLow<.002f)nextLow=0;
+        if(nextLow>=lowProfile||flying||!collides(player.x,player.y,player.z,heightAt(crouchBlend)-nextLow))lowProfile=nextLow;
+        actionBlend=fluid::approach(actionBlend,evading()?1.f:0.f,20,dt);
         float nextCrouch=crouchBlend+(desired-crouchBlend)*(1.f-std::exp(-15.f*dt));
         if(std::abs(nextCrouch-desired)<.005f)nextCrouch=desired;
-        if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)))crouchBlend=nextCrouch;
+        if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)-lowProfile))crouchBlend=nextCrouch;
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch;
         float speed=(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
+        bool allowAttack=!evading()&&!flying;
+        magicImpact=magicAttack.step(in.cast,allowAttack,in.yaw,in.pitch,dt,.28f,.64f);
+        meleeImpact=meleeAttack.step(in.attack,allowAttack,in.yaw,in.pitch,dt,.25f,.52f);
+        if(magicAttack.active()||meleeAttack.active())speed*=.60f;
+        float desiredX=dx*speed,desiredZ=dz*speed;
+        if(evading()){
+            float impulse=fluid::actionSpeed(evasion,actionProgress());
+            vx=actionX*impulse;vz=actionZ*impulse;
+            if(evasion==fluid::Evasion::Roll||evasion==fluid::Evasion::Slide)
+                facing+=std::remainder(std::atan2(actionX,actionZ)-facing,6.2831853f)*(1.f-std::exp(-32.f*dt));
+        }else{
+            float accel=flying?24.f:grounded?(len>.01f?23.f:30.f):(len>.01f?12.f:3.f);
+            fluid::accelerate(vx,vz,desiredX,desiredZ,accel*dt);
+        }
         aimYaw=in.yaw;aimPitch=in.pitch;motionTime+=dt;
         float blendAim=1.f-std::exp(-17.f*dt);
         leftArm+=(float(in.leftAim)-leftArm)*blendAim;rightArm+=(float(in.rightAim)-rightArm)*blendAim;
-        if(len>.01f||in.leftAim||in.rightAim){
-            float wanted=(in.leftAim||in.rightAim)?in.yaw:std::atan2(dx,dz);
+        if(!evading()&&(std::hypot(vx,vz)>.08f||in.leftAim||in.rightAim||magicAttack.active()||meleeAttack.active())){
+            float wanted=meleeAttack.active()?meleeAttack.heading:magicAttack.active()?magicAttack.heading:(in.leftAim||in.rightAim)?in.yaw:std::atan2(vx,vz);
             float turn=std::remainder(wanted-facing,6.2831853f);
             facing+=turn*(1.f-std::exp(-14.f*dt));walk+=dt*speed*2.5f;
         }
         else walk=0;
         float lastX=player.x,lastZ=player.z;
         auto horizontal=[&](float x,float z){
-            if(!blocked(x,z)){player.x=x;player.z=z;return;}
-            if(terrain&&grounded&&!flying&&std::hypot(x-player.x,z-player.z)>.00001f){
+            if(!blocked(x,z)){player.x=x;player.z=z;return true;}
+            if(terrain&&grounded&&!flying&&!evading()&&std::hypot(x-player.x,z-player.z)>.00001f){
                 for(float h=1.f/16;h<=.26f;h+=1.f/16){if(collides(player.x,player.y+h,player.z))break;
-                    if(!collides(x,player.y+h,z)){player={x,player.y+h,z};return;}}
+                    if(!collides(x,player.y+h,z)){player={x,player.y+h,z};return true;}}
             }
+            return false;
         };
-        horizontal(player.x+dx*speed*dt,player.z);
-        horizontal(player.x,player.z+dz*speed*dt);
+        // Axis-separated swept movement prevents tunnelling through microvoxel walls.
+        int slices=std::max(1,int(std::ceil(std::hypot(vx,vz)*dt/.045f)));
+        for(int i=0;i<slices;++i){
+            if(!horizontal(player.x+vx*dt/slices,player.z)){vx=0;}
+            if(!horizontal(player.x,player.z+vz*dt/slices)){vz=0;}
+        }
+        if(evading()){actionTime+=dt;if(actionTime>=fluid::duration(evasion)){evasion=fluid::Evasion::None;actionTime=0;}}
+
         bool pressed=in.jump&&!jumpWasDown;jumpWasDown=in.jump;
         if(grounded){airJumpUsed=false;jumpChain=false;}
-        if(!flying&&pressed&&(grounded||!airJumpUsed)){
+        if(!flying&&!evading()&&pressed&&(grounded||!airJumpUsed)){
             if(grounded){jumpOriginY=player.y;jumpChain=true;}else airJumpUsed=true;
             vy=std::sqrt(2.f*Gravity*JumpHeight);grounded=false;
         }
         if(flying){airJumpUsed=false;jumpChain=false;}
 
-        float previousY=player.y;
+        bool wasGrounded=grounded;float landingVelocity=vy;float previousY=player.y;
         if(terrain){
             if(flying){vy=0;grounded=false;}
             else{
                 float next=player.y+vy*dt-.5f*Gravity*dt*dt;vy-=Gravity*dt;
-                if(collides(player.x,next,player.z)){
-                    float lo=0,hi=1;for(int i=0;i<12;++i){float m=(lo+hi)*.5f;if(collides(player.x,player.y+(next-player.y)*m,player.z))hi=m;else lo=m;}
-                    player.y+=(next-player.y)*lo;grounded=vy<0;if(grounded&&!terrain->creative&&vy<-9&&(!jumpChain||player.y<jumpOriginY-.5f))terrain->health=std::max(0.f,terrain->health-(-vy-9)*.6f);vy=0;
-                }else{player.y=next;grounded=vy<=0&&collides(player.x,player.y-.025f,player.z);}
+                float delta=next-player.y;int slicesY=std::max(1,int(std::ceil(std::abs(delta)/.04f)));
+                float increment=delta/slicesY;bool stopped=false;
+                for(int i=0;i<slicesY;++i){
+                    if(collides(player.x,player.y+increment,player.z)){
+                        float lo=0,hi=1;for(int j=0;j<12;++j){float m=(lo+hi)*.5f;if(collides(player.x,player.y+increment*m,player.z))hi=m;else lo=m;}
+                        player.y+=increment*lo;grounded=vy<0;
+                        if(grounded&&!terrain->creative&&vy<-9&&(!jumpChain||player.y<jumpOriginY-.5f))terrain->health=std::max(0.f,terrain->health-(-vy-9)*.6f);
+                        vy=0;stopped=true;break;
+                    }
+                    player.y+=increment;
+                }
+                if(!stopped)grounded=vy<=0&&collides(player.x,player.y-.025f,player.z);
                 if(player.y<voxel::Bottom){player={.5f,5.f,.5f};resetJump();}
             }
         }else{
@@ -125,11 +225,18 @@ struct World {
         }
         if(grounded){airJumpUsed=false;jumpChain=false;}
         float moved=std::hypot(player.x-lastX,player.z-lastZ);
-        float drive=dt>0?std::clamp(moved/(speed*dt),0.f,1.f):0.f;
+        float actual=dt>0?moved/dt:0;
+        float drive=std::clamp(actual/3.4f,0.f,1.f);
+        if(!wasGrounded&&grounded)landingBlend=std::clamp(-landingVelocity/8.f,.20f,1.f);
+        landingBlend=std::max(0.f,landingBlend-dt*4.f);
+        localForward=fluid::approach(localForward,(vx*std::sin(facing)+vz*std::cos(facing))/std::max(actual,.1f),12,dt);
+        localSide=fluid::approach(localSide,(vx*std::cos(facing)-vz*std::sin(facing))/std::max(actual,.1f),12,dt);
+        localForward=std::clamp(localForward,-1.f,1.f);localSide=std::clamp(localSide,-1.f,1.f);
         float alpha=1.f-std::exp(-12.f*dt);
         motionBlend+=(drive-motionBlend)*alpha;
-        runBlend+=((sprint?1.f:0.f)-runBlend)*alpha;
-        if(grounded) gaitPhase=std::fmod(gaitPhase+moved/((1.35f+runBlend*.72f)*(1.f-.34f*crouchBlend)),1.f);
+        runBlend+=(std::clamp((actual-3.4f)/3.f,0.f,1.f)-runBlend)*alpha;
+        if(grounded&&!evading())gaitPhase=std::fmod(gaitPhase+moved/((.92f+runBlend*.37f)*(1.f-.34f*crouchBlend)),1.f);
+        updateFeet(dt,actual);
         airBlend+=((grounded?0.f:1.f)-airBlend)*alpha;
         if(!grounded)airTime+=dt;else if(airBlend<.01f)airTime=0;
         magic=std::max(0.f,magic-dt); slash=std::max(0.f,slash-dt);

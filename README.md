@@ -90,3 +90,14 @@ El jugador dispone de salto balístico de 2.2 metros con gravedad de 13.5 m/s²,
 
 ## 0.0.12 — Grounded
 Ctrl mantenido: agacharse, reducir velocidad, cámara y colisión; al soltar, ponerse de pie si hay espacio. Ctrl conserva descenso en vuelo creativo. Se corrige el signo de flexión de las rodillas en las poses procedurales, incluidos los saltos. El HUD de juego queda oculto de inicio; F1 lo alterna, I abre el inventario y M el mapa. Insert abre el editor de personaje; se retiran F2 y F5–F10 (incluidos accesos de personalización rápida). F3, F4 y F11 se conservan.
+
+## 0.0.13 — Fluid Motion
+Locomoción reconstruida a 120 Hz: aceleración y frenado con velocidad horizontal persistente, control aéreo reducido, giro según la dirección de desplazamiento o ataque, fases de marcha dependientes de velocidad real, apoyo individual de pies en coordenadas del mundo, adaptación de suela a superficies y amortiguación de aterrizaje. Las colisiones voxel se subdividen en ambos ejes horizontales y en vertical para evitar atravesar microbloques a gran velocidad. La cámara suaviza la altura y el retorno de la distancia, se retrae inmediatamente ante obstáculos y prueba el volumen alrededor de su posición.
+- X: rodar en la dirección WASD (sin dirección, hacia delante).
+- C: esquivar en la dirección WASD (sin dirección, hacia atrás).
+- Shift + movimiento + Ctrl al correr: deslizarse; si se mantiene Ctrl, termina agachado.
+- Las evasiones tienen duración, recuperación, colisionador reducido en rodada/deslizamiento y una ventana breve de invulnerabilidad en rodada/esquiva.
+- B conserva la alternancia entre combate y construcción. En combate, clic izquierdo lanza magia (proyectil real, con alcance y colisión); derecho golpea con la mano derecha. Ambos ataques poseen preparación, impacto y recuperación independientes, y el impacto cuerpo a cuerpo selecciona un objetivo cercano con línea de visión. Las armas y herramientas del inventario conservan sus accesos.
+- F1 HUD opcional; Insert editor; F4 construcción; I inventario; M mapa. El salto doble de 2.2 m, NPCs con clips originales y regeneración de bloques siguen activos.
+
+Las nuevas acciones usan poses procedurales y no clips de captura de movimiento. Se mantiene la física voxel y la IA base de los NPC; combos avanzados, ataques cargados, bloqueo, armas equipadas y efectos avanzados quedan para Dual Resonance.
