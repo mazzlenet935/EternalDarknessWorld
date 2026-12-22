@@ -304,6 +304,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
 
         if(!preview&&!authoredPose){
             auto handPoint=[&](int bone,Vec q){return worldPoint(appearance::point(matrices,bone,q,look));};
+            if(adventure::block(heldItem)){
+                box(v,handPoint(23,{0,-.18f,0}),{.23f,.23f,.23f},voxelColor(voxel::Block(heldItem)),yaw);
+            }else if(heldItem==adventure::Berries){
+                box(v,handPoint(23,{0,-.20f,0}),{.15f,.14f,.14f},{.68f,.14f,.25f},yaw);
+            }else if(adventure::toolFor(heldItem)){
+                auto h=[&](float x,float y,float z){return handPoint(23,{x,y,z});};
+                quad(v,h(-.025f,-.03f,0),h(.025f,-.03f,0),h(.025f,-.67f,0),h(-.025f,-.67f,0),{.51f,.33f,.18f});
+                Vec q=h(0,-.69f,0);box(v,q,heldItem==adventure::Pick?Vec{.27f,.07f,.09f}:Vec{.15f,.16f,.07f},{.54f,.59f,.66f},yaw);
+            }
             if(heldItem==adventure::Sword){
                 auto h=[&](float x,float y,float z){return handPoint(23,{x,y,z});};
                 quad(v,h(-.046f,-.13f,0),h(.046f,-.13f,0),h(.038f,-.92f,0),h(-.038f,-.92f,0),{.73f,.80f,.90f});
@@ -345,11 +354,11 @@ static bool leftAimHeld=false,rightAimHeld=false;
 static float leftAimPulse=0,rightAimPulse=0;
 static bool toolToggle=false,mineHeld=false,placeRequest=false,combatMode=false,microToggle=false,modeToggle=false,flyToggle=false,inventoryOpen=false,mapOpen=false,interactRequest=false,eatRequest=false;
 static int hotSelect=-1,hotDelta=0,microDelta=0;static float modeFlash=0;
-static adventure::Bag bag;static int peaceMaterial=voxel::Grass;static bool dropRequest=false;
+static adventure::Bag bag;static bool dropRequest=false;
 static bool placeHeld=false;static float placeCooldown=0;
 struct BagHit{float x,y,w,h;int type,value;};
 static std::vector<BagHit> bagHits;
-static bool keys[256]{},jumpRequest=false,firstPerson=false,debug=false,focused=true,captured=false,minimized=false;
+static bool keys[256]{},jumpRequest=false,debug=false,focused=true,captured=false,minimized=false;
 static enum class Mode{Menu,Playing,Paused,Creator,Library,Build} mode=Mode::Menu;
 static UINT width=1280,height=720;static float yaw=0,pitch=.24f;static bool magicRequest=false,slashRequest=false,rollRequest=false,dodgeRequest=false;
 static int bagAt(int x,int y,int type){
@@ -358,25 +367,20 @@ static int bagAt(int x,int y,int type){
 }
 
 struct GameCamera{Vec eye,target;};
-static fluid::CameraRig cameraRig;
+static fluid::CameraRig cameraRig;static fluid::CameraMode cameraMode=fluid::CameraMode::Behind;
 static std::vector<fluid::MagicBolt> magicBolts;
 static void updateGameCamera(const World& world,float dt){
-    float target=world.player.y+std::min(world.bodyHeight()-.10f,(1.38f-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
-    Vec d{sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch)};
-    cameraRig.update(world,target,d,dt,4.6f);
+    bool first=cameraMode==fluid::CameraMode::First;
+    float target=world.player.y+std::min(world.bodyHeight()-.08f,((first?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
+    cameraRig.update(world,target,fluid::cameraDirection(cameraMode,yaw,pitch),dt,first?0.f:4.6f);
 }
 static GameCamera gameCamera(const World& world){
-    Vec d{sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch)};
-    Vec target{world.player.x,cameraRig.ready?cameraRig.height:world.player.y+1.38f,world.player.z};
-    float dist=std::min(cameraRig.distance,cameraRig.obstruction(world,target,d,4.6f));
-    return {{target.x-d.x*dist,target.y-d.y*dist,target.z-d.z*dist},target};
+    auto c=cameraRig.view(world,cameraMode,yaw,pitch);return {c.eye,c.target};
 }
 static voxel::Hit aimHit(const World& world){
- auto c=gameCamera(world);Vec d{c.target.x-c.eye.x,c.target.y-c.eye.y,c.target.z-c.eye.z};float n=std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z);
- if(n<.001f)return {};d={d.x/n,d.y/n,d.z/n};
- auto h=world.terrain->ray(c.eye.x,c.eye.y,c.eye.z,d.x,d.y,d.z,12.f);
- if(h.hit&&std::hypot(std::hypot(h.cell.x+.5f-world.player.x,h.cell.z+.5f-world.player.z),h.cell.y+.5f-world.player.y-(1.4f-.45f*world.crouchBlend))>7.f)return {};
- return h;
+    // The front view is an observation camera, not a reversal of player aiming.
+    auto d=fluid::lookDirection(yaw,pitch);float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
+    return world.terrain->ray(world.player.x,y,world.player.z,d.x,d.y,d.z,7.f);
 }
 static bool canBuild(const World& w,const voxel::Terrain::Placement& p){
  if(!p.valid||adventure::overlaps(p,w.player,.32f,w.bodyHeight()))return false;
@@ -686,10 +690,12 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(mode==Mode::Creator&&wp=='Y'&&keys[VK_CONTROL]){restoreHistory(true);chooseSub(nav.sub);}
             else if(mode==Mode::Creator&&(wp==VK_LEFT||wp==VK_RIGHT)&&catalogCount){nav.move(wp==VK_LEFT?-1:1,catalogCount);hits.clear();}
             else if(wp==VK_F1&&mode==Mode::Playing)showHud=!showHud;
+            else if(wp==VK_F5&&mode==Mode::Playing){cameraMode=fluid::nextCamera(cameraMode);cameraRig.ready=false;}
             else if(mode==Mode::Playing&&!inventoryOpen&&wp=='X')rollRequest=true;
             else if(mode==Mode::Playing&&!inventoryOpen&&wp=='C')dodgeRequest=true;
             else if(mode==Mode::Playing&&!inventoryOpen&&wp==VK_TAB){combatMode=!combatMode;modeFlash=1.15f;if(!combatMode)magicBolts.clear();mineHeld=placeHeld=placeRequest=magicRequest=slashRequest=leftAimHeld=rightAimHeld=interactRequest=false;leftAimPulse=rightAimPulse=0;}
             else if(mode==Mode::Playing&&wp=='T')toolToggle=true;
+            else if(mode==Mode::Playing&&inventoryOpen&&wp==VK_DELETE)bag.clearSelected();
             else if(mode==Mode::Playing&&wp=='N')microToggle=true;
             else if(mode==Mode::Playing&&wp=='G')modeToggle=true;
             else if(mode==Mode::Playing&&wp=='V')flyToggle=true;
@@ -834,7 +840,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     rect(v,-1,1,2,.18f,ink);rect(v,-1,.82f,2,.004f,gold);
     label("ETERNAL DARKNESS WORLD",-.96f,.956f,1.15f,.071f,gold,.018f);
     label("CREACION DE PERSONAJE",-.96f,.874f,1.05f,.048f,muted,.011f);
-    label("0.0.14",.78f,.936f,.17f,.06f,muted,.013f,true);
+    label("0.0.15",.78f,.936f,.17f,.06f,muted,.013f,true);
     rect(v,-1,.816f,railRight+1,1.596f,panel);
     rect(v,railRight,.816f,.004f,1.596f,line);
     rect(v,panelLeft,.816f,1-panelLeft,1.596f,panel);
@@ -987,7 +993,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.14 Dual Resonance",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.15 Vital Flow",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -1001,11 +1007,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         {std::ifstream saved(appearanceFile);if(appearance::read(saved,look))identity::read(saved,identityLook,*identityCatalog);}
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);World world(true);auto& terrain=*world.terrain;
-        auto worldFile=gameDirectory/L"world.edw";{std::ifstream in(worldFile);if(in&&terrain.load(in)){Vec p;if(in>>p.x>>p.y>>p.z&&std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&p.x>voxel::Min&&p.x<voxel::Max&&p.z>voxel::Min&&p.z<voxel::Max&&p.y>=voxel::Bottom&&p.y<=voxel::Top&&!world.collides(p.x,p.y,p.z))world.player=p;architect.load(in,terrain);}}
+        auto worldFile=gameDirectory/L"world.edw";{std::ifstream in(worldFile);if(in&&terrain.load(in)){Vec p;if(in>>p.x>>p.y>>p.z&&std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&p.x>voxel::Min&&p.x<voxel::Max&&p.z>voxel::Min&&p.z<voxel::Max&&p.y>=voxel::Bottom&&p.y<=voxel::Top&&!world.collides(p.x,p.y,p.z))world.player=p;if(architect.load(in,terrain))world.vitals.load(in);}}
         adventure::populate(terrain);std::vector<adventure::Drop> drops;auto bagFile=gameDirectory/L"inventory.edw";{std::ifstream in(bagFile);bag.load(in);}
-        auto saveWorld=[&](){auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(b)MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';architect.save(out);out.close();if(!out)return;}MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);};
+        auto saveWorld=[&](){auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(b)MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';architect.save(out);world.vitals.save(out);out.close();if(!out)return;}MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);};
         std::vector<Vertex> v;v.reserve(200000);float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
-        int toolIndex=0;constexpr const char* toolNames[]={"MANO","PICO","HACHA","PALA"};
+        int previousHeld=bag.held(terrain);
         using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
         bool running=true;while(running){
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
@@ -1014,36 +1020,39 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);
             if(mode==Mode::Playing&&focused){
                 if(hotSelect>=0){if(hotSelect<8)bag.select(hotSelect);hotSelect=-1;}if(hotDelta)bag.select(bag.selected+hotDelta);hotDelta=0;
-                int item=bag.item();if(adventure::block(item))peaceMaterial=item;terrain.selected=peaceMaterial;
-                if(item>=adventure::Pick&&item<=adventure::Shovel)toolIndex=item-adventure::Pick+1;
+                if(toolToggle){bag.nextTool();toolToggle=false;}
+                int item=bag.held(terrain);terrain.selected=adventure::block(item)?item:voxel::Air;
+                if(item!=previousHeld){world.leftAttack.cancel();world.rightAttack.cancel();leftAimHeld=rightAimHeld=mineHeld=placeHeld=placeRequest=magicRequest=slashRequest=false;previousHeld=item;}
+                int toolIndex=adventure::toolFor(item);
                 bag.shown=std::max(0.f,bag.shown-elapsed);
-                if(toolToggle){toolIndex=(toolIndex+1)%4;toolToggle=false;}
                 if(microToggle){terrain.microMode=!terrain.microMode;microToggle=false;}
                 if(modeToggle){terrain.creative=!terrain.creative;modeToggle=false;if(!terrain.creative)world.flying=false;}
                 if(flyToggle){if(terrain.creative)world.flying=!world.flying;flyToggle=false;}
                 if(microDelta){int n=terrain.microSize;while(microDelta>0){n=std::min(16,n*2);--microDelta;}while(microDelta<0){n=std::max(1,n/2);++microDelta;}terrain.microSize=n;}
                 if(!inventoryOpen){
                 float d=std::min(elapsed,.1f);modeFlash=std::max(0.f,modeFlash-d);
-                if(dropRequest){dropRequest=false;adventure::dropSelected(terrain,drops,item,world.player,yaw);}
+                if(dropRequest){dropRequest=false;adventure::dropSelected(terrain,drops,item,world.player,yaw);item=bag.held(terrain);}
                 adventure::updateDrops(terrain,drops,world.player,d);
                 auto hit=aimHit(world);
-                mineCooldown-=d;if(mineHeld&&mineCooldown<=0&&!combatMode&&item!=adventure::Berries){bool match=(toolIndex==1&&(hit.type==voxel::Stone||hit.type==voxel::Brick))||(toolIndex==2&&(hit.type==voxel::Wood||hit.type==voxel::Planks))||(toolIndex==3&&(hit.type==voxel::Dirt||hit.type==voxel::Grass||hit.type==voxel::Sand));if(terrain.mine(hit,terrain.creative?8:match?6:3))mineCooldown=.13f*voxel::hardness(hit.type)*(match?.4f:1.f);}
+                mineCooldown-=d;if(mineHeld&&mineCooldown<=0&&!combatMode&&adventure::canMineWith(item)){bool match=(toolIndex==1&&(hit.type==voxel::Stone||hit.type==voxel::Brick))||(toolIndex==2&&(hit.type==voxel::Wood||hit.type==voxel::Planks))||(toolIndex==3&&(hit.type==voxel::Dirt||hit.type==voxel::Grass||hit.type==voxel::Sand));if(terrain.mine(hit,terrain.creative?8:match?6:3))mineCooldown=.13f*voxel::hardness(hit.type)*(match?.4f:1.f);}
                 placeCooldown=std::max(0.f,placeCooldown-d);
                 if(!combatMode&&(placeRequest||(placeHeld&&placeCooldown<=0))){
-                    auto plan=terrain.planPlace(hit,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize);
-                    if(canBuild(world,plan)&&terrain.place(hit,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize))placeCooldown=.23f;
-                    else if(placeRequest){interactRequest=true;placeCooldown=.23f;}
+                    if(adventure::canPlaceWith(terrain,item)){
+                        auto plan=terrain.planPlace(hit,voxel::Block(item),terrain.microMode,terrain.microSize);
+                        if(canBuild(world,plan)&&terrain.place(hit,voxel::Block(item),terrain.microMode,terrain.microSize))placeCooldown=.23f;
+                        else if(placeRequest){interactRequest=true;placeCooldown=.23f;}
+                    }else if(placeRequest){interactRequest=true;placeCooldown=.23f;}
                     placeRequest=false;
                 }
                 if(interactRequest){interactRequest=false;if(architect.toggleNearest(world.player)){worldNotice="ABRIR / CERRAR";noticeTime=2;}else{worldNotice="NO HAY NADIE CERCA";size_t i=0;for(auto& m:terrain.mobs){if(m.hp>0&&m.kind==0&&!m.angry&&std::hypot(m.x-world.player.x,m.z-world.player.z)<3&&std::abs(m.y-world.player.y)<2){worldNotice=std::string(npcName(i))+": BIENVENIDO VIAJERO";break;}++i;}noticeTime=3;}}
                 architect.advance(terrain,world.player,d);
-                if(eatRequest){eatRequest=false;if(!terrain.creative&&terrain.food>0){--terrain.food;terrain.hunger=std::min(20.f,terrain.hunger+5.f);}}
+                if(eatRequest){eatRequest=false;if(item==adventure::Berries&&!terrain.creative&&terrain.food>0){--terrain.food;terrain.hunger=std::min(20.f,terrain.hunger+5.f);}}
                 if(world.flying){world.player.y=std::clamp(world.player.y+d*5*(float(keys[VK_SPACE])-float(keys[VK_CONTROL])),float(voxel::Bottom+2),float(voxel::Top-2));}
                 simulationClock+=d;while(simulationClock>=.1f){terrain.tick(.1f,[&](voxel::I p){
                     for(auto& m:terrain.mobs)if(m.hp>0&&adventure::overlaps({p,{},16,true},{m.x,m.y,m.z},.28f,1.7f))return true;
                     return p.x+1>world.player.x-.34f&&p.x<world.player.x+.34f&&p.z+1>world.player.z-.34f&&p.z<world.player.z+.34f&&p.y+1>world.player.y+.035f&&p.y<world.player.y+world.bodyHeight();
                 });adventure::updateMobs(terrain,world.player,.1f,world.invulnerable());simulationClock-=.1f;
-                    if(!terrain.creative){terrain.hunger=std::max(0.f,terrain.hunger-.002f);if(terrain.hunger<=0)terrain.health=std::max(0.f,terrain.health-.025f);if(terrain.health<=0){terrain.health=terrain.hunger=20;world.player={.5f,5.f,.5f};world.resetJump();magicBolts.clear();}}}
+                    if(!terrain.creative){terrain.hunger=std::max(0.f,terrain.hunger-.002f);if(terrain.hunger<=0)terrain.health=std::max(0.f,terrain.health-.025f);if(terrain.health<=0){terrain.health=terrain.hunger=20;world.player={.5f,5.f,.5f};world.resetJump();world.vitals=PlayerVitals{};magicBolts.clear();}}}
                 saveClock+=d;if(saveClock>=30){saveWorld();saveClock=0;}noticeTime=std::max(0.f,noticeTime-d);
                 accumulator+=std::min(elapsed,.1f);
                 auto damageMob=[&](int id,float damage){
@@ -1054,12 +1063,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 while(accumulator>=1.f/120){
                     world.step({float(keys['W'])-float(keys['S']),float(keys['D'])-float(keys['A']),yaw,keys[VK_SHIFT],jumpRequest,pitch,
                         !combatMode&&(leftAimHeld||leftAimPulse>0),!combatMode&&(rightAimHeld||rightAimPulse>0),keys[VK_CONTROL],rollRequest,dodgeRequest,
-                        magicRequest,slashRequest,combatMode&&leftAimHeld,combatMode&&rightAimHeld,item==adventure::Magic,item==adventure::Magic,!combatMode},1.f/120);
+                        magicRequest,slashRequest,combatMode&&leftAimHeld,combatMode&&rightAimHeld,item==adventure::Magic,item==adventure::Magic,!combatMode||!adventure::canFightWith(item)},1.f/120);
                     auto impact=[&](const fluid::Attack& a,bool left){
                         voiceSound(left?0:1);
                         if(a.spell){fluid::MagicBolt bolt;bolt.fire(world,a.heading,a.pitch,a.charge,left?-1:1);magicBolts.push_back(bolt);}
                         else damageMob(fluid::hitTarget(world,false,a.heading,a.pitch,a.charge), (item==adventure::Sword?9.f:6.f)*(1.f+1.2f*a.charge));
                     };
+                    if(world.insufficientMana){worldNotice="MANA INSUFICIENTE";noticeTime=1.2f;}
+                    else if(world.insufficientEnergy){worldNotice="ENERGIA INSUFICIENTE";noticeTime=1.2f;}
                     if(world.leftImpact)impact(world.leftAttack,true);
                     if(world.rightImpact)impact(world.rightAttack,false);
                     for(auto& bolt:magicBolts){int id=bolt.step(terrain,1.f/120);damageMob(id,bolt.damage);}
@@ -1083,8 +1094,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     quad(v,u,t,{r.x,-.009f,r.z},{q.x,-.009f,q.z},{.57f,.43f,.20f});
                 }
                 static World mannequin;avatar(v,mannequin,false,catalog,true);
-            }else{v.clear();voxelScene(v,world,mode==Mode::Build?buildEye:world.player);drawPortals(v);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)box(v,{drop.p.x,drop.p.y-.1f,drop.p.z},{.20f,.2f,.20f},adventure::block(drop.id)?voxelColor(voxel::Block(drop.id)):Color{.76f,.16f,.34f},drop.age*2);avatar(v,world,firstPerson&&mode==Mode::Playing,catalog,false,bag.item());npcAvatars(v,world,catalog,mode==Mode::Build?buildEye:gameCamera(world).eye,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);if(mode==Mode::Build)drawBuildWorld(v,world);
-                if(mode==Mode::Playing&&!inventoryOpen&&!combatMode){auto h=aimHit(world);if(h.hit){auto plan=terrain.planPlace(h,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize);if(canBuild(world,plan))outline(v,plan,{.31f,.95f,.65f});}}
+            }else{v.clear();voxelScene(v,world,mode==Mode::Build?buildEye:world.player);drawPortals(v);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)box(v,{drop.p.x,drop.p.y-.1f,drop.p.z},{.20f,.2f,.20f},adventure::block(drop.id)?voxelColor(voxel::Block(drop.id)):Color{.76f,.16f,.34f},drop.age*2);avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.held(terrain));npcAvatars(v,world,catalog,mode==Mode::Build?buildEye:gameCamera(world).eye,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);if(mode==Mode::Build)drawBuildWorld(v,world);
+                if(mode==Mode::Playing&&!inventoryOpen&&!combatMode){auto h=aimHit(world);if(h.hit&&adventure::canPlaceWith(terrain,bag.held(terrain))){auto plan=terrain.planPlace(h,voxel::Block(bag.held(terrain)),terrain.microMode,terrain.microSize);if(canBuild(world,plan))outline(v,plan,{.31f,.95f,.65f});}}
             }
             UINT worldCount=UINT(v.size());
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
@@ -1102,7 +1113,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"DUAL RESONANCE 0.0.14",.13f,.012f,aspect,violet);
+                centered(v,"VITAL FLOW 0.0.15",.13f,.012f,aspect,violet);
                 centered(v,mode==Mode::Menu?"ENTER - CREAR PERSONAJE":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
                 centered(v,"INSERT PERSONAJE / F11 BIBLIOTECA",-.22f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
@@ -1119,11 +1130,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(modeFlash>0&&!inventoryOpen&&!mapOpen)centered(v,combatMode?"MODO COMBATE":"MODO PACIFICO",.76f,.011f,aspect,combatMode?violet:mint);
                 if(showHud||inventoryOpen){
                 rect(v,-bw*.5f-.016f,-.64f,bw+.032f,.34f,panel);
-                text(v,"VIDA",-bw*.5f,-.655f,.0065f,aspect,white);text(v,"HAMBRE",.015f,-.655f,.0065f,aspect,white);
-                for(int i=0;i<10;++i){float w=(bw*.5f-.025f)/10;
-                    rect(v,-bw*.5f+i*w,-.708f,w-.003f,.020f,{.20f,.14f,.16f});rect(v,-bw*.5f+i*w,-.708f,(w-.003f)*std::clamp(terrain.health*.5f-i,0.f,1.f),.020f,{.84f,.28f,.35f});
-                    rect(v,.015f+i*w,-.708f,w-.003f,.020f,{.20f,.17f,.13f});rect(v,.015f+i*w,-.708f,(w-.003f)*std::clamp(terrain.hunger*.5f-i,0.f,1.f),.020f,{.82f,.63f,.28f});
-                }
+                auto meter=[&](int index,const char* name,float value,float maximum,Color color){
+                    float gap=.012f,w=(bw-gap*3)/4,x=-bw*.5f+index*(w+gap);
+                    char label[40];std::snprintf(label,sizeof label,"%s %.0f",name,value);
+                    text(v,label,x,-.655f,.0061f,aspect,white);
+                    rect(v,x,-.708f,w,.024f,{.14f,.17f,.18f});
+                    rect(v,x,-.708f,w*std::clamp(value/maximum,0.f,1.f),.024f,color);
+                };
+                meter(0,"VIDA",terrain.health,20,{.84f,.28f,.35f});
+                meter(1,"MANA",world.vitals.mana,PlayerVitals::Max,{.28f,.50f,.99f});
+                meter(2,"ENERGIA",world.vitals.energy,PlayerVitals::Max,{.39f,.85f,.54f});
+                meter(3,"HAMBRE",terrain.hunger,20,{.82f,.63f,.28f});
                 rect(v,-bw*.5f,-.742f,bw,.012f,{.17f,.24f,.19f});rect(v,-bw*.5f,-.742f,bw*std::fmod(terrain.xp,10.f)/10.f,.012f,{.38f,.81f,.39f});
                 for(int i=0;i<8;++i){float x=-bw*.5f+i*sw;slot(bag.hot[i],x,-.777f,sw-.006f,.183f,bag.selected==i,std::to_string(i+1).c_str());}
                 if(bag.shown>0)centered(v,adventure::name(bag.item()),-.57f,.011f,aspect,mint);
@@ -1132,7 +1149,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 char status[100];std::snprintf(status,sizeof status,"%s / %s / MICRO %d / NIVEL %d / F4 CONSTRUIR",terrain.creative?"CREATIVO":"SUPERVIVENCIA",combatMode?"COMBATE":"PACIFICO",terrain.microMode?terrain.microSize:16,int(terrain.xp/10));text(v,status,-.96f,.87f,.007f,aspect,mint);
                 auto h=aimHit(world);if(h.hit&&!inventoryOpen){char info[80];std::snprintf(info,sizeof info,"%s  %.0f%%",voxel::names[h.type],terrain.integrity(h.cell)*100);centered(v,info,.94f,.010f,aspect,white);}
                 if(noticeTime>0)centered(v,worldNotice.c_str(),-.43f,.012f,aspect,white);
-                if(!inventoryOpen){rect(v,-.012f/aspect,.002f,.024f/aspect,.004f,white);rect(v,-.002f/aspect,.012f,.004f/aspect,.024f,white);}
+                if(!inventoryOpen&&cameraMode!=fluid::CameraMode::Front){rect(v,-.012f/aspect,.002f,.024f/aspect,.004f,white);rect(v,-.002f/aspect,.012f,.004f/aspect,.024f,white);}
                 }
                 if(showHud||mapOpen)mapClock+=elapsed;else mapClock=2;if((showHud||mapOpen)&&mapClock>=1){mapClock=0;for(int z=0;z<48;++z)for(int x=0;x<48;++x)mapTiles[x+z*48]=terrain.topBlock(voxel::Min+x*2,voxel::Min+z*2);}
                 if(showHud&&!mapOpen&&!inventoryOpen){float hh=.30f,ww=hh/aspect,mx=.97f-ww,my=.96f;rect(v,mx-.008f,my+.008f,ww+.016f,hh+.016f,edge);
@@ -1155,7 +1172,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         slot(id,x,y,.25f,.20f,id==bag.pending,nullptr);
                         const char* label=adventure::name(id);float sc=std::min(.0065f,.244f*aspect/(6.f*std::max<size_t>(1,strlen(label))));
                         text(v,label,x+.008f,y-.014f,sc,aspect,white);bagHits.push_back({x,y,.25f,.20f,1,id});}
-                    centered(v,bag.pending?adventure::name(bag.pending):"ELIGE O ARRASTRA UN ITEM A LA BARRA",-.51f,.008f,aspect,mint);
+                    centered(v,bag.pending?adventure::name(bag.pending):"ARRASTRA ITEM / SUPR BORRA RANURA",-.51f,.008f,aspect,mint);
                     for(int i=0;i<8;++i)bagHits.push_back({-bw*.5f+i*sw,-.777f,sw-.006f,.183f,2,i});
                 }
                 if(mapOpen&&!inventoryOpen){

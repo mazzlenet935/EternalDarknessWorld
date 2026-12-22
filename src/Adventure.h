@@ -9,10 +9,18 @@ inline int category(int id){return block(id)?Blocks:id==Berries?Food:id==Sword||
 inline const char* name(int id){if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";default:return "VACIO";}}
 inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:0;}
 inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&(t.creative||count(t,id)>0);}
+inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
+inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shovel);}
+inline bool canPlaceWith(const voxel::Terrain& t,int id){return block(id)&&available(t,id);}
+inline bool canFightWith(int id){return id==Empty||id==Sword||id==Magic||(id>=Pick&&id<=Shovel);}
+inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
  std::array<int,8> hot{voxel::Grass,voxel::Stone,voxel::Wood,voxel::Dirt,Pick,Sword,Magic,Berries};
  int selected=0,tab=All,pending=0;float shown=0;
  int item()const{return hot[selected];}
+ int held(const voxel::Terrain& t)const{return heldItem(t,item());}
+ bool nextTool(){for(int i=1;i<=8;++i){int j=(selected+i)%8;if(toolFor(hot[j])){select(j);return true;}}return false;}
+ void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
  void select(int i){selected=(i%8+8)%8;shown=3;}
  void assign(int i,int id){if(i<0||i>=8||id<0||id>=ItemCount||id==voxel::Bedrock)return;hot[i]=id;select(i);pending=0;}
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);return v;}

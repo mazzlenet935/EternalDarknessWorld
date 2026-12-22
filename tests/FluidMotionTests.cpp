@@ -19,11 +19,11 @@ int main(){
     for(int i=0;i<90;++i){w.step(roll,dt);immune|=w.invulnerable();auto m=procedural::solve(w,a);for(auto& b:m)check(std::isfinite(b.t.y),"finite evasive pose");}
     check(immune&&!w.evading(),"one roll and brief invulnerability");
     for(int i=0;i<40;++i)w.step({},dt);
-    Input dodge{};dodge.dodge=true;z=w.player.z;w.step(dodge,dt);check(w.evasion==fluid::Evasion::Dodge&&w.player.z<z,"neutral dodge back");
+    Input dodge{};dodge.roll=true;z=w.player.z;w.step(dodge,dt);check(w.evasion==fluid::Evasion::Roll&&w.player.z<z,"neutral roll dodges back");
     for(int i=0;i<120;++i)w.step({},dt);
     Input run=move;run.sprint=true;for(int i=0;i<100;++i)w.step(run,dt);
-    run.crouch=true;w.step(run,dt);check(w.evasion==fluid::Evasion::Slide,"sprint crouch slide");
-    for(int i=0;i<180;++i)w.step(run,dt);check(!w.evading()&&w.crouchBlend>.9f,"slide resolves to crouch");
+    run.dodge=true;w.step(run,dt);check(w.evasion==fluid::Evasion::Slide,"C while sprinting slides");
+    for(int i=0;i<220;++i)w.step(run,dt);check(!w.evading()&&w.crouchBlend<.05f,"slide resolves to standing without Ctrl");
     World wall(true);wall.terrain->set({0,5,1},voxel::Stone);wall.terrain->set({0,6,1},voxel::Stone);
     wall.step(roll,dt);for(int i=0;i<80;++i)wall.step({},dt);
     check(wall.player.z<.70f,"roll cannot pass through wall");

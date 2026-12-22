@@ -6,6 +6,7 @@
 #include <array>
 #include "VoxelWorld.h"
 #include "FluidMotion.h"
+#include "PlayerVitals.h"
 namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
@@ -27,6 +28,8 @@ struct World {
     float actionTime{},actionCooldown{},actionX{},actionZ{},actionBlend{};
     bool crouchWasDown=false,rollWasDown=false,dodgeWasDown=false;
     fluid::Attack leftAttack,rightAttack;
+    PlayerVitals vitals;
+    bool insufficientMana=false,insufficientEnergy=false;
     bool leftImpact=false,rightImpact=false;
     struct Foot{Vec anchor{},start{},target{},point{};bool ready=false,stance=false;};
     std::array<Foot,2> feet{};
@@ -111,24 +114,27 @@ struct World {
     }
     void step(Input in,float dt) {
         dt=std::clamp(dt,0.f,.05f);
+        vitals.tick(dt);insufficientMana=insufficientEnergy=false;
         float f=in.forward,s=in.side,len=std::sqrt(f*f+s*s);
         if(len>1){f/=len;s/=len;}
         float dx=std::sin(in.yaw)*f+std::cos(in.yaw)*s;
         float dz=std::cos(in.yaw)*f-std::sin(in.yaw)*s;
         // Ctrl lowers the body gradually; never stand up into a ceiling.
         actionCooldown=std::max(0.f,actionCooldown-dt);
-        bool rollPress=in.roll&&!rollWasDown,dodgePress=in.dodge&&!dodgeWasDown,crouchPress=in.crouch&&!crouchWasDown;
+        bool rollPress=in.roll&&!rollWasDown,slidePress=in.dodge&&!dodgeWasDown;
         rollWasDown=in.roll;dodgeWasDown=in.dodge;crouchWasDown=in.crouch;
         if(flying||!grounded){evasion=fluid::Evasion::None;actionTime=0;}
         if(!evading()&&grounded&&!flying&&actionCooldown<=0){
-            if(rollPress)evasion=fluid::Evasion::Roll;
-            else if(dodgePress)evasion=fluid::Evasion::Dodge;
-            else if(crouchPress&&in.sprint&&std::hypot(vx,vz)>4.5f)evasion=fluid::Evasion::Slide;
+            if(rollPress){
+                if(vitals.spendEnergy(15.f))evasion=fluid::Evasion::Roll;else insufficientEnergy=true;
+            }else if(slidePress&&in.sprint&&std::hypot(vx,vz)>4.5f&&len>.05f){
+                if(vitals.spendEnergy(12.f))evasion=fluid::Evasion::Slide;else insufficientEnergy=true;
+            }
             if(evading()){
                 actionTime=0;actionCooldown=fluid::duration(evasion)+.24f;
                 float n=std::hypot(dx,dz);
                 if(n>.01f){actionX=dx/n;actionZ=dz/n;}
-                else if(evasion==fluid::Evasion::Dodge){actionX=-std::sin(in.yaw);actionZ=-std::cos(in.yaw);}
+                else if(evasion==fluid::Evasion::Roll){actionX=-std::sin(in.yaw);actionZ=-std::cos(in.yaw);}
                 else{actionX=std::sin(facing);actionZ=std::cos(facing);}
                 
             }
@@ -142,11 +148,19 @@ struct World {
         float nextCrouch=crouchBlend+(desired-crouchBlend)*(1.f-std::exp(-15.f*dt));
         if(std::abs(nextCrouch-desired)<.005f)nextCrouch=desired;
         if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)-lowProfile))crouchBlend=nextCrouch;
-        bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch;
+        bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch&&vitals.canSprint();
+        if(sprint&&len>.05f&&!flying&&!evading()&&!vitals.spendEnergy(10.f*dt)){vitals.exhausted=true;sprint=false;}
+        
         float speed=(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
         bool allowAttack=!evading()&&!flying&&!in.peaceful;
         leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack,in.yaw,in.pitch,dt);
         rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack,in.yaw,in.pitch,dt);
+        auto afford=[&](fluid::Attack& a,bool& impact){
+            if(!impact)return;
+            bool paid=a.spell?vitals.spendMana(10.f+14.f*a.charge):vitals.spendEnergy(5.f+8.f*a.charge);
+            if(!paid){impact=false;if(a.spell)insufficientMana=true;else insufficientEnergy=true;}
+        };
+        afford(leftAttack,leftImpact);afford(rightAttack,rightImpact);
         if(leftAttack.active()||rightAttack.active())speed*=.60f;
         float desiredX=dx*speed,desiredZ=dz*speed;
         if(evading()){
