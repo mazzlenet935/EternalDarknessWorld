@@ -28,20 +28,23 @@ inline void orient(lowpoly::Matrices& m,int joint,Vec origin,Vec from,Vec to,flo
     }
 }
 inline blank::Pose gait(const World& w){
-    blank::Pose p{};float move=w.motionBlend,run=w.runBlend,air=w.airBlend,phase=w.gaitPhase*2*Pi;
+    blank::Pose p{};float move=w.motionBlend,run=w.runBlend,air=w.airBlend,phase=w.gaitPhase*2*Pi,crouch=w.crouchBlend;
     float breathe=std::sin(w.motionTime*2.1f),stride=std::sin(phase)*move*(1-air);
-    p[2].position.y=-.36f*move+.24f*std::cos(phase*2)*move*(1-air)+.075f*breathe;
-    p[4].rotation.x=(3+run*9)*move*(1-air);
+    p[2].position.y=-.36f*move+.24f*std::cos(phase*2)*move*(1-air)+.075f*breathe-.45f*crouch/blank::modelScale;
+    p[4].rotation.x=(3+run*9)*move*(1-air)+24.f*crouch;
     p[4].rotation.y=4.f*stride;
     p[4].rotation.z=2.f*stride;
     p[15].rotation.x=-(24+run*17)*stride;p[21].rotation.x=(24+run*17)*stride;
     p[16].rotation.x=-5-12*move;p[22].rotation.x=-5-12*move;
     p[15].rotation.z=-2.f;p[21].rotation.z=2.f;
     p[36].rotation.x=18.f*stride;p[39].rotation.x=-18.f*stride;
-    p[37].rotation.x=-std::max(0.f,-stride)*35;p[40].rotation.x=-std::max(0.f,stride)*35;
+    // Authored clockwise X: positive knee flexion points shins backward.
+    p[37].rotation.x=std::max(0.f,-stride)*35;p[40].rotation.x=std::max(0.f,stride)*35;
     // Compact airborne pose with independent knees, rather than replaying a jump clip.
     p[36].rotation.x+=-21*air;p[39].rotation.x+=14*air;
-    p[37].rotation.x+=-34*air;p[40].rotation.x+=-28*air;
+    p[37].rotation.x+=34*air;p[40].rotation.x+=28*air;
+    p[36].rotation.x-=36.f*crouch;p[39].rotation.x-=36.f*crouch;
+    p[37].rotation.x+=72.f*crouch;p[40].rotation.x+=72.f*crouch;
     p[15].rotation.x+=-12*air;p[21].rotation.x+=-12*air;
     float head=angleDiff(w.aimYaw,w.facing)*180/Pi;
     p[8].rotation.y=std::clamp(-head,-62.f,62.f);
@@ -73,7 +76,7 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
     Vec h=pivot(m,hip,a),k=pivot(m,knee,a),f=pivot(m,foot,a);
     float l1=length(blank::sub(k,h)),l2=length(blank::sub(f,k));Vec dir=unit(blank::sub(target,h));
     float dist=std::clamp(length(blank::sub(target,h)),std::abs(l1-l2)+.02f,(l1+l2)*.998f);
-    Vec pole={0,0,-1};pole=unit(blank::sub(pole,blank::mul(dir,dot(pole,dir))),{1,0,0});
+    Vec pole={0,0,-1};pole=unit(blank::sub(pole,blank::mul(dir,dot(pole,dir))),{0,1,0});
     float along=(l1*l1+dist*dist-l2*l2)/(2*dist),bend=std::sqrt(std::max(0.f,l1*l1-along*along));
     Vec solvedK=blank::add(h,blank::add(blank::mul(dir,along),blank::mul(pole,bend)));
     Vec solvedF=blank::add(h,blank::mul(dir,dist));
@@ -90,9 +93,9 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
             float ph=std::fmod(w.gaitPhase+side*.5f,1.f);
             // Rearward stance and raised forward swing, with smooth endpoint transitions.
             float t=ph<.58f?ph/.58f:(ph-.58f)/.42f;
-            float smooth=t*t*(3-2*t);float stride=(.19f+.12f*w.runBlend)*w.motionBlend;
+            float smooth=t*t*(3-2*t);float stride=(.19f+.12f*w.runBlend)*w.motionBlend*(1.f-.45f*w.crouchBlend);
             float z=(ph<.58f?1-2*smooth:-1+2*smooth)*stride;
-            float lift=ph<.58f?0.f:std::sin(Pi*t)*(.10f+.08f*w.runBlend)*w.motionBlend;
+            float lift=ph<.58f?0.f:std::sin(Pi*t)*(.10f+.08f*w.runBlend)*w.motionBlend*(1.f-.40f*w.crouchBlend);
             Vec rest=appearance::deform(blank::bones[foot].pivot,a);float x=-rest.x*blank::modelScale;
             float wx=w.player.x+x*cy+z*sy,wz=w.player.z-x*sy+z*cy;
             float dy=std::clamp(surfaceNear(w,wx,wz,terrain)-w.player.y,-.36f,.30f);

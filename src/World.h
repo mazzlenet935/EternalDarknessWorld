@@ -8,7 +8,7 @@ namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
 inline float ground(float x,float z) { return .17f*std::sin(x*.31f)*std::sin(z*.25f); }
-struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{}; };
+struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
@@ -20,6 +20,10 @@ struct World {
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
     bool flying=false;
+    float crouchBlend{};
+    static constexpr float StandingHeight=1.69f,CrouchingHeight=1.22f;
+    static float heightAt(float blend){return StandingHeight+(CrouchingHeight-StandingHeight)*blend;}
+    float bodyHeight()const{return heightAt(crouchBlend);}
     World(bool voxels=false) {
         if(voxels){terrain=std::make_unique<voxel::Terrain>();terrain->generate();player={.5f,5.f,.5f};return;}
         for(int i=0;i<7;++i) {
@@ -32,15 +36,16 @@ struct World {
         obstacles.push_back({{7,0,20},{2.3f,1.4f,2}});
         player.y=ground(0,0);
     }
-    bool collides(float x,float y,float z)const {
+    bool collides(float x,float y,float z,float height=-1.f)const {
+        if(height<0)height=bodyHeight();
         if(!terrain)return false;
-        for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,1.67f))return true;
-        int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+1.69f)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
+        for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,height-.02f))return true;
+        int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+height)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
         for(int a=x0;a<=x1;++a)for(int b=y0;b<=y1;++b)for(int c=z0;c<=z1;++c){
             voxel::I p{a,b,c};if(a<voxel::Min||a>=voxel::Max||c<voxel::Min||c>=voxel::Max||b<voxel::Bottom)return true;
             if(!voxel::solid(terrain->get(p)))continue;auto it=terrain->matter.find(p);if(it==terrain->matter.end())return true;
             auto lo=[](float q,int n){return std::clamp(int(std::floor((q-n)*16)),0,15);};
-            for(int i=lo(x-.31f,a);i<=lo(x+.31f-.001f,a);++i)for(int j=lo(y+.015f,b);j<=lo(y+1.69f,b);++j)for(int k=lo(z-.31f,c);k<=lo(z+.31f-.001f,c);++k)
+            for(int i=lo(x-.31f,a);i<=lo(x+.31f-.001f,a);++i)for(int j=lo(y+.015f,b);j<=lo(y+height,b);++j)for(int k=lo(z-.31f,c);k<=lo(z+.31f-.001f,c);++k)
                 if(it->second.test(voxel::idx(i,j,k)))return true;
         }
         return false;
@@ -52,7 +57,7 @@ struct World {
             if(std::abs(x-b.p.x)<b.size.x*.5f+.34f &&
                std::abs(z-b.p.z)<b.size.z*.5f+.34f &&
                player.y<b.p.y+b.size.y-.03f &&
-               player.y+1.7f>b.p.y) return true;
+               player.y+bodyHeight()>b.p.y) return true;
         return false;
     }
     void step(Input in,float dt) {
@@ -61,7 +66,13 @@ struct World {
         if(len>1){f/=len;s/=len;}
         float dx=std::sin(in.yaw)*f+std::cos(in.yaw)*s;
         float dz=std::cos(in.yaw)*f-std::sin(in.yaw)*s;
-        float speed=in.sprint?6.4f:3.4f;
+        // Ctrl lowers the body gradually; never stand up into a ceiling.
+        float desired=(in.crouch&&!flying)?1.f:0.f;
+        float nextCrouch=crouchBlend+(desired-crouchBlend)*(1.f-std::exp(-15.f*dt));
+        if(std::abs(nextCrouch-desired)<.005f)nextCrouch=desired;
+        if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)))crouchBlend=nextCrouch;
+        bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch;
+        float speed=(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
         aimYaw=in.yaw;aimPitch=in.pitch;motionTime+=dt;
         float blendAim=1.f-std::exp(-17.f*dt);
         leftArm+=(float(in.leftAim)-leftArm)*blendAim;rightArm+=(float(in.rightAim)-rightArm)*blendAim;
@@ -117,8 +128,8 @@ struct World {
         float drive=dt>0?std::clamp(moved/(speed*dt),0.f,1.f):0.f;
         float alpha=1.f-std::exp(-12.f*dt);
         motionBlend+=(drive-motionBlend)*alpha;
-        runBlend+=((in.sprint?1.f:0.f)-runBlend)*alpha;
-        if(grounded) gaitPhase=std::fmod(gaitPhase+moved/(1.35f+runBlend*.72f),1.f);
+        runBlend+=((sprint?1.f:0.f)-runBlend)*alpha;
+        if(grounded) gaitPhase=std::fmod(gaitPhase+moved/((1.35f+runBlend*.72f)*(1.f-.34f*crouchBlend)),1.f);
         airBlend+=((grounded?0.f:1.f)-airBlend)*alpha;
         if(!grounded)airTime+=dt;else if(airBlend<.01f)airTime=0;
         magic=std::max(0.f,magic-dt); slash=std::max(0.f,slash-dt);
