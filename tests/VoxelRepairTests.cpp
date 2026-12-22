@@ -13,11 +13,12 @@ int main(){
  std::stringstream save;if(!t.save(save))return 5;Terrain restored;if(!restored.load(save)||restored.repairs.empty())return 6;
  for(int i=0;i<11;++i)restored.tick(.1f,[](I){return true;});
  if(restored.integrity(p)>=1)return 7;
- restored.tick(.1f);if(restored.integrity(p)!=1.f||restored.get(p)!=Grass)return 8;
+ restored.tick(.1f);for(int i=0;i<20&&restored.integrity(p)<1.f;++i)restored.tick(.1f);if(restored.integrity(p)!=1.f||restored.get(p)!=Grass)return 8;
  Hit full{p,{2,5,2},{8,8,8},{40,80,40},Grass,true};
  if(!restored.mine(full,30)||restored.get(p)!=Air)return 9;
  for(int i=0;i<101;++i)restored.tick(.1f);
- if(restored.get(p)!=Grass||restored.integrity(p)!=1)return 10;
+ if(restored.get(p)!=Grass||restored.integrity(p)<=0||restored.integrity(p)>=1)return 10;
+ for(int i=0;i<20;++i)restored.tick(.1f);if(restored.integrity(p)!=1)return 13;
  // Never replace a newly constructed block.
  restored.mine(full,30);Hit build{{2,3,2},p,{8,15,8},{40,64,40},Stone,true};
  if(!restored.place(build,Stone,false,16))return 11;
