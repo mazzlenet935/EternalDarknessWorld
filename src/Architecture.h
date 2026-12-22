@@ -77,8 +77,8 @@ inline bool occupiedByPerson(I p,const Mask& mask,Vec at,float height=1.72f){
  return false;
 }
 inline bool blocked(const voxel::Terrain& t,I p,const Mask& m,Vec player){if(m.none())return false;
- auto near=[&](Vec a){return std::abs(a.x-p.x-.5f)<1&&std::abs(a.z-p.z-.5f)<1&&a.y<p.y+1&&a.y+2>p.y;};
- if(near(player)&&occupiedByPerson(p,m,player))return true;for(auto& n:t.mobs)if(n.hp>0&&near({n.x,n.y,n.z})&&occupiedByPerson(p,m,{n.x,n.y,n.z}))return true;return false;}
+ auto closeToCell=[&](Vec a){return std::abs(a.x-p.x-.5f)<1&&std::abs(a.z-p.z-.5f)<1&&a.y<p.y+1&&a.y+2>p.y;};
+ if(closeToCell(player)&&occupiedByPerson(p,m,player))return true;for(auto& n:t.mobs)if(n.hp>0&&closeToCell({n.x,n.y,n.z})&&occupiedByPerson(p,m,{n.x,n.y,n.z}))return true;return false;}
 inline bool roofSupported(const voxel::Terrain& t,const Piece& p){
  if(p.type!=Roof)return true;
  for(auto b:p.boxes){float y=b.lo.y/16.f-.032f,x=b.lo.x/16.f+.025f,X=b.hi.x/16.f-.025f,z=b.lo.z/16.f+.025f,Z=b.hi.z/16.f-.025f;
