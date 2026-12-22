@@ -46,6 +46,10 @@ public:
  std::unordered_map<I,float,Hash> stability,critical;
  std::unordered_map<I,Repair,Hash> repairs;
  static constexpr float RepairDelay=10.f;
+ bool campActive=false;I campCenter{};
+ // The full cell footprint must be inside the horizontal 16m boundary.
+ bool campContains(I p)const{float x=std::abs(p.x+.5f-(campCenter.x+.5f))+.5f,z=std::abs(p.z+.5f-(campCenter.z+.5f))+.5f;return campActive&&x*x+z*z<=256.f;}
+
  std::unordered_set<I,Hash> altered,queued,architectural;
  std::deque<I> wakeQueue;
  std::array<int64_t,18> stock{};std::vector<Mob> mobs;std::vector<DynamicBox> dynamicBoxes;
@@ -72,7 +76,7 @@ public:
  int elevation(int,int)const{return SurfaceY+1;}
  Block surface(int,int)const{return Grass;}
  void generate(uint32_t s=12345){
-    seed=s;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();
+    seed=s;campActive=false;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();
     // Flat world: exactly 36 horizontal columns, with independently allocated vertical chunks.
     for(int cz=-3;cz<3;++cz)for(int cx=-3;cx<3;++cx)
       for(int cy=floorDiv(Bottom);cy<=floorDiv(SurfaceY);++cy){
@@ -109,7 +113,7 @@ public:
 
  }
  void recordDamage(I p){
-    Block b=get(p);if(b==Air||b==Bedrock||liquid(b))return;
+    Block b=get(p);if(b==Air||b==Bedrock||liquid(b)||campContains(p))return;
     auto it=repairs.find(p);
     if(it!=repairs.end()){it->second.due=clock+RepairDelay;return;}
     auto m=matter.find(p);std::bitset<Units> before;if(m==matter.end())before.set();else before=m->second;
@@ -119,7 +123,7 @@ public:
     if(!h.hit||h.type==Bedrock||liquid(h.type)||get(h.cell)!=h.type)return false;
     auto& mask=matter.try_emplace(h.cell,std::bitset<Units>{}.set()).first->second;std::bitset<Units> before=mask;int removed=0;
     for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x){int a=x-h.micro.x,b=y-h.micro.y,c=z-h.micro.z,n=idx(x,y,z);if(a*a+b*b+c*c<=radius*radius&&mask.test(n)){mask.reset(n);++removed;}}
-    if(!removed)return false;auto repair=repairs.find(h.cell);if(repair==repairs.end())repairs.emplace(h.cell,Repair{h.type,before,clock+RepairDelay});else repair->second.due=clock+RepairDelay;stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
+    if(!removed)return false;if(!campContains(h.cell)){auto repair=repairs.find(h.cell);if(repair==repairs.end())repairs.emplace(h.cell,Repair{h.type,before,clock+RepairDelay});else repair->second.due=clock+RepairDelay;}stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
     if(mask.none()){raw(h.cell,Air);matter.erase(h.cell);}wake(h.cell);return true;
  }
  struct Placement {I cell{};I start{};int size=16;bool valid=false;};
@@ -152,7 +156,7 @@ public:
     int count=0;for(int u=0;u<16;++u)for(int v=0;v<16;++v){int m[3]{},n[3]{};m[axis]=side?15:0;n[axis]=side?0:15;m[(axis+1)%3]=n[(axis+1)%3]=u;m[(axis+2)%3]=n[(axis+2)%3]=v;if((a==matter.end()||a->second.test(idx(m[0],m[1],m[2])))&&(b==matter.end()||b->second.test(idx(n[0],n[1],n[2]))))++count;}return count/256.f;
  }
  template<class Blocked> void restoreDue(Blocked blocked){
-    std::vector<I> ready;for(const auto& [p,r]:repairs)if(clock+.0005f>=r.due)ready.push_back(p);
+    std::vector<I> ready;for(const auto& [p,r]:repairs)if(!campContains(p)&&clock+.0005f>=r.due)ready.push_back(p);
     for(auto p:ready){auto r=repairs.at(p);if(blocked(p))continue;
        Block current=get(p);if(current!=Air&&current!=r.type){repairs.erase(p);continue;}
        // Do not discard matter the player has already returned.
@@ -166,12 +170,12 @@ public:
  }
  template<class Blocked> void tick(float dt,Blocked blocked){
     clock+=dt;int budget=100;while(budget--&&!wakeQueue.empty()){
-      I p=wakeQueue.front();wakeQueue.pop_front();queued.erase(p);Block b=get(p);if(b==Air||b==Bedrock)continue;
+      I p=wakeQueue.front();wakeQueue.pop_front();queued.erase(p);Block b=get(p);if(b==Air||b==Bedrock)continue;if(campContains(p)){critical.erase(p);continue;}
       if(liquid(b)){
-        int level=fluid.contains(p)?fluid[p]:8;I below=p+I{0,-1,0};if(inside(below)&&get(below)==Air){set(below,b);fluid[below]=uint8_t(level);set(p,Air);continue;}
-        for(auto d:{I{1,0,0},I{-1,0,0},I{0,0,1},I{0,0,-1}}){I q=p+d;if(level>1&&inside(q)&&get(q)==Air){raw(q,b);fluid[q]=uint8_t(level/2);fluid[p]=uint8_t(level-level/2);altered.insert(q);enqueue(q);enqueue(p);break;}}continue;
+        int level=fluid.contains(p)?fluid[p]:8;I below=p+I{0,-1,0};if(inside(below)&&!campContains(below)&&get(below)==Air){set(below,b);fluid[below]=uint8_t(level);set(p,Air);continue;}
+        for(auto d:{I{1,0,0},I{-1,0,0},I{0,0,1},I{0,0,-1}}){I q=p+d;if(level>1&&inside(q)&&!campContains(q)&&get(q)==Air){raw(q,b);fluid[q]=uint8_t(level/2);fluid[p]=uint8_t(level-level/2);altered.insert(q);enqueue(q);enqueue(p);break;}}continue;
       }
-      I below=p+I{0,-1,0};if(b==Sand&&get(below)==Air&&inside(below)){
+      I below=p+I{0,-1,0};if(b==Sand&&get(below)==Air&&inside(below)&&!campContains(below)){
         auto m=matter.find(p);std::bitset<Units> copy;if(m!=matter.end())copy=m->second;bool partial=m!=matter.end();set(below,b);if(partial)matter[below]=copy;set(p,Air);continue;
       }
       if(architectural.contains(p)){critical.erase(p);continue;}
@@ -180,7 +184,7 @@ public:
       float old=support(p);stability[p]=best;if(std::abs(old-best)>.05f)for(auto d:directions)enqueue(p+d);
       if(best<=0){if(!critical.contains(p))critical[p]=clock+3;}else critical.erase(p);
     }
-    std::vector<I> fall;for(auto& [p,t]:critical)if(clock>=t)fall.push_back(p);for(auto p:fall){critical.erase(p);if(support(p)<=0&&get(p)!=Bedrock){recordDamage(p);set(p,Air);}}
+    std::vector<I> fall;for(auto& [p,t]:critical)if(clock>=t&&!campContains(p))fall.push_back(p);for(auto p:fall){critical.erase(p);if(support(p)<=0&&get(p)!=Bedrock){recordDamage(p);set(p,Air);}}
     restoreDue(blocked);
 
  }

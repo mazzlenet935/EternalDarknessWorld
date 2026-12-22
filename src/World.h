@@ -11,7 +11,7 @@ namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
 inline float ground(float x,float z) { return .17f*std::sin(x*.31f)*std::sin(z*.25f); }
-struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{},roll{},dodge{},cast{},attack{},holdLeft{},holdRight{},spellLeft{},spellRight{},peaceful{}; };
+struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{},roll{},dodge{},cast{},attack{},holdLeft{},holdRight{},spellLeft{},spellRight{},peaceful{},blockLeft{},blockRight{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
@@ -22,7 +22,7 @@ struct World {
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
-    bool flying=false;
+    bool flying=false;float flySpeed=5.f;
     float crouchBlend{},vx{},vz{},localForward{},localSide{},landingBlend{};
     fluid::Evasion evasion=fluid::Evasion::None;
     float actionTime{},actionCooldown{},actionX{},actionZ{},actionBlend{};
@@ -151,10 +151,10 @@ struct World {
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch&&vitals.canSprint();
         if(sprint&&len>.05f&&!flying&&!evading()&&!vitals.spendEnergy(10.f*dt)){vitals.exhausted=true;sprint=false;}
         
-        float speed=(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
+        float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
         bool allowAttack=!evading()&&!flying&&!in.peaceful;
-        leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack,in.yaw,in.pitch,dt);
-        rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack,in.yaw,in.pitch,dt);
+        leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack&&!in.blockLeft,in.yaw,in.pitch,dt);
+        rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack&&!in.blockRight,in.yaw,in.pitch,dt);
         auto afford=[&](fluid::Attack& a,bool& impact){
             if(!impact)return;
             bool paid=a.spell?vitals.spendMana(10.f+14.f*a.charge):vitals.spendEnergy(5.f+8.f*a.charge);

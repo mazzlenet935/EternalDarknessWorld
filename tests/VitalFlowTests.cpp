@@ -11,7 +11,7 @@ int main(){
     World w(true);adventure::Bag bag;
     bag.select(5);check(bag.held(*w.terrain)==adventure::Sword&&!adventure::canPlaceWith(*w.terrain,bag.held(*w.terrain))&&!adventure::canMineWith(bag.held(*w.terrain)),"sword cannot mine or place");
     bag.select(6);check(!adventure::canPlaceWith(*w.terrain,bag.held(*w.terrain))&&adventure::canFightWith(bag.held(*w.terrain)),"orb cannot place");
-    bag.select(0);check(adventure::canPlaceWith(*w.terrain,bag.held(*w.terrain)),"selected block can place");
+    bag.select(2);check(adventure::canPlaceWith(*w.terrain,bag.held(*w.terrain)),"selected block can place");
     w.terrain->creative=false;w.terrain->stock[voxel::Grass]=0;
     check(bag.held(*w.terrain)==adventure::Empty&&!adventure::canPlaceWith(*w.terrain,bag.held(*w.terrain)),"empty stock is empty hand");
     w.terrain->stock[voxel::Grass]=voxel::Units;check(bag.held(*w.terrain)==voxel::Grass,"stock restores held block");

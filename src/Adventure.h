@@ -1,13 +1,13 @@
 #pragma once
 #include "World.h"
 namespace edw::adventure {
-enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,ItemCount};
+enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount};
 enum Category:int {All,Blocks,Food,Weapons,Tools};
 inline constexpr const char* categories[]={"TODOS","BLOQUES","COMIDAS","ARMAS","HERRAMIENTAS"};
 inline bool block(int id){return id>0&&id<=voxel::Fence&&id!=voxel::Bedrock;}
-inline int category(int id){return block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:id>=Pick&&id<=Shovel?Tools:All;}
-inline const char* name(int id){if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";default:return "VACIO";}}
-inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:0;}
+inline int category(int id){return block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
+inline const char* name(int id){if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
+inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:(id>=Pick&&id<=Magic)||id==Campfire?1:0;}
 inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&(t.creative||count(t,id)>0);}
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
 inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shovel);}
@@ -15,17 +15,26 @@ inline bool canPlaceWith(const voxel::Terrain& t,int id){return block(id)&&avail
 inline bool canFightWith(int id){return id==Empty||id==Sword||id==Magic||(id>=Pick&&id<=Shovel);}
 inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
- std::array<int,8> hot{voxel::Grass,voxel::Stone,voxel::Wood,voxel::Dirt,Pick,Sword,Magic,Berries};
- int selected=0,tab=All,pending=0;float shown=0;
+ static constexpr int Slots=9;
+ std::array<int,Slots> hot{Empty,Empty,voxel::Grass,voxel::Stone,Pick,Sword,Magic,Berries,Campfire};
+ int selected=2,tab=All,pending=0;float shown=0;
  int item()const{return hot[selected];}
  int held(const voxel::Terrain& t)const{return heldItem(t,item());}
- bool nextTool(){for(int i=1;i<=8;++i){int j=(selected+i)%8;if(toolFor(hot[j])){select(j);return true;}}return false;}
+ int left(const voxel::Terrain& t)const{return heldItem(t,hot[0]);}
+ int right(const voxel::Terrain& t)const{return selected>=2?held(t):heldItem(t,hot[1]);}
+ bool nextTool(){for(int i=1;i<=Slots;++i){int j=(selected+i)%Slots;if(toolFor(hot[j])){select(j);return true;}}return false;}
  void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
- void select(int i){selected=(i%8+8)%8;shown=3;}
- void assign(int i,int id){if(i<0||i>=8||id<0||id>=ItemCount||id==voxel::Bedrock)return;hot[i]=id;select(i);pending=0;}
+ void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
+ void assign(int i,int id){if(i<0||i>=Slots||id<0||id>=ItemCount||id==voxel::Bedrock)return;hot[i]=id;select(i);pending=0;}
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);return v;}
- bool save(std::ostream& o)const{o<<"EDW_BAG_1 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n';return bool(o);}
- bool load(std::istream& i){std::string tag;int s;std::array<int,8> a;if(!(i>>tag>>s)||tag!="EDW_BAG_1"||s<0||s>=8)return false;for(int& n:a)if(!(i>>n)||n<0||n>=ItemCount||n==voxel::Bedrock)return false;hot=a;selected=s;return true;}
+ bool save(std::ostream& o)const{o<<"EDW_BAG_2 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n';return bool(o);}
+ bool load(std::istream& i){std::string tag;int s;std::array<int,Slots> a{};if(!(i>>tag>>s))return false;
+   if(tag=="EDW_BAG_1"){if(s<0||s>=8)return false;std::array<int,8> old{};for(int& n:old)if(!(i>>n)||n<0||n>=Campfire||n==voxel::Bedrock)return false;
+     // Old shortcuts were not equipped hands. Keep the selected item and six others.
+     int skip=s==7?6:7;int j=2;int translated=2;for(int k=0;k<8;++k)if(k!=skip){if(k==s)translated=j;a[j++]=old[k];}s=translated;
+   }else if(tag=="EDW_BAG_2"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||n<0||n>=ItemCount||n==voxel::Bedrock)return false;}else return false;
+   hot=a;selected=s;return true;}
+
 };
 inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI","REN","YUNA","KAITO","MEI","HARU"};return hostile?"SOMBRA ERRANTE":n[i%6];}
 inline void populate(voxel::Terrain& t){

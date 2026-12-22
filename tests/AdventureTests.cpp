@@ -13,8 +13,8 @@ int main(){
  h=t.ray(-1.5f,5.5f,.5f,1,0,0);if(!h.hit||h.previous!=I{-1,5,0})return 4;
  auto micro=t.planPlace(h,Stone,true,4);if(!micro.valid||micro.cell!=I{-1,5,0}||micro.start.x!=12)return 5;
  if(!t.place(h,Stone,true,4)||t.integrity({-1,5,0})!=64.f/4096)return 6;
- Bag b;b.assign(1,Sword);b.select(-1);if(b.selected!=7||b.item()!=Berries)return 7;
- std::stringstream ss;b.save(ss);Bag c;if(!c.load(ss)||c.selected!=7||c.hot[1]!=Sword)return 8;
+ Bag b;b.assign(1,Sword);b.select(-1);if(b.selected!=8||b.item()!=Campfire)return 7;
+ std::stringstream ss;b.save(ss);Bag c;if(!c.load(ss)||c.selected!=8||c.hot[1]!=Sword)return 8;
  b.tab=Weapons;if(b.items(t).size()!=2)return 9;
  t.creative=false;b.tab=Blocks;for(int id:b.items(t))if(t.stock[id]<=0)return 10;
  populate(t);if(t.mobs.size()!=12)return 11;

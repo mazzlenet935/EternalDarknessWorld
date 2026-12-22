@@ -97,7 +97,7 @@ struct Editor{
    Cells old,newc;if(next.size()>256||!coverage(pieces,old)||!coverage(next,newc)){message="LIMITE O MATERIALES INCOMPATIBLES";return false;}
    Record r{pieces,next,{},t.stock,t.stock};std::unordered_set<I,voxel::Hash> keys;for(auto& [p,c]:old)keys.insert(p);for(auto& [p,c]:newc)keys.insert(p);
    for(auto p:keys){Cell a=old.contains(p)?old.at(p):Cell{},b=newc.contains(p)?newc.at(p):Cell{};if(a.type==b.type&&a.bits==b.bits)continue;
-     Cell current=readCell(t,p),dest=current;Mask removed=a.type==b.type?a.bits&~b.bits:a.bits,added=a.type==b.type?b.bits&~a.bits:b.bits;
+     if(t.campActive&&!t.campContains(p)){message="FUERA DEL C.A.M.P.";return false;}Cell current=readCell(t,p),dest=current;Mask removed=a.type==b.type?a.bits&~b.bits:a.bits,added=a.type==b.type?b.bits&~a.bits:b.bits;
      if(current.type==a.type){auto refund=removed&current.bits;if(!t.creative&&a.type!=voxel::Air)r.stockAfter[a.type]+=int64_t(refund.count());dest.bits&=~removed;}
      if(added.any()){
        if(dest.bits.any()&&dest.type!=b.type){message="OTRO MATERIAL OCUPA LA CELDA";return false;}
@@ -117,7 +117,7 @@ struct Editor{
  bool erase(voxel::Terrain& t,int i,Vec player){if(i<0||i>=int(pieces.size()))return false;auto n=pieces;n.erase(n.begin()+i);return transact(t,std::move(n),player);}
  bool cut(voxel::Terrain& t,int i,Prism hole,Vec player,bool window=false){if(i<0||i>=int(pieces.size()))return false;auto n=pieces;std::vector<Prism> boxes;for(auto b:n[i].boxes){auto v=subtract(b,hole);boxes.insert(boxes.end(),v.begin(),v.end());}n[i].boxes=std::move(boxes);n[i].portals.push_back({hole,window,false,0});return transact(t,std::move(n),player);}
  bool history(voxel::Terrain& t,bool forward,Vec player){auto& src=forward?redo:undo;auto& dst=forward?undo:redo;if(src.empty())return false;
-   auto& r=src.back();for(auto& p:r.patches){auto& c=forward?p.after:p.before;auto current=readCell(t,p.p);if(blocked(t,p.p,c.bits&~current.bits,player)){message="UN PERSONAJE OCUPA LA ZONA";return false;}}
+   auto& r=src.back();for(auto& p:r.patches){if(t.campActive&&!t.campContains(p.p))return false;auto& c=forward?p.after:p.before;auto current=readCell(t,p.p);if(blocked(t,p.p,c.bits&~current.bits,player)){message="UN PERSONAJE OCUPA LA ZONA";return false;}}
    for(auto& p:r.patches)writeCell(t,p.p,forward?p.after:p.before,forward?p.newArch:p.oldArch);
    pieces=forward?r.after:r.before;t.stock=forward?r.stockAfter:r.stockBefore;dst.push_back(std::move(r));src.pop_back();syncPanels(t);message=forward?"REHECHO":"DESHECHO";return true;
  }
