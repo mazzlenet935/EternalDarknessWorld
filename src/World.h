@@ -10,14 +10,14 @@ namespace edw {
 struct Vec { float x{},y{},z{}; };
 struct Box { Vec p, size; };
 inline float ground(float x,float z) { return .17f*std::sin(x*.31f)*std::sin(z*.25f); }
-struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{},roll{},dodge{},cast{},attack{}; };
+struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitch{}; bool leftAim{},rightAim{},crouch{},roll{},dodge{},cast{},attack{},holdLeft{},holdRight{},spellLeft{},spellRight{},peaceful{}; };
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
     static constexpr float Gravity=13.5f,JumpHeight=2.2f;
     bool airJumpUsed=false,jumpWasDown=false,jumpChain=false;
     float jumpOriginY=0;
-    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;vx=vz=0;evasion=fluid::Evasion::None;actionTime=actionCooldown=0;actionBlend=lowProfile=crouchBlend=landingBlend=0;feet={};magicAttack.cancel();meleeAttack.cancel();magic=slash=0;}
+    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;vx=vz=0;evasion=fluid::Evasion::None;actionTime=actionCooldown=0;actionBlend=lowProfile=crouchBlend=landingBlend=0;feet={};leftAttack.cancel();rightAttack.cancel();magic=slash=0;}
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
@@ -26,8 +26,8 @@ struct World {
     fluid::Evasion evasion=fluid::Evasion::None;
     float actionTime{},actionCooldown{},actionX{},actionZ{},actionBlend{};
     bool crouchWasDown=false,rollWasDown=false,dodgeWasDown=false;
-    fluid::Attack magicAttack,meleeAttack;
-    bool magicImpact=false,meleeImpact=false;
+    fluid::Attack leftAttack,rightAttack;
+    bool leftImpact=false,rightImpact=false;
     struct Foot{Vec anchor{},start{},target{},point{};bool ready=false,stance=false;};
     std::array<Foot,2> feet{};
     float actionProgress()const{return evasion==fluid::Evasion::None?0.f:std::clamp(actionTime/fluid::duration(evasion),0.f,1.f);}
@@ -144,10 +144,10 @@ struct World {
         if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)-lowProfile))crouchBlend=nextCrouch;
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch;
         float speed=(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
-        bool allowAttack=!evading()&&!flying;
-        magicImpact=magicAttack.step(in.cast,allowAttack,in.yaw,in.pitch,dt,.28f,.64f);
-        meleeImpact=meleeAttack.step(in.attack,allowAttack,in.yaw,in.pitch,dt,.25f,.52f);
-        if(magicAttack.active()||meleeAttack.active())speed*=.60f;
+        bool allowAttack=!evading()&&!flying&&!in.peaceful;
+        leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack,in.yaw,in.pitch,dt);
+        rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack,in.yaw,in.pitch,dt);
+        if(leftAttack.active()||rightAttack.active())speed*=.60f;
         float desiredX=dx*speed,desiredZ=dz*speed;
         if(evading()){
             float impulse=fluid::actionSpeed(evasion,actionProgress());
@@ -161,8 +161,8 @@ struct World {
         aimYaw=in.yaw;aimPitch=in.pitch;motionTime+=dt;
         float blendAim=1.f-std::exp(-17.f*dt);
         leftArm+=(float(in.leftAim)-leftArm)*blendAim;rightArm+=(float(in.rightAim)-rightArm)*blendAim;
-        if(!evading()&&(std::hypot(vx,vz)>.08f||in.leftAim||in.rightAim||magicAttack.active()||meleeAttack.active())){
-            float wanted=meleeAttack.active()?meleeAttack.heading:magicAttack.active()?magicAttack.heading:(in.leftAim||in.rightAim)?in.yaw:std::atan2(vx,vz);
+        if(!evading()&&(std::hypot(vx,vz)>.08f||in.leftAim||in.rightAim||leftAttack.active()||rightAttack.active())){
+            float wanted=rightAttack.active()?rightAttack.heading:leftAttack.active()?leftAttack.heading:(in.leftAim||in.rightAim)?in.yaw:std::atan2(vx,vz);
             float turn=std::remainder(wanted-facing,6.2831853f);
             facing+=turn*(1.f-std::exp(-14.f*dt));walk+=dt*speed*2.5f;
         }

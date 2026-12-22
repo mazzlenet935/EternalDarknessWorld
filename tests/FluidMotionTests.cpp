@@ -23,7 +23,7 @@ int main(){
     for(int i=0;i<120;++i)w.step({},dt);
     Input run=move;run.sprint=true;for(int i=0;i<100;++i)w.step(run,dt);
     run.crouch=true;w.step(run,dt);check(w.evasion==fluid::Evasion::Slide,"sprint crouch slide");
-    for(int i=0;i<120;++i)w.step(run,dt);check(!w.evading()&&w.crouchBlend>.9f,"slide resolves to crouch");
+    for(int i=0;i<180;++i)w.step(run,dt);check(!w.evading()&&w.crouchBlend>.9f,"slide resolves to crouch");
     World wall(true);wall.terrain->set({0,5,1},voxel::Stone);wall.terrain->set({0,6,1},voxel::Stone);
     wall.step(roll,dt);for(int i=0;i<80;++i)wall.step({},dt);
     check(wall.player.z<.70f,"roll cannot pass through wall");
@@ -37,8 +37,8 @@ int main(){
     camera.terrain->set({0,6,-1},voxel::Stone);rig.update(camera,6.38f,{0,0,1},dt);check(rig.distance<1.f,"camera retracts at wall");
     auto close=rig.distance;camera.terrain->set({0,6,-1},voxel::Air);rig.update(camera,6.38f,{0,0,1},dt);check(rig.distance>close&&rig.distance<2.f,"camera recovery smooth");
     World combat(true);combat.terrain->mobs.clear();voxel::Mob mob{};mob.x=.5f;mob.y=5;mob.z=2.5f;mob.hp=20;combat.terrain->mobs.push_back(mob);
-    Input attack{};attack.attack=true;combat.step(attack,dt);check(!combat.meleeImpact,"no instantaneous hit");
-    int impacts=0;for(int i=0;i<90;++i){combat.step({},dt);impacts+=combat.meleeImpact;}
+    Input attack{};attack.attack=true;combat.step(attack,dt);check(!combat.rightImpact,"no instantaneous hit");
+    int impacts=0;for(int i=0;i<90;++i){combat.step({},dt);impacts+=combat.rightImpact;}
     check(impacts==1,"one impact during strike window");
     check(fluid::hitTarget(combat,false,0,0)==0,"target in range");
     combat.terrain->set({0,6,1},voxel::Stone);combat.terrain->set({0,5,1},voxel::Stone);

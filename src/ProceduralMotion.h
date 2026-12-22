@@ -1,5 +1,5 @@
 #pragma once
-#include "Appearance.h"
+#include "Identity.h"
 namespace edw::procedural {
 constexpr float Pi=3.14159265358979323846f;
 inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
@@ -69,7 +69,7 @@ inline blank::Pose gait(const World& w){
             p=blank::blend(p,q,b);
         }
     }
-    p[4].rotation.y+=-18.f*w.meleeAttack.pose(.13f,.25f,.52f);
+    p[4].rotation.y+=14.f*(w.leftAttack.extend()-w.rightAttack.extend());
     float head=angleDiff(w.aimYaw,w.facing)*180/Pi;
     p[8].rotation.y=std::clamp(-head,-62.f,62.f);
     p[8].rotation.x=std::clamp(w.aimPitch*180/Pi,-45.f,38.f);
@@ -108,10 +108,26 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
     k=pivot(m,knee,a);f=pivot(m,foot,a);orient(m,knee,k,blank::sub(f,k),blank::sub(solvedF,k),weight);
     f=pivot(m,foot,a);orient(m,foot,f,blank::vector(m[foot],{0,1,0}),{0,1,0},weight);
 }
-inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr){
-    auto m=appearance::transforms(gait(w),a);
+inline const identity::Motion* findMotion(const identity::Catalog* bank,const std::string& name){
+    if(bank)for(auto& m:bank->motions)if(m.name==name)return &m;return nullptr;
+}
+inline float authoredWeight(const World& w){
+    if(w.evasion==fluid::Evasion::Slide)return std::min(fluid::smooth(w.actionProgress()/.10f),fluid::smooth((1-w.actionProgress())/.12f));
+    return w.grounded&&!w.evading()?w.crouchBlend:0.f;
+}
+inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr,const identity::Catalog* bank=nullptr){
+    auto pose=gait(w);float authored=0;
+    if(w.evasion==fluid::Evasion::Slide){
+        if(auto* clip=findMotion(bank,"Running Slide")){authored=authoredWeight(w);pose=blank::blend(pose,clip->sample(w.actionProgress()*(clip->length-.0001f)),authored);}
+    }else if(w.grounded&&!w.evading()&&w.crouchBlend>.001f){
+        std::string prefix=lowpoly::femaleBody(a.body)?"Default Girl ":"Default Boy ";
+        auto* idle=findMotion(bank,prefix+"sneak");auto* walk=findMotion(bank,prefix+"sneaking");
+        if(idle&&walk){authored=w.crouchBlend;auto crouch=blank::blend(idle->sample(0),walk->sample(w.gaitPhase*walk->length),w.motionBlend);
+            pose=blank::blend(pose,crouch,authored);}
+    }
+    auto m=appearance::transforms(pose,a);
     if(w.grounded&&!w.flying&&!w.evading()){
-        float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=1.f-w.airBlend;
+        float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=(1.f-w.airBlend)*(1.f-authored);
         for(int side=0;side<2;++side){
             int hip=side?39:36,knee=side?40:37,foot=side?41:38;
             float ph=std::fmod(w.gaitPhase+side*.5f,1.f);
@@ -145,20 +161,21 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
     }
     Vec dir=aimDirection(w);
     if(!w.evading()){
-        if(w.magicAttack.active()){
-            float k=w.magicAttack.pose(.18f,.28f,.64f);
-            float y=angleDiff(w.magicAttack.heading,w.facing),p=w.magicAttack.pitch;
-            Vec cast{-std::sin(y)*std::cos(p),-std::sin(p)+std::max(0.f,-k)*.65f,-std::cos(y)*std::cos(p)};
-            float strength=fluid::smooth(w.magicAttack.time/.10f)*(1-fluid::smooth((w.magicAttack.time-.43f)/.21f));
-            aimArm(m,a,15,16,17,cast,strength);
-        }else aimArm(m,a,15,16,17,dir,w.leftArm);
-        if(w.meleeAttack.active()){
-            float k=w.meleeAttack.pose(.13f,.25f,.52f);
-            float sweep=angleDiff(w.meleeAttack.heading,w.facing)+k*1.08f;
-            Vec strike{-std::sin(sweep),.18f-.40f*k,-std::cos(sweep)};
-            float strength=fluid::smooth(w.meleeAttack.time/.06f)*(1-fluid::smooth((w.meleeAttack.time-.31f)/.21f));
-            aimArm(m,a,21,22,23,strike,strength);
-        }else aimArm(m,a,21,22,23,dir,w.rightArm);
+        auto hand=[&](const fluid::Attack& attack,bool left,float aim){
+            int upper=left?15:21,lower=left?16:22,tip=left?17:23;float side=left?1.f:-1.f;
+            if(!attack.active()){aimArm(m,a,upper,lower,tip,dir,aim);return;}
+            float x=attack.extend(),weight=attack.weight();
+            float y=angleDiff(attack.heading,w.facing),pitch=attack.pitch;
+            Vec front{-std::sin(y)*std::cos(pitch),-std::sin(pitch),-std::cos(y)*std::cos(pitch)};
+            // Both hands have mirrored wind-up, flexed elbow and forward extension.
+            Vec arm=blank::mix({side*.42f,-.72f,.38f},front,x);
+            Vec shoulder=pivot(m,upper,a),elbow=pivot(m,lower,a);
+            orient(m,upper,shoulder,blank::sub(elbow,shoulder),arm,weight);
+            elbow=pivot(m,lower,a);Vec wrist=pivot(m,tip,a);
+            Vec fore=blank::mix({-side*.20f,.50f,-.85f},front,x);
+            orient(m,lower,elbow,blank::sub(wrist,elbow),fore,weight);
+        };
+        hand(w.leftAttack,true,w.leftArm);hand(w.rightAttack,false,w.rightArm);
     }
     return m;
 }

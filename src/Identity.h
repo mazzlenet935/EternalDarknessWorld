@@ -1,5 +1,6 @@
 #pragma once
 #include "Appearance.h"
+#include "RunningSlideData.h"
 #include <functional>
 namespace edw::identity {
 inline constexpr size_t faceSlots=7,legacyPartSlots=11,partSlots=16;
@@ -29,6 +30,17 @@ struct Motion{std::string name;float length;std::vector<Track> tracks;
         }return p;
     }
 };
+inline Motion runningSlide(){
+    Motion m{"Running Slide",slide::length+.0001f,{}};
+    for(size_t i=0;i<std::size(slide::bones);++i){
+        Track track{uint32_t(slide::bones[i]),0,{}};
+        for(size_t f=0;f<std::size(slide::rotations);++f){auto& r=slide::rotations[f][i];track.keys.push_back({float(f)/30.f,{r[0],r[1],r[2]}});}
+        m.tracks.push_back(std::move(track));
+    }
+    Track root{2,1,{}};
+    for(size_t f=0;f<std::size(slide::rootHeight);++f)root.keys.push_back({float(f)/30.f,{0,slide::rootHeight[f],0}});
+    m.tracks.push_back(std::move(root));return m;
+}
 struct Voice{std::string name;std::array<std::vector<unsigned char>,3> sounds;};
 struct Catalog{
     std::array<std::vector<Face>,faceSlots> faces;
@@ -47,6 +59,7 @@ struct Catalog{
         {Reader r(dir/"motions.edb","EDA1");auto n=r.count(512);while(n--){
             Motion m{r.name(),r.get<float>(),{}};if(!(m.length>0)||!std::isfinite(m.length))throw std::runtime_error("Invalid motion length");auto count=r.count(256);while(count--){
                 Track t{r.count(blank::boneCount-1),r.count(2),{}};auto k=r.count(10000);if(!k)throw std::runtime_error("Empty track");while(k--)t.keys.push_back({r.get<float>(),{r.get<float>(),r.get<float>(),r.get<float>()}});m.tracks.push_back(std::move(t));}motions.push_back(std::move(m));}}
+        motions.push_back(runningSlide());
         {Reader r(dir/"voices.edb","EDV1");auto n=r.count(64);while(n--){
             Voice v{r.name(),{}};for(auto& s:v.sounds)s=r.bytes(r.count(4000000));voices.push_back(std::move(v));}}
     }

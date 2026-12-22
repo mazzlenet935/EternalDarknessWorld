@@ -9,28 +9,44 @@ inline void accelerate(float& x,float& z,float tx,float tz,float maxDelta){
     if(n<=maxDelta||n<1e-6f){x=tx;z=tz;}else{x+=dx*maxDelta/n;z+=dz*maxDelta/n;}
 }
 enum class Evasion{None,Roll,Dodge,Slide};
-inline float duration(Evasion a){switch(a){case Evasion::Roll:return .64f;case Evasion::Dodge:return .30f;case Evasion::Slide:return .78f;default:return 1.f;}}
+inline float duration(Evasion a){switch(a){case Evasion::Roll:return .64f;case Evasion::Dodge:return .30f;case Evasion::Slide:return 1.25f;default:return 1.f;}}
 inline float actionSpeed(Evasion a,float p){
     switch(a){case Evasion::Roll:return 6.6f*(1.f-.55f*p);case Evasion::Dodge:return 8.3f*(1.f-.65f*p);case Evasion::Slide:return 7.8f*(1.f-p*.85f);default:return 0;}
 }
 struct Attack{
-    float time=-1,buffer=0,heading=0,pitch=0;bool impacted=false;
-    bool active()const{return time>=0;}
-    void cancel(){time=-1;buffer=0;impacted=false;}
-    // Input is edge-triggered; a single queued press may begin after recovery.
-    bool step(bool request,bool allowed,float yaw,float aim,float dt,float windup,float total){
+    float time=-1,charge=0,heading=0,pitch=0,heldTime=0;
+    bool impacted=false,charging=false,spell=false,previousHeld=false;
+    bool active()const{return charging||time>=0;}
+    void cancel(){time=-1;charge=heldTime=0;impacted=charging=false;previousHeld=false;}
+    float hitTime()const{return .12f+.07f*charge;}
+    float total()const{return .35f+.18f*charge;}
+    bool step(bool request,bool held,bool useSpell,bool allowed,float yaw,float aim,float dt){
         if(!allowed){cancel();return false;}
-        if(request)buffer=.24f;
-        if(!active()&&buffer>0){time=0;buffer=0;heading=yaw;pitch=aim;impacted=false;}
-        bool impact=false;
-        if(active()){time+=dt;if(!impacted&&time>=windup){impacted=true;impact=true;}if(time>=total)time=-1;}
-        buffer=std::max(0.f,buffer-dt);return impact;
+        bool start=request||(!previousHeld&&held);previousHeld=held;
+        if(start&&!active()){
+            charging=true;heldTime=charge=0;spell=useSpell;heading=yaw;pitch=aim;impacted=false;
+        }
+        if(charging){
+            heading=yaw;pitch=aim;heldTime+=dt;
+            charge=std::clamp((heldTime-.16f)/.72f,0.f,1.f);
+            if(!held){charging=false;time=0;}
+        }
+        if(time>=0){
+            time+=dt;
+            if(!impacted&&time>=hitTime()){impacted=true;return true;}
+            if(time>=total())time=-1;
+        }
+        return false;
     }
-    float pose(float prep,float hit,float end)const{
-        if(!active())return 0;
-        if(time<prep)return -smooth(time/prep);
-        if(time<hit)return -1+2*smooth((time-prep)/(hit-prep));
-        return 1-smooth((time-hit)/(end-hit));
+    float extend()const{
+        if(charging)return 0;
+        if(time<0)return 0;
+        if(time<hitTime())return smooth(time/hitTime());
+        return 1-smooth((time-hitTime())/(total()-hitTime()));
+    }
+    float weight()const{
+        if(charging)return smooth(heldTime/.10f);
+        return time<0?0:std::max(smooth(heldTime/.10f),smooth(time/.055f))*(1-smooth((time-hitTime())/(total()-hitTime())));
     }
 };
 }
