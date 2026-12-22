@@ -345,7 +345,7 @@ static bool leftAimHeld=false,rightAimHeld=false;
 static float leftAimPulse=0,rightAimPulse=0;
 static bool toolToggle=false,mineHeld=false,placeRequest=false,combatMode=false,microToggle=false,modeToggle=false,flyToggle=false,inventoryOpen=false,mapOpen=false,interactRequest=false,eatRequest=false;
 static int hotSelect=-1,hotDelta=0,microDelta=0;static float modeFlash=0;
-static adventure::Bag bag;static int buildMaterial=voxel::Grass;static bool dropRequest=false;
+static adventure::Bag bag;static int peaceMaterial=voxel::Grass;static bool dropRequest=false;
 static bool placeHeld=false;static float placeCooldown=0;
 struct BagHit{float x,y,w,h;int type,value;};
 static std::vector<BagHit> bagHits;
@@ -1014,7 +1014,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);
             if(mode==Mode::Playing&&focused){
                 if(hotSelect>=0){if(hotSelect<8)bag.select(hotSelect);hotSelect=-1;}if(hotDelta)bag.select(bag.selected+hotDelta);hotDelta=0;
-                int item=bag.item();if(adventure::block(item))buildMaterial=item;terrain.selected=buildMaterial;
+                int item=bag.item();if(adventure::block(item))peaceMaterial=item;terrain.selected=peaceMaterial;
                 if(item>=adventure::Pick&&item<=adventure::Shovel)toolIndex=item-adventure::Pick+1;
                 bag.shown=std::max(0.f,bag.shown-elapsed);
                 if(toolToggle){toolIndex=(toolIndex+1)%4;toolToggle=false;}
@@ -1030,8 +1030,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 mineCooldown-=d;if(mineHeld&&mineCooldown<=0&&!combatMode&&item!=adventure::Berries){bool match=(toolIndex==1&&(hit.type==voxel::Stone||hit.type==voxel::Brick))||(toolIndex==2&&(hit.type==voxel::Wood||hit.type==voxel::Planks))||(toolIndex==3&&(hit.type==voxel::Dirt||hit.type==voxel::Grass||hit.type==voxel::Sand));if(terrain.mine(hit,terrain.creative?8:match?6:3))mineCooldown=.13f*voxel::hardness(hit.type)*(match?.4f:1.f);}
                 placeCooldown=std::max(0.f,placeCooldown-d);
                 if(!combatMode&&(placeRequest||(placeHeld&&placeCooldown<=0))){
-                    auto plan=terrain.planPlace(hit,voxel::Block(buildMaterial),terrain.microMode,terrain.microSize);
-                    if(canBuild(world,plan)&&terrain.place(hit,voxel::Block(buildMaterial),terrain.microMode,terrain.microSize))placeCooldown=.23f;
+                    auto plan=terrain.planPlace(hit,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize);
+                    if(canBuild(world,plan)&&terrain.place(hit,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize))placeCooldown=.23f;
                     else if(placeRequest){interactRequest=true;placeCooldown=.23f;}
                     placeRequest=false;
                 }
@@ -1084,7 +1084,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 }
                 static World mannequin;avatar(v,mannequin,false,catalog,true);
             }else{v.clear();voxelScene(v,world,mode==Mode::Build?buildEye:world.player);drawPortals(v);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)box(v,{drop.p.x,drop.p.y-.1f,drop.p.z},{.20f,.2f,.20f},adventure::block(drop.id)?voxelColor(voxel::Block(drop.id)):Color{.76f,.16f,.34f},drop.age*2);avatar(v,world,firstPerson&&mode==Mode::Playing,catalog,false,bag.item());npcAvatars(v,world,catalog,mode==Mode::Build?buildEye:gameCamera(world).eye,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);if(mode==Mode::Build)drawBuildWorld(v,world);
-                if(mode==Mode::Playing&&!inventoryOpen&&!combatMode){auto h=aimHit(world);if(h.hit){auto plan=terrain.planPlace(h,voxel::Block(buildMaterial),terrain.microMode,terrain.microSize);if(canBuild(world,plan))outline(v,plan,{.31f,.95f,.65f});}}
+                if(mode==Mode::Playing&&!inventoryOpen&&!combatMode){auto h=aimHit(world);if(h.hit){auto plan=terrain.planPlace(h,voxel::Block(peaceMaterial),terrain.microMode,terrain.microSize);if(canBuild(world,plan))outline(v,plan,{.31f,.95f,.65f});}}
             }
             UINT worldCount=UINT(v.size());
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
