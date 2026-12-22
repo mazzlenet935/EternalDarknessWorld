@@ -19,7 +19,7 @@ inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
 inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shovel);}
 inline bool canPlaceWith(const voxel::Terrain& t,int id){return block(id)&&available(t,id);}
-inline bool canFightWith(int id){return id==Empty||id==Sword||id==Magic||(id>=Pick&&id<=Shovel);}
+inline bool canFightWith(int id){return id==Empty||block(id)||gear(id)||(id>=Pick&&id<=Campfire);}
 inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
  static constexpr int Slots=9;
