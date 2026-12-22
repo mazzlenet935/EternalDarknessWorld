@@ -7,7 +7,7 @@ inline Cell natural(I p){Cell c;c.type=p.y==voxel::Bottom?voxel::Bedrock:p.y<5?(
 inline I shift(I p,I d){return p+d;}
 inline bool inRadius(I p,I center){float x=std::abs(p.x-center.x)+.5f,z=std::abs(p.z-center.z)+.5f;return x*x+z*z<=256.f;}
 inline bool overlapsRadius(const Piece& p,I c){for(auto q:p.boxes){int x=std::clamp(c.x,voxel::floorDiv(q.lo.x),voxel::floorDiv(q.hi.x-1)),z=std::clamp(c.z,voxel::floorDiv(q.lo.z),voxel::floorDiv(q.hi.z-1));if(inRadius({x,0,z},c))return true;}return false;}
-inline void write(voxel::Terrain& t,I p,const Cell& c){Editor::writeCell(t,p,c,false);if(voxel::liquid(c.type))t.fluid[p]=8;if(same(c,natural(p)))t.altered.erase(p);}
+inline void write(voxel::Terrain& t,I p,const Cell& c){Editor::writeCell(t,p,c,false);if(voxel::liquid(c.type)){t.matter.erase(p);t.fluid[p]=uint8_t(std::clamp(int(c.bits.count())/512,1,8));t.enqueue(p);}if(same(c,natural(p)))t.altered.erase(p);}
 struct Change{I p;Cell before,after;};
 struct Camp {
  bool active=false,visible=true,firePlaced=false;I center{0,5,0},fire{0,5,0};Cells baseline;std::vector<Change> packed;Editor stored;std::string message;
@@ -57,7 +57,7 @@ struct Camp {
    if(!active||!firePlaced)return false;for(float d=0;d<range;d+=.05f){Vec p{from.x+dir.x*d,from.y+dir.y*d,from.z+dir.z*d};if(fireAt(p))return true;if(t.solidAt(p.x,p.y,p.z))return false;}return false;
  }
  static void cellOut(std::ostream& o,const Cell& c){o<<int(c.type)<<' '<<(c.bits.none()?"-":c.bits.all()?"+":c.bits.to_string())<<' ';}
- static bool cellIn(std::istream& i,Cell& c){int b;std::string s;if(!(i>>b>>s)||b<0||b>voxel::Fence||b==voxel::Bedrock)return false;c.type=Block(b);if(s=="+")c.bits.set();else if(s=="-")c.bits.reset();else if(s.size()==voxel::Units&&s.find_first_not_of("01")==std::string::npos)c.bits=Mask(s);else return false;return (c.type==voxel::Air)==c.bits.none();}
+ static bool cellIn(std::istream& i,Cell& c){int b;std::string s;if(!(i>>b>>s)||!voxel::validBlock(b)||b==voxel::Bedrock)return false;c.type=Block(b);if(s=="+")c.bits.set();else if(s=="-")c.bits.reset();else if(s.size()==voxel::Units&&s.find_first_not_of("01")==std::string::npos)c.bits=Mask(s);else return false;return (c.type==voxel::Air)==c.bits.none();}
  bool save(std::ostream& o)const{o<<"EDW_CAMP_2 "<<active<<' '<<visible<<' '<<center.x<<' '<<center.y<<' '<<center.z<<' '<<baseline.size()<<' '<<packed.size()<<' '<<firePlaced<<' '<<fire.x<<' '<<fire.y<<' '<<fire.z<<'\n';for(auto& [p,b]:baseline){o<<p.x<<' '<<p.y<<' '<<p.z<<' ';cellOut(o,b);o<<'\n';}for(auto& k:packed){o<<k.p.x<<' '<<k.p.y<<' '<<k.p.z<<' ';cellOut(o,k.before);cellOut(o,k.after);o<<'\n';}return stored.save(o);}
  bool load(std::istream& i,voxel::Terrain& t,Editor& e){std::string tag;size_t a,b;Camp n;if(!(i>>tag>>n.active>>n.visible>>n.center.x>>n.center.y>>n.center.z>>a>>b)||(tag!="EDW_CAMP_1"&&tag!="EDW_CAMP_2")||!voxel::inside(n.center)||n.center.y!=5||a>400000||b>400000)return false;
   if(tag=="EDW_CAMP_2"){if(!(i>>n.firePlaced>>n.fire.x>>n.fire.y>>n.fire.z)||!voxel::inside(n.fire)||(n.firePlaced&&(!n.active||!inRadius(n.fire,n.center))))return false;}else{n.fire=n.center;n.firePlaced=n.active;}
@@ -74,13 +74,13 @@ inline bool brush(voxel::Terrain& t,Editor& e,Prism q,Block material,bool remove
  for(int z=q.lo.z/16;z<q.hi.z/16;++z)for(int y=q.lo.y/16;y<q.hi.y/16;++y)for(int x=q.lo.x/16;x<q.hi.x/16;++x){I p{x,y,z};
   if(!voxel::inside(p)||p.y<=voxel::Bottom||!t.campContains(p))return false;
   if(remove&&sphere){auto axis=[](int p,int lo,int hi){return (2*(p+.5f)*16-lo-hi)/(hi-lo);};float a=axis(x,q.lo.x,q.hi.x),b=axis(y,q.lo.y,q.hi.y),c=axis(z,q.lo.z,q.hi.z);if(a*a+b*b+c*c>1.f)continue;}
-  Cell old=readCell(t,p);if(remove){if(old.type==voxel::Air||old.type==voxel::Bedrock)continue;if(!t.creative)stock[old.type]+=old.bits.count();changes.push_back({p,{}});}
-  else{if(material==voxel::Air||material==voxel::Bedrock||material>voxel::Fence||old.type!=voxel::Air)continue;Cell next{material,{}};next.bits.set();if(blocked(t,p,next.bits,player))return false;cost+=voxel::Units;changes.push_back({p,next});}
+  Cell old=readCell(t,p);if(remove){if(old.type==voxel::Air||old.type==voxel::Bedrock)continue;if(!t.creative)stock[old.type]+=voxel::liquid(old.type)?int(old.bits.count()):voxel::recovered(int(old.bits.count()));changes.push_back({p,{}});}
+  else{if(material==voxel::Air||material==voxel::Bedrock||!voxel::validBlock(material)||old.type!=voxel::Air)continue;Cell next{material,{}};next.bits.set();if(blocked(t,p,next.bits,player))return false;cost+=voxel::Units;changes.push_back({p,next});}
  }
  if(changes.empty()||(!remove&&!t.creative&&stock[material]<cost))return false;if(dry)return true;
  if(!remove&&!t.creative)stock[material]-=cost;
  // Demoted partially demolished pieces retain their actual voxel matter, not phantom portals.
  if(remove){std::unordered_set<I,voxel::Hash> touched;for(auto& [p,c]:changes)touched.insert(p);std::erase_if(e.pieces,[&](const Piece& piece){for(auto b:piece.boxes)for(int z=voxel::floorDiv(b.lo.z);z<=voxel::floorDiv(b.hi.z-1);++z)for(int y=voxel::floorDiv(b.lo.y);y<=voxel::floorDiv(b.hi.y-1);++y)for(int x=voxel::floorDiv(b.lo.x);x<=voxel::floorDiv(b.hi.x-1);++x)if(touched.contains({x,y,z}))return true;return false;});}
- for(auto& [p,c]:changes)write(t,p,c);t.stock=stock;e.undo.clear();e.redo.clear();e.mark(t);e.syncPanels(t);return true;
+ for(auto& [p,c]:changes){auto mask=remove?readCell(t,p).bits:c.bits;auto type=remove?t.get(p):c.type;t.transferMask(p,type,mask,!remove);write(t,p,c);}t.stock=stock;e.undo.clear();e.redo.clear();e.mark(t);e.syncPanels(t);return true;
 }
 }

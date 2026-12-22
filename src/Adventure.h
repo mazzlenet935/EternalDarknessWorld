@@ -1,7 +1,7 @@
 #pragma once
 #include "World.h"
 namespace edw::adventure {
-enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount};
+enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount=26};
 enum Category:int {All,Blocks,Food,Weapons,Tools,Equipment};
 inline constexpr int GearBase=1000;
 inline int gearId(int slot,int variant,int color){return GearBase+slot*8192+variant*10+color;}
@@ -11,9 +11,9 @@ inline int gearVariant(int id){return (id-GearBase)%8192/10;}
 inline int gearColor(int id){return (id-GearBase)%10;}
 inline bool validItem(int id){return (id>=0&&id<ItemCount&&id!=voxel::Bedrock)||gear(id);}
 inline constexpr const char* categories[]={"TODOS","BLOQUES","COMIDAS","ARMAS","HERRAMIENTAS","EQUIPO"};
-inline bool block(int id){return id>0&&id<=voxel::Fence&&id!=voxel::Bedrock;}
+inline bool block(int id){return id>0&&voxel::validBlock(id)&&id!=voxel::Bedrock;}
 inline int category(int id){return gear(id)?Equipment:block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
-inline const char* name(int id){if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
+inline const char* name(int id){if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(voxel::validBlock(id))return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
 inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:id==Campfire?(t.campfireAvailable?1:0):0;}
 inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&!gear(id)&&(id==Campfire?t.campfireAvailable:(t.creative||count(t,id)>0));}
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
@@ -59,7 +59,7 @@ inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
 inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false){
  for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];
    if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=20;m.angry=false;m.respawn=0;}continue;}
-   m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
+   auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f));if(m.hp<=0)continue;}m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=chase?2.25f:.65f;
    if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-(armed(t,i)?3.5f:2.f));m.attack=1.1f;}}

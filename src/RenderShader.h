@@ -8,10 +8,10 @@ P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=v.c; o.world=v.p; o.mat=v.mat; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float4 PS(P p):SV_TARGET {
-  float3 color=p.c;
+  float3 color=p.c;float alpha=1;
   if(p.mat>0.5){
     int code=(int)p.mat-1;
-    int id=code/8; int face=code-id*8; int axis=face/2; int side=face-axis*2;
+    int id=code/8;if(id==8)alpha=.30;else if(id==9)alpha=.56;else if(id==25)alpha=.70; int face=code-id*8; int axis=face/2; int side=face-axis*2;
     float2 uv=axis==0?p.world.yz:(axis==1?p.world.xz:p.world.xy);
     float2 px=floor(frac(uv)*16.0);
     float n=pixelNoise(px+float2(id*19,face*7));
@@ -26,7 +26,7 @@ float4 PS(P p):SV_TARGET {
     else if(id==10){color*=.55+.55*n+.38*grain;}
     else color*=.86+.23*n;
   }
-  return float4(lerp(color,float3(.065,.085,.13),p.fog*.85),1);
+  return float4(lerp(color,float3(.065,.085,.13),p.fog*.85),alpha);
 }
 )";
 }

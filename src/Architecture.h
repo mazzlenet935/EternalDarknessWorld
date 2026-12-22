@@ -70,7 +70,7 @@ inline bool coverage(const std::vector<Piece>& pieces,Cells& cells){
    }
  }return true;
 }
-inline Cell readCell(const voxel::Terrain& t,I p){Cell c;c.type=t.get(p);if(c.type!=voxel::Air){auto it=t.matter.find(p);if(it==t.matter.end())c.bits.set();else c.bits=it->second;}return c;}
+inline Cell readCell(const voxel::Terrain& t,I p){Cell c;c.type=t.get(p);if(voxel::liquid(c.type)){int level=t.fluidLevel(p)*2;for(int z=0;z<16;++z)for(int y=0;y<level;++y)for(int x=0;x<16;++x)c.bits.set(voxel::idx(x,y,z));}else if(c.type!=voxel::Air){auto it=t.matter.find(p);if(it==t.matter.end())c.bits.set();else c.bits=it->second;}return c;}
 inline bool occupiedByPerson(I p,const Mask& mask,Vec at,float height=1.72f){
  for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x)if(mask.test(voxel::idx(x,y,z))){float X=p.x+x/16.f,Y=p.y+y/16.f,Z=p.z+z/16.f;
  if(X+1.f/16>at.x-.32f&&X<at.x+.32f&&Z+1.f/16>at.z-.32f&&Z<at.z+.32f&&Y+1.f/16>at.y+.035f&&Y<at.y+height)return true;}
@@ -88,7 +88,7 @@ inline bool roofSupported(const voxel::Terrain& t,const Piece& p){
  }return true;
 }
 struct Patch {I p;Cell before,after;bool oldArch,newArch;};
-struct Record {std::vector<Piece> before,after;std::vector<Patch> patches;std::array<int64_t,18> stockBefore,stockAfter;};
+struct Record {std::vector<Piece> before,after;std::vector<Patch> patches;std::array<int64_t,voxel::StockSize> stockBefore,stockAfter;};
 struct Editor{
  std::vector<Piece> pieces;std::vector<Record> undo,redo;std::string message;
  void mark(voxel::Terrain& t)const{t.architectural.clear();Cells c;if(coverage(pieces,c))for(auto& [p,v]:c)t.architectural.insert(p);}

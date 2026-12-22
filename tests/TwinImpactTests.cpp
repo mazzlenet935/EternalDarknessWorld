@@ -8,8 +8,8 @@ using namespace edw;
 using namespace edw::adventure;
 static void check(bool b,const char* msg){if(!b){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
- HandGesture a,b;a.down(voxel::Grass);a.up();check(a.tick(.008f)==HandEvent::Place,"quick block places");
- a.down(voxel::Grass);check(a.tick(.2f)==HandEvent::None&&a.tick(.06f)==HandEvent::Mine,"hold block mines");a.up();check(a.tick(.01f)==HandEvent::None,"hold release no placement");
+ HandGesture a,b;a.down(voxel::Grass);a.up();check(a.tick(.008f)==HandEvent::Mine,"quick block mines");
+ a.down(voxel::Grass);check(a.tick(.2f)==HandEvent::Mine&&a.tick(.06f)==HandEvent::None&&a.tick(.12f)==HandEvent::Mine,"hold block mines");a.up();check(a.tick(.01f)==HandEvent::None,"hold release no placement");
  b.down(Berries);check(b.tick(.9f)==HandEvent::None&&b.tick(.11f)==HandEvent::Consume&&b.tick(1.f)==HandEvent::None,"food hold once");
  int coat=gearId(8,2,3);b.cancel();b.down(coat);check(b.tick(.6f)==HandEvent::None&&b.tick(.11f)==HandEvent::Equip,"gear requires hold");
  World w(true);auto& t=*w.terrain;Bag bag;bag.collect(coat);bag.assign(0,coat);check(bag.left(t)==coat&&bag.units(t,coat)==1,"collected actual gear");

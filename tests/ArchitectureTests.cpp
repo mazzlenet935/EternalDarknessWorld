@@ -5,7 +5,7 @@
 using namespace edw;
 using namespace edw::architecture;
 int main(){
- World w(true);auto& t=*w.terrain;Editor e;Vec player{-20,5,-20};
+ World w(true);auto& t=*w.terrain;t.creative=true;Editor e;Vec player{-20,5,-20};
  auto room=plan(Room,{0,0,0},{64,0,64},0,voxel::Stone);
  if(room.boxes.size()!=5||!e.append(t,room,player))return 1;
  if(!t.solidAt(2,6,.03f)||t.solidAt(2,6,2)||!t.solidAt(2,5.06f,2))return 2;
