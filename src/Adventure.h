@@ -2,13 +2,20 @@
 #include "World.h"
 namespace edw::adventure {
 enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount};
-enum Category:int {All,Blocks,Food,Weapons,Tools};
-inline constexpr const char* categories[]={"TODOS","BLOQUES","COMIDAS","ARMAS","HERRAMIENTAS"};
+enum Category:int {All,Blocks,Food,Weapons,Tools,Equipment};
+inline constexpr int GearBase=1000;
+inline int gearId(int slot,int variant,int color){return GearBase+slot*8192+variant*10+color;}
+inline bool gear(int id){if(id<GearBase||id>=GearBase+17*8192)return false;int v=(id-GearBase)%8192;return v/10>0&&v/10<=512&&v%10<=8;}
+inline int gearSlot(int id){return (id-GearBase)/8192;}
+inline int gearVariant(int id){return (id-GearBase)%8192/10;}
+inline int gearColor(int id){return (id-GearBase)%10;}
+inline bool validItem(int id){return (id>=0&&id<ItemCount&&id!=voxel::Bedrock)||gear(id);}
+inline constexpr const char* categories[]={"TODOS","BLOQUES","COMIDAS","ARMAS","HERRAMIENTAS","EQUIPO"};
 inline bool block(int id){return id>0&&id<=voxel::Fence&&id!=voxel::Bedrock;}
-inline int category(int id){return block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
-inline const char* name(int id){if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
-inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:(id>=Pick&&id<=Magic)||id==Campfire?1:0;}
-inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&(t.creative||count(t,id)>0);}
+inline int category(int id){return gear(id)?Equipment:block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
+inline const char* name(int id){if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(id>=0&&id<=voxel::Fence)return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
+inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:id==Campfire?(t.campfireAvailable?1:0):0;}
+inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&!gear(id)&&(id==Campfire?t.campfireAvailable:(t.creative||count(t,id)>0));}
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
 inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shovel);}
 inline bool canPlaceWith(const voxel::Terrain& t,int id){return block(id)&&available(t,id);}
@@ -17,26 +24,30 @@ inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
  static constexpr int Slots=9;
  std::array<int,Slots> hot{Empty,Empty,voxel::Grass,voxel::Stone,Pick,Sword,Magic,Berries,Campfire};
- int selected=2,tab=All,pending=0;float shown=0;
+ int selected=2,tab=All,pending=0,page=0;float shown=0;std::unordered_map<int,int> equipment;
+ int units(const voxel::Terrain& t,int id)const{if(!gear(id))return int(count(t,id));auto it=equipment.find(id);return it==equipment.end()?0:it->second;}
+ int usable(const voxel::Terrain& t,int id)const{return gear(id)?(units(t,id)>0?id:Empty):heldItem(t,id);}
+ void collect(int id,int n=1){if(gear(id)&&n>0)equipment[id]=std::min(999,equipment[id]+n);}
  int item()const{return hot[selected];}
- int held(const voxel::Terrain& t)const{return heldItem(t,item());}
- int left(const voxel::Terrain& t)const{return heldItem(t,hot[0]);}
- int right(const voxel::Terrain& t)const{return selected>=2?held(t):heldItem(t,hot[1]);}
+ int held(const voxel::Terrain& t)const{return usable(t,item());}
+ int left(const voxel::Terrain& t)const{return usable(t,hot[0]);}
+ int right(const voxel::Terrain& t)const{return selected>=2?held(t):usable(t,hot[1]);}
  bool nextTool(){for(int i=1;i<=Slots;++i){int j=(selected+i)%Slots;if(toolFor(hot[j])){select(j);return true;}}return false;}
  void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
  void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
- void assign(int i,int id){if(i<0||i>=Slots||id<0||id>=ItemCount||id==voxel::Bedrock)return;hot[i]=id;select(i);pending=0;}
- std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);return v;}
- bool save(std::ostream& o)const{o<<"EDW_BAG_2 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n';return bool(o);}
+ void assign(int i,int id){if(i<0||i>=Slots||!validItem(id))return;hot[i]=id;select(i);pending=0;}
+ std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);if(tab==All||tab==Equipment){std::vector<int> g;for(auto [id,n]:equipment)if(n>0)g.push_back(id);std::sort(g.begin(),g.end());v.insert(v.end(),g.begin(),g.end());}return v;}
+ bool save(std::ostream& o)const{o<<"EDW_BAG_3 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)o<<id<<' '<<n<<'\n';return bool(o);}
  bool load(std::istream& i){std::string tag;int s;std::array<int,Slots> a{};if(!(i>>tag>>s))return false;
    if(tag=="EDW_BAG_1"){if(s<0||s>=8)return false;std::array<int,8> old{};for(int& n:old)if(!(i>>n)||n<0||n>=Campfire||n==voxel::Bedrock)return false;
      // Old shortcuts were not equipped hands. Keep the selected item and six others.
      int skip=s==7?6:7;int j=2;int translated=2;for(int k=0;k<8;++k)if(k!=skip){if(k==s)translated=j;a[j++]=old[k];}s=translated;
-   }else if(tag=="EDW_BAG_2"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||n<0||n>=ItemCount||n==voxel::Bedrock)return false;}else return false;
-   hot=a;selected=s;return true;}
+   }else if(tag=="EDW_BAG_2"||tag=="EDW_BAG_3"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||!validItem(n))return false;}else return false;
+   std::unordered_map<int,int> g;if(tag=="EDW_BAG_3"){size_t count;if(!(i>>count)||count>10000)return false;for(size_t j=0;j<count;++j){int id,n;if(!(i>>id>>n)||!gear(id)||n<=0||n>999)return false;g[id]=n;}}equipment=std::move(g);hot=a;selected=s;return true;}
 
 };
 inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI","REN","YUNA","KAITO","MEI","HARU"};return hostile?"SOMBRA ERRANTE":n[i%6];}
+inline bool armed(const voxel::Terrain& t,size_t i){return i<t.mobs.size()&&(t.mobs[i].kind==3?(i%7!=0):(i%6==2));}
 inline void populate(voxel::Terrain& t){
  if(!t.mobs.empty())return;
  for(int i=0;i<12;++i){float a=i*6.2831853f/12,r=i<6?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
@@ -51,7 +62,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false){
    m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=chase?2.25f:.65f;
-   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-2.f);m.attack=1.1f;}}
+   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-(armed(t,i)?3.5f:2.f));m.attack=1.1f;}}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
       if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);
@@ -68,14 +79,14 @@ inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p
  if(p.x<voxel::Min+.2f||p.x>voxel::Max-.2f||p.z<voxel::Min+.2f||p.z>voxel::Max-.2f){if(block(id)&&!t.creative)t.stock[id]+=n;else if(id==Berries&&!t.creative)++t.food;return false;}
  drops.push_back({id,n,p,0,1.5f});return true;
 }
-inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,float dt){
+inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,float dt,Bag* bag=nullptr){
  for(auto& d:drops){d.age+=dt;d.vy-=14.f*dt;float y=d.p.y+d.vy*dt;
     if(t.solidAt(d.p.x,y-.1f,d.p.z)){d.vy=0;}else d.p.y=y;
     if(d.p.y<voxel::Bottom)d.age=301;
  }
  for(auto it=drops.begin();it!=drops.end();){auto& d=*it;
     if(d.age>1.f&&std::hypot(d.p.x-player.x,d.p.z-player.z)<1.35f&&std::abs(d.p.y-player.y)<1.8f){
-       if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);it=drops.erase(it);}
+       if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}it=drops.erase(it);}
     else if(d.age>300)it=drops.erase(it);else ++it;
  }
 }

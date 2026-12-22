@@ -28,7 +28,7 @@ inline bool solid(Block b){return b!=Air&&!liquid(b)&&b!=Leaves;}
 inline const char* names[]={"AIRE","GRASS BLOCK","TIERRA","STONE","MADERA","HOJAS","ARENA","LADRILLO","CRISTAL","AGUA","BEDROCK","TABLONES","CAMINO","NIEVE","ARCILLA","LAVA","PUERTA","VALLA"};
 inline float hardness(Block b){switch(b){case Stone:return 1.5f;case Brick:return 2.6f;case Grass:return .6f;case Wood:case Planks:return 1.2f;case Glass:return .45f;case Bedrock:return 1e6f;default:return .65f;}}
 struct Quad{std::array<float,3> p; float u,v;uint8_t axis,side;Block type;};
-struct Chunk{std::array<uint8_t,Units> cells{};std::vector<Quad> mesh;bool dirty=true;int count=0;};
+struct Chunk{std::array<uint8_t,Units> cells{};std::vector<Quad> mesh;bool dirty=true;int count=0;uint64_t meshRevision=0;};
 struct Hit{I cell{},previous{},micro{},previousMicro{};Block type=Air;bool hit=false;};
 struct Repair{Block type;std::bitset<Units> mask;float due;};
 struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;};
@@ -46,7 +46,7 @@ public:
  std::unordered_map<I,float,Hash> stability,critical;
  std::unordered_map<I,Repair,Hash> repairs;
  static constexpr float RepairDelay=10.f;
- bool campActive=false;I campCenter{};
+ bool campActive=false,campfireAvailable=true;I campCenter{};
  // The full cell footprint must be inside the horizontal 16m boundary.
  bool campContains(I p)const{float x=std::abs(p.x+.5f-(campCenter.x+.5f))+.5f,z=std::abs(p.z+.5f-(campCenter.z+.5f))+.5f;return campActive&&x*x+z*z<=256.f;}
 
@@ -59,7 +59,7 @@ public:
  Block get(I p)const{if(!inside(p))return Air;auto it=chunks.find(chunk(p));return it==chunks.end()?Air:Block(it->second.cells[index(p)]);}
  float integrity(I p)const{auto it=matter.find(p);return it==matter.end()?(get(p)!=Air?1.f:0.f):float(it->second.count())/Units;}
  bool occupied(I p,I m)const{if(!solid(get(p)))return false;auto it=matter.find(p);return it==matter.end()||it->second.test(idx(m.x,m.y,m.z));}
- bool solidAt(float x,float y,float z)const{for(auto& b:dynamicBoxes)if(intersects(b,x,y,z,.001f,.001f))return true;return staticSolidAt(x,y,z);}
+ bool solidAt(float x,float y,float z)const{if(staticSolidAt(x,y,z))return true;for(auto& b:dynamicBoxes)if(intersects(b,x,y,z,.001f,.001f))return true;return false;}
  bool staticSolidAt(float x,float y,float z)const{
     I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};if(!inside(p))return p.y<Bottom||p.x<Min||p.x>=Max||p.z<Min||p.z>=Max;
     auto micro=[&](float v,int a){return std::clamp(int((v-a)*16),0,15);};return occupied(p,{micro(x,p.x),micro(y,p.y),micro(z,p.z)});
@@ -76,7 +76,7 @@ public:
  int elevation(int,int)const{return SurfaceY+1;}
  Block surface(int,int)const{return Grass;}
  void generate(uint32_t s=12345){
-    seed=s;campActive=false;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();
+    seed=s;campActive=false;campfireAvailable=true;chunks.clear();matter.clear();fluid.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();
     // Flat world: exactly 36 horizontal columns, with independently allocated vertical chunks.
     for(int cz=-3;cz<3;++cz)for(int cx=-3;cx<3;++cx)
       for(int cy=floorDiv(Bottom);cy<=floorDiv(SurfaceY);++cy){
@@ -121,10 +121,18 @@ public:
  }
  bool mine(const Hit& h,int radius=4){
     if(!h.hit||h.type==Bedrock||liquid(h.type)||get(h.cell)!=h.type)return false;
-    auto& mask=matter.try_emplace(h.cell,std::bitset<Units>{}.set()).first->second;std::bitset<Units> before=mask;int removed=0;
-    for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x){int a=x-h.micro.x,b=y-h.micro.y,c=z-h.micro.z,n=idx(x,y,z);if(a*a+b*b+c*c<=radius*radius&&mask.test(n)){mask.reset(n);++removed;}}
-    if(!removed)return false;if(!campContains(h.cell)){auto repair=repairs.find(h.cell);if(repair==repairs.end())repairs.emplace(h.cell,Repair{h.type,before,clock+RepairDelay});else repair->second.due=clock+RepairDelay;}stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
+    auto [maskIt,inserted]=matter.try_emplace(h.cell,std::bitset<Units>{}.set());auto& mask=maskIt->second;std::bitset<Units> before=mask;int removed=0;
+    for(int z=std::max(0,h.micro.z-radius);z<=std::min(15,h.micro.z+radius);++z)for(int y=std::max(0,h.micro.y-radius);y<=std::min(15,h.micro.y+radius);++y)for(int x=std::max(0,h.micro.x-radius);x<=std::min(15,h.micro.x+radius);++x){int a=x-h.micro.x,b=y-h.micro.y,c=z-h.micro.z,n=idx(x,y,z);if(a*a+b*b+c*c<=radius*radius&&mask.test(n)){mask.reset(n);++removed;}}
+    if(!removed){if(inserted)matter.erase(maskIt);return false;}if(!campContains(h.cell)){auto repair=repairs.find(h.cell);if(repair==repairs.end())repairs.emplace(h.cell,Repair{h.type,before,clock+RepairDelay});else repair->second.due=clock+RepairDelay;}stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
     if(mask.none()){raw(h.cell,Air);matter.erase(h.cell);}wake(h.cell);return true;
+ }
+ // Impact is one sphere across cell boundaries; terrain repair accounting remains per cell.
+ bool blast(float x,float y,float z,int radius){
+    radius=std::clamp(radius,1,20);I g{int(std::floor(x*16)),int(std::floor(y*16)),int(std::floor(z*16))};bool changed=false;
+    for(int cz=floorDiv(g.z-radius);cz<=floorDiv(g.z+radius);++cz)for(int cy=floorDiv(g.y-radius);cy<=floorDiv(g.y+radius);++cy)for(int cx=floorDiv(g.x-radius);cx<=floorDiv(g.x+radius);++cx){
+      I p{cx,cy,cz};auto b=get(p);if(b==Air||b==Bedrock||liquid(b))continue;
+      Hit h;h.hit=true;h.cell=p;h.type=b;h.micro={g.x-cx*16,g.y-cy*16,g.z-cz*16};changed|=mine(h,radius);
+    }return changed;
  }
  struct Placement {I cell{};I start{};int size=16;bool valid=false;};
  Placement planPlace(const Hit& h,Block b,bool micro,int size)const{
@@ -191,7 +199,7 @@ public:
  void tick(float dt){tick(dt,[](I){return false;});}
  // Greedy merge each exposed plane within a chunk; damaged blocks use the same exposed-face algorithm at 1/16 scale.
  void rebuild(I key,Chunk& c){
-    c.mesh.clear();if(!c.count){c.dirty=false;return;}I origin{key.x*16,key.y*16,key.z*16};
+    ++c.meshRevision;c.mesh.clear();if(!c.count){c.dirty=false;return;}I origin{key.x*16,key.y*16,key.z*16};
     auto emit=[&](int axis,int side,int plane,int u,int v,int w,int h,Block b,float scale,I base){std::array<float,3> p{float(base.x),float(base.y),float(base.z)};p[axis]+=plane*scale;p[(axis+1)%3]+=u*scale;p[(axis+2)%3]+=v*scale;c.mesh.push_back({p,w*scale,h*scale,uint8_t(axis),uint8_t(side),b});};
     auto merge=[&](std::array<Block,256>& mask,int axis,int side,int plane,float scale,I base){for(int v=0;v<16;++v)for(int u=0;u<16;){auto b=mask[u+v*16];if(!b){++u;continue;}int w=1,h=1;while(u+w<16&&mask[u+w+v*16]==b)++w;bool more=true;while(v+h<16&&more){for(int x=0;x<w;++x)if(mask[u+x+(v+h)*16]!=b){more=false;break;}if(more)++h;}for(int y=0;y<h;++y)for(int x=0;x<w;++x)mask[u+x+(v+y)*16]=Air;emit(axis,side,plane,u,v,w,h,b,scale,base);u+=w;}};
     for(int axis=0;axis<3;++axis)for(int side=0;side<2;++side)for(int p=0;p<16;++p){

@@ -10,8 +10,8 @@ inline bool overlapsRadius(const Piece& p,I c){for(auto q:p.boxes){int x=std::cl
 inline void write(voxel::Terrain& t,I p,const Cell& c){Editor::writeCell(t,p,c,false);if(voxel::liquid(c.type))t.fluid[p]=8;if(same(c,natural(p)))t.altered.erase(p);}
 struct Change{I p;Cell before,after;};
 struct Camp {
- bool active=false,visible=true;I center{0,5,0};Cells baseline;std::vector<Change> packed;Editor stored;std::string message;
- void sync(voxel::Terrain& t){t.campActive=active;t.campCenter=center;}
+ bool active=false,visible=true,firePlaced=false;I center{0,5,0},fire{0,5,0};Cells baseline;std::vector<Change> packed;Editor stored;std::string message;
+ void sync(voxel::Terrain& t){t.campActive=active;t.campCenter=center;t.campfireAvailable=!firePlaced;}
  bool contains(I p)const{return active&&inRadius(p,center);}
  Vec clampFlight(Vec p)const{float dx=p.x-center.x-.5f,dy=p.y-center.y,dz=p.z-center.z-.5f,d=std::sqrt(dx*dx+dy*dy+dz*dz);if(d>18){float k=18/d;p={center.x+.5f+dx*k,center.y+dy*k,center.z+.5f+dz*k};}return p;}
  Cell original(I p)const{auto it=baseline.find(p);return it==baseline.end()?natural(p):it->second;}
@@ -26,7 +26,7 @@ struct Camp {
   baseline.clear();for(auto p:t.altered)if(inRadius(p,c))baseline[p]=readCell(t,p);
   // Pending pre-camp repairs are restored on withdrawal, not imported into the portable camp.
   for(auto& [p,r]:t.repairs)if(inRadius(p,c))baseline[p]={r.type,r.mask};
-  center=c;active=true;sync(t);
+  center=c;active=true;fire=c;firePlaced=true;sync(t);
   for(auto& k:packed)write(t,k.p+d,k.after);
   e.pieces.insert(e.pieces.end(),moved.begin(),moved.end());e.undo.clear();e.redo.clear();e.mark(t);e.syncPanels(t);packed.clear();stored.pieces.clear();message="C.A.M.P. COLOCADO";return true;
  }
@@ -38,12 +38,29 @@ struct Camp {
   for(auto& k:next)write(t,k.p,k.before);
   // Cancel old repair timers in the area now that its previous terrain is restored.
   for(auto it=t.repairs.begin();it!=t.repairs.end();)if(contains(it->first))it=t.repairs.erase(it);else ++it;
-  packed=std::move(next);baseline.clear();active=false;sync(t);e.pieces=std::move(other);e.undo.clear();e.redo.clear();e.mark(t);e.syncPanels(t);message="C.A.M.P. GUARDADO";return true;
+  packed=std::move(next);baseline.clear();active=false;firePlaced=false;sync(t);e.pieces=std::move(other);e.undo.clear();e.redo.clear();e.mark(t);e.syncPanels(t);message="C.A.M.P. GUARDADO";return true;
+ }
+ bool breakFire(voxel::Terrain& t){if(!active||!firePlaced)return false;firePlaced=false;sync(t);message="HOGUERA RECUPERADA";return true;}
+ bool placeFire(voxel::Terrain& t,Editor& e,I p,Vec player){
+   if(firePlaced){message="RECUPERA LA HOGUERA PRIMERO";return false;}
+   if(!voxel::inside(p)||p.y<=voxel::Bottom||t.get(p)!=voxel::Air||!t.solidAt(p.x+.5f,p.y-.035f,p.z+.5f)){message="BUSCA UNA SUPERFICIE LIBRE";return false;}
+   if(active&&contains(p)){fire=p;firePlaced=true;sync(t);message="HOGUERA RECOLOCADA / RADIO SIN CAMBIOS";return true;}
+   if(!active){if(!deploy(t,e,p,player))return false;fire=p;sync(t);return true;}
+   // A relocation is transactional, including overlapping territories and architecture.
+   auto trial=t;auto editor=e;Camp next=*this;
+   if(!next.withdraw(trial,editor,player)||!next.deploy(trial,editor,p,player)){message=next.message;return false;}
+   if(trial.get(p)!=voxel::Air||!trial.solidAt(p.x+.5f,p.y-.035f,p.z+.5f)){message="NUEVA POSICION BLOQUEADA";return false;}
+   next.fire=p;next.firePlaced=true;next.sync(trial);t=std::move(trial);e=std::move(editor);*this=std::move(next);message="C.A.M.P. REUBICADO";return true;
+ }
+ bool fireAt(Vec v,float margin=.05f)const{return active&&firePlaced&&std::abs(v.x-fire.x-.5f)<.32f+margin&&std::abs(v.z-fire.z-.5f)<.32f+margin&&v.y>=fire.y-margin&&v.y<=fire.y+.52f+margin;}
+ bool aimFire(const voxel::Terrain& t,Vec from,Vec dir,float range)const{
+   if(!active||!firePlaced)return false;for(float d=0;d<range;d+=.05f){Vec p{from.x+dir.x*d,from.y+dir.y*d,from.z+dir.z*d};if(fireAt(p))return true;if(t.solidAt(p.x,p.y,p.z))return false;}return false;
  }
  static void cellOut(std::ostream& o,const Cell& c){o<<int(c.type)<<' '<<(c.bits.none()?"-":c.bits.all()?"+":c.bits.to_string())<<' ';}
  static bool cellIn(std::istream& i,Cell& c){int b;std::string s;if(!(i>>b>>s)||b<0||b>voxel::Fence||b==voxel::Bedrock)return false;c.type=Block(b);if(s=="+")c.bits.set();else if(s=="-")c.bits.reset();else if(s.size()==voxel::Units&&s.find_first_not_of("01")==std::string::npos)c.bits=Mask(s);else return false;return (c.type==voxel::Air)==c.bits.none();}
- bool save(std::ostream& o)const{o<<"EDW_CAMP_1 "<<active<<' '<<visible<<' '<<center.x<<' '<<center.y<<' '<<center.z<<' '<<baseline.size()<<' '<<packed.size()<<'\n';for(auto& [p,b]:baseline){o<<p.x<<' '<<p.y<<' '<<p.z<<' ';cellOut(o,b);o<<'\n';}for(auto& k:packed){o<<k.p.x<<' '<<k.p.y<<' '<<k.p.z<<' ';cellOut(o,k.before);cellOut(o,k.after);o<<'\n';}return stored.save(o);}
- bool load(std::istream& i,voxel::Terrain& t,Editor& e){std::string tag;size_t a,b;Camp n;if(!(i>>tag>>n.active>>n.visible>>n.center.x>>n.center.y>>n.center.z>>a>>b)||tag!="EDW_CAMP_1"||!voxel::inside(n.center)||n.center.y!=5||a>400000||b>400000)return false;
+ bool save(std::ostream& o)const{o<<"EDW_CAMP_2 "<<active<<' '<<visible<<' '<<center.x<<' '<<center.y<<' '<<center.z<<' '<<baseline.size()<<' '<<packed.size()<<' '<<firePlaced<<' '<<fire.x<<' '<<fire.y<<' '<<fire.z<<'\n';for(auto& [p,b]:baseline){o<<p.x<<' '<<p.y<<' '<<p.z<<' ';cellOut(o,b);o<<'\n';}for(auto& k:packed){o<<k.p.x<<' '<<k.p.y<<' '<<k.p.z<<' ';cellOut(o,k.before);cellOut(o,k.after);o<<'\n';}return stored.save(o);}
+ bool load(std::istream& i,voxel::Terrain& t,Editor& e){std::string tag;size_t a,b;Camp n;if(!(i>>tag>>n.active>>n.visible>>n.center.x>>n.center.y>>n.center.z>>a>>b)||(tag!="EDW_CAMP_1"&&tag!="EDW_CAMP_2")||!voxel::inside(n.center)||n.center.y!=5||a>400000||b>400000)return false;
+  if(tag=="EDW_CAMP_2"){if(!(i>>n.firePlaced>>n.fire.x>>n.fire.y>>n.fire.z)||!voxel::inside(n.fire)||(n.firePlaced&&(!n.active||!inRadius(n.fire,n.center))))return false;}else{n.fire=n.center;n.firePlaced=n.active;}
   auto pos=[&](I& p){return bool(i>>p.x>>p.y>>p.z)&&voxel::inside(p)&&p.y>voxel::Bottom&&inRadius(p,n.center);};
   for(size_t j=0;j<a;++j){I p;Cell c;if(!pos(p)||!cellIn(i,c))return false;n.baseline[p]=c;}for(size_t j=0;j<b;++j){Change k;if(!pos(k.p)||!cellIn(i,k.before)||!cellIn(i,k.after))return false;n.packed.push_back(k);}
   bool ok=n.stored.load(i,t);e.mark(t);e.syncPanels(t);if(!ok)return false;*this=std::move(n);sync(t);return true;

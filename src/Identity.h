@@ -25,7 +25,7 @@ struct Motion{std::string name;float length;std::vector<Track> tracks;
     blank::Pose sample(float seconds)const{
         blank::Pose p{};float t=std::fmod(std::max(0.f,seconds),length);
         for(auto& tr:tracks){auto& k=tr.keys;Vec v=k.front().value;
-            for(size_t i=1;i<k.size();++i){if(t<=k[i].time){float dt=k[i].time-k[i-1].time;v=blank::mix(k[i-1].value,k[i].value,dt>0?std::clamp((t-k[i-1].time)/dt,0.f,1.f):0.f);break;}v=k[i].value;}
+            auto it=std::lower_bound(k.begin(),k.end(),t,[](const auto& key,float time){return key.time<time;});if(it==k.end())v=k.back().value;else if(it!=k.begin()){auto& a=*(it-1);float dt=it->time-a.time;v=blank::mix(a.value,it->value,dt>0?std::clamp((t-a.time)/dt,0.f,1.f):0.f);}
             auto& b=p[tr.bone];if(tr.channel==0)b.rotation=v;else if(tr.channel==1)b.position=v;else b.scale=v;
         }return p;
     }
