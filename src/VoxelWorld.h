@@ -31,7 +31,7 @@ struct Quad{std::array<float,3> p; float u,v;uint8_t axis,side;Block type;};
 struct Chunk{std::array<uint8_t,Units> cells{};std::vector<Quad> mesh;bool dirty=true;int count=0;};
 struct Hit{I cell{},previous{},micro{},previousMicro{};Block type=Air;bool hit=false;};
 struct Repair{Block type;std::bitset<Units> mask;float due;};
-struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;};
+struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;};
 class Terrain{
 public:
  uint32_t seed=12345;std::unordered_map<I,Chunk,Hash> chunks;
@@ -86,13 +86,19 @@ public:
     int bx=int(std::floor(x)),bz=int(std::floor(z));for(int by=std::min(Top,int(std::floor(y)));by>=Bottom;--by)if(solid(get({bx,by,bz})))return float(by+1);return Bottom;
  }
  Hit ray(float x,float y,float z,float dx,float dy,float dz,float length=6)const{
-    Hit hit;I prev{},pm{};for(float t=0;t<=length;t+=.025f){
-      float a=x+dx*t,b=y+dy*t,c=z+dz*t;I p{int(std::floor(a)),int(std::floor(b)),int(std::floor(c))};
-      I m{std::clamp(int((a-p.x)*16),0,15),std::clamp(int((b-p.y)*16),0,15),std::clamp(int((c-p.z)*16),0,15)};
-      I global{p.x*16+m.x,p.y*16+m.y,p.z*16+m.z};auto id=get(p);
+    // Exact grid traversal at microvoxel resolution; every crossing has a single face.
+    float v[3]={x,y,z},d[3]={dx,dy,dz};int g[3],step[3];float next[3],delta[3];
+    for(int i=0;i<3;++i){g[i]=int(std::floor(v[i]*Micro));step[i]=d[i]>=0?1:-1;
+      delta[i]=std::abs(d[i])>1e-7f?1.f/(Micro*std::abs(d[i])):std::numeric_limits<float>::infinity();
+      next[i]=std::isfinite(delta[i])?((g[i]+(step[i]>0?1:0))/float(Micro)-v[i])/d[i]:delta[i];}
+    I pm{g[0],g[1],g[2]},prev{floorDiv(g[0]),floorDiv(g[1]),floorDiv(g[2])};
+    for(float t=0;t<=length;){I p{floorDiv(g[0]),floorDiv(g[1]),floorDiv(g[2])},m{local(g[0]),local(g[1]),local(g[2])};auto id=get(p);
       if(id!=Air&&(liquid(id)||id==Leaves||occupied(p,m)))return {p,prev,m,pm,id,true};
-      prev=p;pm=global;
-    }return hit;
+      int axis=next[0]<=next[1]&&next[0]<=next[2]?0:next[1]<=next[2]?1:2;
+      pm={g[0],g[1],g[2]};I old=p;g[axis]+=step[axis];I cell{floorDiv(g[0]),floorDiv(g[1]),floorDiv(g[2])};if(cell!=old)prev=old;
+      t=next[axis];next[axis]+=delta[axis];if(!std::isfinite(t))break;
+    }return {};
+
  }
  void recordDamage(I p){
     Block b=get(p);if(b==Air||b==Bedrock||liquid(b))return;
@@ -108,14 +114,25 @@ public:
     if(!removed)return false;auto repair=repairs.find(h.cell);if(repair==repairs.end())repairs.emplace(h.cell,Repair{h.type,before,clock+RepairDelay});else repair->second.due=clock+RepairDelay;stock[h.type]+=removed;if(h.type==Leaves&&removed>150&&hash(h.cell.x,h.cell.z)%4==0)++food;xp+=float(removed)/Units;altered.insert(h.cell);dirty(h.cell);
     if(mask.none()){raw(h.cell,Air);matter.erase(h.cell);}wake(h.cell);return true;
  }
- bool place(const Hit& h,Block b,bool micro,int size){
-    if(!h.hit||b==Air||b==Bedrock||b>Fence)return false;
-    I p=h.previous;if(micro){if(liquid(b))return false;auto g=h.previousMicro;p={floorDiv(g.x),floorDiv(g.y),floorDiv(g.z)};if(!inside(p)||p.y>=Top)return false;Block old=get(p);if(old!=Air&&old!=b)return false;if(old!=Air&&!matter.contains(p))return false;
-      auto mask=old==Air?std::bitset<Units>{}:matter.at(p);size=std::clamp(size,1,16);int sx=local(g.x)/size*size,sy=local(g.y)/size*size,sz=local(g.z)/size*size;int added=0;
-      for(int z=sz;z<std::min(16,sz+size);++z)for(int y=sy;y<std::min(16,sy+size);++y)for(int x=sx;x<std::min(16,sx+size);++x)if(!mask.test(idx(x,y,z))){mask.set(idx(x,y,z));++added;}
-      if(!added||(!creative&&stock[b]<added))return false;if(!creative)stock[b]-=added;repairs.erase(p);raw(p,b);if(mask.all())matter.erase(p);else matter[p]=mask;if(liquid(b))fluid[p]=8;altered.insert(p);dirty(p);wake(p);return true;
+ struct Placement {I cell{};I start{};int size=16;bool valid=false;};
+ Placement planPlace(const Hit& h,Block b,bool micro,int size)const{
+    Placement r;if(!h.hit||b==Air||b==Bedrock||b>Fence)return r;
+    r.cell=h.previous;
+    if(micro){if(liquid(b))return r;auto g=h.previousMicro;r.cell={floorDiv(g.x),floorDiv(g.y),floorDiv(g.z)};
+      size=std::clamp(size,1,16);r.size=size;r.start={local(g.x)/size*size,local(g.y)/size*size,local(g.z)/size*size};
+      if(!inside(r.cell)||r.cell.y==Bottom)return r;Block old=get(r.cell);if(old!=Air&&(old!=b||!matter.contains(r.cell)))return r;
+      int added=0;for(int z=r.start.z;z<std::min(16,r.start.z+size);++z)for(int y=r.start.y;y<std::min(16,r.start.y+size);++y)for(int x=r.start.x;x<std::min(16,r.start.x+size);++x)if(old==Air||!matter.at(r.cell).test(idx(x,y,z)))++added;
+      r.valid=added>0&&(creative||stock[b]>=added);return r;
     }
-    if(!inside(p)||get(p)!=Air||(!creative&&stock[b]<Units))return false;if(!creative)stock[b]-=Units;repairs.erase(p);set(p,b);return true;
+    r.valid=inside(r.cell)&&r.cell.y>Bottom&&get(r.cell)==Air&&(creative||stock[b]>=Units);return r;
+ }
+ bool place(const Hit& h,Block b,bool micro,int size){
+    auto r=planPlace(h,b,micro,size);if(!r.valid)return false;I p=r.cell;
+    if(micro){auto mask=get(p)==Air?std::bitset<Units>{}:matter.at(p);int before=int(mask.count());
+      for(int z=r.start.z;z<std::min(16,r.start.z+r.size);++z)for(int y=r.start.y;y<std::min(16,r.start.y+r.size);++y)for(int x=r.start.x;x<std::min(16,r.start.x+r.size);++x)mask.set(idx(x,y,z));
+      if(!creative)stock[b]-=int(mask.count())-before;repairs.erase(p);raw(p,b);if(mask.all())matter.erase(p);else matter[p]=mask;altered.insert(p);dirty(p);wake(p);return true;
+    }
+    if(!creative)stock[b]-=Units;repairs.erase(p);set(p,b);return true;
  }
  float support(I p)const{
     if(get(p)==Bedrock)return 100;
@@ -156,7 +173,7 @@ public:
     }
     std::vector<I> fall;for(auto& [p,t]:critical)if(clock>=t)fall.push_back(p);for(auto p:fall){critical.erase(p);if(support(p)<=0&&get(p)!=Bedrock){recordDamage(p);set(p,Air);}}
     restoreDue(blocked);
-    for(auto& m:mobs){m.phase+=dt;float nx=m.x+std::cos(m.phase*.33f)*dt*.8f,nz=m.z+std::sin(m.phase*.33f)*dt*.8f;float y=floorBelow(nx,m.y+1,nz);if(std::abs(y-m.y)<=1&&nx>Min+1&&nx<Max-1&&nz>Min+1&&nz<Max-1&&!solidAt(nx,y+.5f,nz)){m.x=nx;m.y=y;m.z=nz;}}
+
  }
  void tick(float dt){tick(dt,[](I){return false;});}
  // Greedy merge each exposed plane within a chunk; damaged blocks use the same exposed-face algorithm at 1/16 scale.
