@@ -20,6 +20,7 @@
 #include <iterator>
 #include <climits>
 #include "World.h"
+#include "RpgFoundation.h"
 #include "CameraMotion.h"
 #include "CombatMotion.h"
 #include "Adventure.h"
@@ -225,11 +226,12 @@ static void drawDrop(std::vector<Vertex>& v,const adventure::Drop& d){
   else box(v,d.p,{.25f,.045f,.22f},c,d.age*2);
  }else box(v,{d.p.x,d.p.y-.1f,d.p.z},{.20f,.2f,.20f},adventure::block(d.id)?voxelColor(voxel::Block(d.id)):Color{.76f,.16f,.34f},d.age*2);
 }
+static unsigned worldEpoch=0;
 static void voxelScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forward,float aspect){
     auto& t=*world.terrain;
     static std::vector<std::pair<float,voxel::I>> visible;visible.clear();
     struct Cache{uint64_t revision=~uint64_t(0);std::vector<Vertex> vertices;uint64_t used=0;};
-    static std::unordered_map<voxel::I,Cache,voxel::Hash> caches;static uint64_t frame=0;++frame;
+    static std::unordered_map<voxel::I,Cache,voxel::Hash> caches;static uint64_t frame=0;static unsigned cachedEpoch=~0u;if(cachedEpoch!=worldEpoch){caches.clear();cachedEpoch=worldEpoch;}++frame;
     for(const auto& [k,c]:t.chunks){
         if(!c.count)continue;
         Vec center{float(k.x*16+8),float(k.y*16+8),float(k.z*16+8)};
@@ -422,6 +424,7 @@ static bool leftAimHeld=false,rightAimHeld=false;static adventure::HandGesture h
 static float leftAimPulse=0,rightAimPulse=0;
 static bool toolToggle=false,mineHeld=false,placeRequest=false,combatMode=false,microToggle=false,inventoryOpen=false,mapOpen=false,interactRequest=false,eatRequest=false;
 static int hotSelect=-1,hotDelta=0,microDelta=0;static float modeFlash=0;
+static rpg::Progression playerRpg;static bool resetWorldRequest=false,rpgDirty=false;
 static adventure::Bag bag;static camp::Camp playerCamp;static int campMenu=0,campAction=0,radialPage=0,brushMode=0,brushBuildSize=1,brushDestroySize=1;static voxel::PrecisionBrush precisionBrush{4,true};static bool sphereBrush=false,spectator=false,commandOpen=false;static std::string commandLine,commandPending;static bool enterBuildRequest=false;static bool dropRequest=false;
 static bool placeHeld=false;static float placeCooldown=0;
 struct BagHit{float x,y,w,h;int type,value;};
@@ -776,6 +779,11 @@ static void rpgDown(int x,int y){auto [k,i]=rpgAt(x,y);rpgPressed=true;rpgPressK
 static void rpgUp(HWND hwnd,int x,int y){
     if(!rpgPressed)return;rpgPressed=false;auto [k,i]=rpgAt(x,y);
     if(k==0&&rpgPressKind==0){if(i==-1){rpgClose(hwnd);return;}if(i>=0&&i<=6){rpgPage=i;bagHits.clear();return;}rpgNotice="EN DESARROLLO";return;}
+    if(k==5&&rpgPressKind==5&&i==rpgPressIndex){
+        bool ok=i==10?playerRpg.ascend():playerRpg.allocate(i/2,i%2?-1:1);
+        if(ok){rpgDirty=true;rpgNotice=i==10?"CHENG ASCENDIDO":"ATRIBUTOS ACTUALIZADOS";}
+        else rpgNotice=i==10?"ASCENSION NO DISPONIBLE":"SIN PUNTOS / VALOR MINIMO";return;
+    }
     if(k==4&&rpgPressKind==4){if(i==bag.backpacks&&bag.addBackpack())rpgBag=i;else if(i<bag.backpacks)rpgBag=i;bagHits.clear();return;}
     if(k>=1&&k<=3&&rpgDragKind>=0&&(k!=rpgDragKind||i!=rpgDragIndex)){if(rpgMove(k,i)){if(rpgNotice.empty())rpgNotice="OBJETO MOVIDO";rpgDragKind=rpgDragIndex=-1;}return;}
     if(k<0){rpgDragKind=rpgDragIndex=-1;}
@@ -814,6 +822,7 @@ static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Cat
     auto& t=*world.terrain;bag.syncStorage(t);rpgBag=std::clamp(rpgBag,0,bag.backpacks-1);bagHits.clear();
     const Color navy{.018f,.033f,.085f},gold{1.f,.72f,.24f},light{.82f,.87f,1.f},vio{.56f,.30f,.94f};
     if(art)rpgImage(v,rpgPage);else{rpgRect(v,0,0,1672,941,navy);rpgText(v,rpgPage==0?"PERSONAJE":rpgPage==1?"MOCHILA RPG":"ESTADISTICAS",620,22,7,aspect);rpgText(v,"X",1195,23,6,aspect);}
+    auto stats=playerRpg.stats();
     auto number=[](float n){char str[32];std::snprintf(str,sizeof str,"%.2f",n);return std::string(str);};
     auto block=[&](float x,float y,float w,float h,const std::string& label,int k,int i,bool active=false){rpgRect(v,x,y,w,h,active?gold:vio);rpgRect(v,x+2,y+2,w-4,h-4,navy);rpgValue(v,x+4,y,w-8,h,label,aspect);rpgHit(x,y,w,h,k,i);};
     auto item=[&](int id,float x,float y,float w,float h,int k,int i){
@@ -824,15 +833,19 @@ static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Cat
     if(rpgPage==0){
        if(!art){rpgText(v,"PERFIL",35,100,5,aspect);rpgText(v,"INVENTARIO RPG",565,300,5,aspect);rpgText(v,"MOCHILA RPG",1050,103,5,aspect);block(312,779,320,50,"PERSONAJE",0,0,true);block(644,779,329,50,"ESTADISTICAS",0,2);}
        rpgHit(1179,10,75,75,0,-1);rpgHit(930,85,720,190,0,1);rpgPortrait(v,catalog);
-       rpgValue(v,344,146,166,35,"VIAJERO",aspect);rpgValue(v,679,146,180,35,std::to_string(1+int(t.xp/10)),aspect);
+       rpgValue(v,344,146,166,35,"VIAJERO",aspect);rpgValue(v,679,146,180,35,std::to_string(playerRpg.level),aspect);
+       rpgValue(v,679,188,180,35,playerRpg.cheng(),aspect);
+       const char* attrNames[]={"FUERZA","ESENCIA","SABIDURIA","CONSTITUCION","DESTREZA"};for(int i=0;i<5;++i){float y=340+i*39.f;if(!art)rpgText(v,attrNames[i],45,y,3.2f,aspect);rpgValue(v,258,y,91,33,std::to_string(playerRpg.attributes[i]),aspect);block(368,y,47,33,"+",5,i*2,playerRpg.points>0);block(430,y,45,33,"-",5,i*2+1,playerRpg.attributes[i]>1);}
+       if(!art)rpgText(v,"CHI POINTS",45,532,3.2f,aspect);rpgValue(v,258,532,100,36,std::to_string(playerRpg.points),aspect);
+       if(playerRpg.gateReady())block(365,532,145,36,"ASCENDER",5,10,true);
        rpgValue(v,1202,158,231,35,"--",aspect);rpgValue(v,1202,207,231,35,"--",aspect);
        rpgRect(v,1050,230,380,30,navy);rpgValue(v,1050,230,380,30,"ABRIR MOCHILAS  "+std::to_string(bag.backpacks)+"/5",aspect);
        int slots[]={8,0,1,2};for(int i=0;i<4;++i)item(rpgGear(slots[i]),568,350+i*53,53,52,3,slots[i]);
        item(bag.hot[0],797,350,53,52,2,0);item(bag.hot[1],797,403,53,52,2,1);
        block(946,524,57,38,"E",0,100);rpgText(v,"ESCUDO",929,506,2.3f,aspect); // reserved, no shield item yet
        auto meter=[&](int j,float value,float maximum,Color c){float x=781,y=646+j*30;float w=328;rpgRect(v,x,y+3,w*std::clamp(value/maximum,0.f,1.f),18,c);rpgValue(v,x,y,w,25,number(value),aspect);};
-       meter(0,t.health,20,{.68f,.12f,.34f});meter(1,world.vitals.mana,100,{.10f,.42f,.82f});meter(2,world.vitals.energy,100,{.83f,.61f,.13f});meter(3,std::fmod(t.xp,10.f),10,{.65f,.19f,.9f});
-       rpgRect(v,673,671,101,29,navy);rpgText(v,"ESPIRITUAL",677,675,2.6f,aspect,{.2f,.8f,1.f});rpgRect(v,673,701,101,29,navy);rpgText(v,"ENERGIA",679,703,3.0f,aspect,gold);
+       meter(0,t.health,stats.healthMax,{.68f,.12f,.34f});meter(1,world.vitals.mana,stats.chiMax,{.10f,.42f,.82f});meter(2,world.vitals.energy,stats.staminaMax,{.83f,.61f,.13f});meter(3,playerRpg.fraction()*100,100,{.65f,.19f,.9f});
+       rpgRect(v,673,671,101,29,navy);rpgText(v,"ENERGIA CHI",677,675,2.2f,aspect,{.2f,.8f,1.f});rpgRect(v,673,701,101,29,navy);rpgText(v,"ESTAMINA",679,703,2.6f,aspect,gold);
        rpgHit(310,779,323,50,0,0);rpgHit(644,779,329,50,0,2);
        // Future systems remain explicitly unavailable until their gameplay exists.
        for(int i=0;i<9;++i)rpgHit(20+i*182,846,176,67,0,100);
@@ -851,9 +864,28 @@ static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Cat
        rpgText(v,"ARRASTRA O SELECCIONA / CLIC DERECHO: EQUIPAR",48,866,2.9f,aspect,light);
     }else{
        rpgHit(1179,10,90,70,0,-1);const char* tabs[]={"FISICO","CHI KUNG","RECURSOS","ELEMENTAL","AVANZADO"};for(int i=0;i<5;++i){if(!art)block(180+i*263.f,91,251,65,tabs[i],0,i+2,rpgPage==i+2);else rpgHit(180+i*263.f,91,251,65,0,i+2);}if(!art)block(312,746,320,84,"PERSONAJE",0,0);rpgHit(312,746,320,84,0,0);rpgHit(640,746,330,84,0,rpgPage);
-       if(rpgPage==2){rpgValue(v,611,246,120,39,number(adventure::meleeDamage(bag.right(t))),aspect);rpgValue(v,611,539,120,43,"2.5",aspect);}
-       else if(rpgPage==4){rpgValue(v,695,266,112,40,"20",aspect);rpgValue(v,695,370,112,40,"100",aspect);rpgValue(v,695,425,112,40,"11 / S",aspect);rpgValue(v,695,478,112,40,"100",aspect);rpgValue(v,695,532,112,40,"19 / S",aspect);rpgValue(v,1216,557,110,40,"3.4 M/S",aspect);}
-       else if(rpgPage==3){rpgValue(v,687,268,118,40,"7",aspect);}
+       auto rows=[&](float x,float y,float w,float step,std::initializer_list<float> list){
+           int j=0;for(float n:list)rpgValue(v,x,y+step*j++,w,std::min(step-2,40.f),number(n),aspect);
+       };
+       if(rpgPage==2){
+          rows(611,246,120,49,{adventure::meleeDamage(bag.right(t))+stats.damage-1,100,100,stats.attack,stats.accuracy,stats.attackSpeed,stats.range,stats.defense,stats.physicalResist});
+          rows(1214,228,115,32.5f,{stats.criticalRate,stats.criticalDamage,100,stats.dodge,stats.dodgeRate,100});
+          rows(1214,494,115,35.6f,{stats.block,stats.blockRate,100,stats.parry,stats.penetration,stats.penetration>0?100.f:0.f,100});
+       }else if(rpgPage==3){
+          rows(687,268,118,58,{stats.chiDamage,stats.chiDamage>0?100.f:0.f,100,stats.chiAttack,stats.chiAttack>0?100.f:0.f,100,stats.chiDefense,stats.chiResist});
+          rows(1215,288,112,60,{stats.chiCriticalRate,stats.chiCriticalDamage,100});
+          rows(1215,515,112,65,{stats.chiDodge,stats.chiDodgeRate,100});
+       }else if(rpgPage==4){
+          rows(695,266,112,54.5f,{stats.healthMax,stats.lifeRegen,stats.chiMax,stats.chiRegen,stats.staminaMax,stats.staminaRegen,100,0});
+          rows(1216,279,112,62,{50,25,0});rows(1216,504,112,61,{stats.lifeSteal,stats.movePercent,0});
+          rpgRect(v,458,367,228,43,navy);rpgText(v,"ENERGIA CHI MAX.",464,379,3,aspect);
+          rpgRect(v,458,422,228,43,navy);rpgText(v,"REGEN. ENERGIA CHI",464,434,2.7f,aspect);
+       }else if(rpgPage==5){
+          rows(686,266,114,59.5f,{0,0,0,0,0,0,0});rows(1216,267,111,59.5f,{stats.elementResist,0,0,0,0,0,0});
+       }else if(rpgPage==6){
+          rows(654,268,110,64,{stats.bowDamage,stats.bowCriticalRate,stats.bowCriticalDamage,100,0,0});rows(1225,268,110,64,{0,stats.knockbackResist,0,0,0,0});
+       }
+       if(!art)rpgText(v,"ESTADISTICAS BASE / MODIFICADORES RPG",75,700,3,aspect);
        for(int i=0;i<9;++i)rpgHit(20+i*182,825,176,67,0,100);
     }
     if(rpgDragKind>=0){int id=rpgSource(rpgDragKind,rpgDragIndex);if(id){// Selected item is kept across backpack tabs.
@@ -1001,6 +1033,11 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     if(campMenu||radialPage){float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height),aspect=float(width)/std::max(1u,height);
       if(campMenu){for(int j=0;j<3;++j)if(hitBox(x,y,-.36f,.14f-j*.18f,.72f,.14f)){campAction=j+1;campMenu=0;capture(hwnd,mode==Mode::Playing);break;}}
       else{int n=radialCount();for(int j=0;j<n;++j){float a,b;radialPosition(j,n,aspect,a,b);if(!hitBox(x,y,a-.18f/aspect,b+.065f,.36f/aspect,.13f))continue;if(radialPage==1){if(j<2)radialPage=j+2;}else{if(radialPage==3&&mode==Mode::Playing){if(j==4)precisionBrush.sphere=!precisionBrush.sphere;else precisionBrush.size=1<<j;radialPage=0;capture(hwnd,true);break;}brushMode=radialPage==2?1:2;if(j==4)sphereBrush=!sphereBrush;else if(brushMode==1)brushBuildSize=1<<j;else brushDestroySize=1<<j;brushAnchor.reset();radialPage=0;enterBuildRequest=true;}break;}}return 0;}
+    if(mode==Mode::Paused){float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);
+      if(hitBox(x,y,-.36f,.04f,.72f,.12f)){mode=Mode::Playing;capture(hwnd,true);}
+      else if(hitBox(x,y,-.36f,-.12f,.72f,.12f)){
+        if(MessageBoxW(hwnd,L"Se borraran el mundo, personaje, inventario, progreso y C.A.M.P. de esta partida. No se pueden recuperar.\n\nQuieres reiniciar todo?",L"Reiniciar partida",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)resetWorldRequest=true;
+      }return 0;}
     if(mode==Mode::Build){buildEvents.push_back({0,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});SetCapture(hwnd);return 0;}if(mode==Mode::Library){libraryClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(inventoryOpen){rpgDown(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));}else{if(!captured)capture(hwnd,true);leftAimHeld=true;leftAimPulse=.24f;mouseDownLeft=true;}}return 0;
     case WM_LBUTTONUP:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;ReleaseCapture();}return 0;
     case WM_CAPTURECHANGED:cancelHands();if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;}return 0;
@@ -1120,7 +1157,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     rect(v,-1,1,2,.18f,ink);rect(v,-1,.82f,2,.004f,gold);
     label("ETERNAL DARKNESS WORLD",-.96f,.956f,1.15f,.071f,gold,.018f);
     label("CREACION DE PERSONAJE",-.96f,.874f,1.05f,.048f,muted,.011f);
-    label("0.0.21",.78f,.936f,.17f,.06f,muted,.013f,true);
+    label("0.0.22",.78f,.936f,.17f,.06f,muted,.013f,true);
     rect(v,-1,.816f,railRight+1,1.596f,panel);
     rect(v,railRight,.816f,.004f,1.596f,line);
     rect(v,panelLeft,.816f,1-panelLeft,1.596f,panel);
@@ -1273,7 +1310,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.21 Elemental Flow",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.22 RPG Foundation",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -1287,9 +1324,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         {std::ifstream saved(appearanceFile);if(appearance::read(saved,look))identity::read(saved,identityLook,*identityCatalog);}
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");World world(true);auto& terrain=*world.terrain;
-        auto worldFile=gameDirectory/L"world.edw";{std::ifstream in(worldFile);if(in&&terrain.load(in)){Vec p;if(in>>p.x>>p.y>>p.z&&std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&p.x>voxel::Min&&p.x<voxel::Max&&p.z>voxel::Min&&p.z<voxel::Max&&p.y>=voxel::Bottom&&p.y<=voxel::Top&&!world.collides(p.x,p.y,p.z))world.player=p;if(architect.load(in,terrain)&&world.vitals.load(in)){if(playerCamp.load(in,terrain,architect)){std::string tag;int gm;float speed;if(in>>tag>>gm>>speed&&tag=="EDW_MODE_1"&&gm>=1&&gm<=3&&std::isfinite(speed)){spectator=gm==3;terrain.creative=gm!=1;world.flying=spectator;world.flySpeed=std::clamp(speed,1.f,30.f);}}}}}
+        auto worldFile=gameDirectory/L"world.edw";{std::ifstream in(worldFile);if(in&&terrain.load(in)){Vec p;if(in>>p.x>>p.y>>p.z&&std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&p.x>voxel::Min&&p.x<voxel::Max&&p.z>voxel::Min&&p.z<voxel::Max&&p.y>=voxel::Bottom&&p.y<=voxel::Top&&!world.collides(p.x,p.y,p.z))world.player=p;if(architect.load(in,terrain)&&world.vitals.load(in)){if(playerCamp.load(in,terrain,architect)){std::string tag;int gm;float speed;if(in>>tag>>gm>>speed&&tag=="EDW_MODE_1"&&gm>=1&&gm<=3&&std::isfinite(speed)){spectator=gm==3;terrain.creative=gm!=1;world.flying=spectator;world.flySpeed=std::clamp(speed,1.f,30.f);playerRpg.load(in);}}}}}
+        playerRpg.sync(terrain.xp);
+        auto applyRpg=[&](){auto st=playerRpg.stats();world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen,st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
+        applyRpg();
         terrain.creative=false;spectator=false;world.flying=false;adventure::populate(terrain);std::vector<adventure::Drop> drops;auto bagFile=gameDirectory/L"inventory.edw";{std::ifstream in(bagFile);bag.load(in);}
-        auto saveWorld=[&](){auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(b)MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';architect.save(out);world.vitals.save(out);playerCamp.save(out);out<<"EDW_MODE_1 "<<(spectator?3:terrain.creative?2:1)<<' '<<world.flySpeed<<'\n';out.close();if(!out)return;}MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);};
+        auto saveWorld=[&]()->bool{playerRpg.sync(terrain.xp);applyRpg();
+            auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(!b)return false;}
+            auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return false;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';architect.save(out);world.vitals.save(out);playerCamp.save(out);out<<"EDW_MODE_1 "<<(spectator?3:terrain.creative?2:1)<<' '<<world.flySpeed<<'\n';playerRpg.save(out);out.close();if(!out)return false;}
+            bool b=MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
+            bool w=MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;return b&&w;
+        };
         std::vector<Vertex> v;v.reserve(200000);float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
         struct PendingPlacement{voxel::Hit hit;voxel::Block type;bool micro;int size;float remaining;};
         std::optional<PendingPlacement> pendingPlacement;
@@ -1298,6 +1343,22 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         bool running=true;while(running){
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
             auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;
+            if(resetWorldRequest){
+                resetWorldRequest=false;
+                // Retain the Terrain object's address: the render loop owns a reference to it.
+                World fresh(true);*world.terrain=std::move(*fresh.terrain);fresh.terrain=std::move(world.terrain);world=std::move(fresh);
+                ++worldEpoch;architect=architecture::Editor{};playerCamp=camp::Camp{};playerCamp.sync(terrain);
+                bag=adventure::Bag{};playerRpg=rpg::Progression{};look=appearance::Appearance{};identityLook=identity::Selection{};previousLook=look;previousIdentity=identityLook;history.clear();
+                adventure::populate(terrain);npcVisuals.clear();drops.clear();magicBolts.clear();pendingPlacement.reset();cancelHands();
+                combatMode=spectator=inventoryOpen=mapOpen=commandOpen=false;campMenu=radialPage=campAction=0;commandLine.clear();commandPending.clear();
+                brushMode=0;brushBuildSize=brushDestroySize=1;sphereBrush=false;precisionBrush={4,true};brushAnchor.reset();buildAnchor.reset();buildEvents.clear();buildSelected=-1;buildAction=0;enterBuildRequest=false;buildTool=architecture::Select;buildMaterial=voxel::Stone;buildLevel=0;buildGrid=4;
+                mineHeld=placeHeld=placeRequest=leftAimHeld=rightAimHeld=jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=interactRequest=eatRequest=dropRequest=toolToggle=microToggle=false;
+                leftAimPulse=rightAimPulse=ruptureTime=ruptureManual=modeFlash=0;hotSelect=-1;hotDelta=microDelta=0;placeCooldown=0;std::fill(std::begin(keys),std::end(keys),false);
+                yaw=0;pitch=.24f;cameraMode=fluid::CameraMode::Behind;cameraRig.ready=false;resetRpg();applyRpg();previousHeld=bag.right(terrain);previousLeft=bag.left(terrain);
+                accumulator=simulationClock=saveClock=mineCooldown=0;mapClock=2;identityClock=0;
+                bool appearanceSaved=saveLook();bool worldSaved=saveWorld();mode=Mode::Playing;capture(hwnd,focused);worldNotice=appearanceSaved&&worldSaved?"PARTIDA REINICIADA":"REINICIO: ERROR AL GUARDAR PARTIDA";noticeTime=3;rpgDirty=false;
+            }
+            if(rpgDirty){rpgDirty=false;applyRpg();if(!saveWorld())rpgNotice="ERROR AL GUARDAR";}
             if(minimized||!width||!height){Sleep(20);accumulator=0;continue;}
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);if(mode==Mode::Playing||mode==Mode::Build)terrain.advanceTransfers(std::min(elapsed,.1f));
             if(!commandPending.empty()){
@@ -1368,12 +1429,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 simulationClock+=d;while(simulationClock>=.1f){terrain.tick(.1f,[&](voxel::I p){
                     for(auto& m:terrain.mobs)if(m.hp>0&&adventure::overlaps({p,{},16,true},{m.x,m.y,m.z},.28f,1.7f))return true;
                     return p.x+1>world.player.x-.34f&&p.x<world.player.x+.34f&&p.z+1>world.player.z-.34f&&p.z<world.player.z+.34f&&p.y+1>world.player.y+.035f&&p.y<world.player.y+world.bodyHeight();
-                });adventure::updateMobs(terrain,world.player,.1f,world.invulnerable());simulationClock-=.1f;
-                    if(terrain.survivalTick(.1f,world.player.x,world.player.y,world.player.z,keys[VK_SHIFT])){worldNotice=terrain.hunger<=0?"HAS MUERTO DE HAMBRE":"HAS MUERTO";noticeTime=3;terrain.health=terrain.hunger=20;terrain.hazardTime=0;terrain.hazardType=voxel::Air;world.player={.5f,terrain.floorBelow(.5f,float(voxel::Top),.5f),.5f};world.resetJump();world.vitals=PlayerVitals{};magicBolts.clear();world.flying=false;pendingPlacement.reset();cancelHands();}}
+                });adventure::updateMobs(terrain,world.player,.1f,world.invulnerable(),playerRpg.stats().defense);simulationClock-=.1f;
+                    if(terrain.survivalTick(.1f,world.player.x,world.player.y,world.player.z,keys[VK_SHIFT])){worldNotice=terrain.hunger<=0?"HAS MUERTO DE HAMBRE":"HAS MUERTO";noticeTime=3;terrain.health=playerRpg.stats().healthMax;terrain.hunger=20;terrain.hazardTime=0;terrain.hazardType=voxel::Air;world.player={.5f,terrain.floorBelow(.5f,float(voxel::Top),.5f),.5f};world.resetJump();world.vitals.refill();magicBolts.clear();world.flying=false;pendingPlacement.reset();cancelHands();}}
+                if(!terrain.creative&&terrain.hunger>0)terrain.health=std::min(playerRpg.stats().healthMax,terrain.health+playerRpg.stats().lifeRegen*d);
                 saveClock+=d;if(saveClock>=30){saveWorld();saveClock=0;}noticeTime=std::max(0.f,noticeTime-d);
                 accumulator+=std::min(elapsed,.1f);
                 auto damageMob=[&](int id,float damage){
-                    if(id<0||!combatMode)return;auto& m=terrain.mobs[size_t(id)];if(m.hp<=0)return;m.hp-=damage;
+                    if(id<0||!combatMode)return;auto& m=terrain.mobs[size_t(id)];if(m.hp<=0)return;m.hp-=damage*100.f/(100.f+m.profile.stats().defense);
                     if(m.kind==0)m.angry=true;
                     if(m.hp<=0){terrain.xp+=2;drops.push_back({adventure::Berries,1,{m.x,m.y+.3f,m.z},0,1.2f});
                         auto profile=npc::generate(terrain.seed,size_t(id),identityCatalog.get());auto dropGear=[&](int item,int offset){float a=offset*2.39996f;drops.push_back({item,1,{m.x+.45f*std::cos(a),m.y+.35f,m.z+.45f*std::sin(a)},0,1.2f});};
@@ -1387,17 +1449,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         handLeft.pressed&&(combatMode||adventure::useFor(leftItem)==adventure::Use::Attack),handRight.pressed&&(combatMode||adventure::useFor(item)==adventure::Use::Attack),handLeft.held,handRight.held,leftItem==adventure::Magic,item==adventure::Magic,spectator,!combatMode&&adventure::useFor(leftItem)!=adventure::Use::Attack,!combatMode&&adventure::useFor(item)!=adventure::Use::Attack},1.f/120);
                     auto impact=[&](const fluid::Attack& a,bool left){
                         voiceSound(left?0:1);
-                        if(a.spell){fluid::MagicBolt bolt;bolt.fire(world,a.heading,a.pitch,a.charge,left?-1:1);bolt.hitMobs=combatMode;if(magicBolts.size()<64)magicBolts.push_back(bolt);}
+                        if(a.spell){fluid::MagicBolt bolt;bolt.fire(world,a.heading,a.pitch,a.charge,left?-1:1);bolt.damage+=playerRpg.stats().chiDamage;bolt.hitMobs=combatMode;if(magicBolts.size()<64)magicBolts.push_back(bolt);}
                         else{auto dir=fluid::lookDirection(a.heading,a.pitch);Vec src=aimOrigin(world);float range=2.5f+a.charge*.45f;
                             int target=combatMode?fluid::hitTarget(world,false,a.heading,a.pitch,a.charge):-1;
-                            if(target>=0)damageMob(target,adventure::meleeDamage(left?leftItem:item)*(1.f+1.2f*a.charge));
+                            if(target>=0)damageMob(target,(adventure::meleeDamage(left?leftItem:item)+playerRpg.stats().damage-1.f)*(1.f+1.2f*a.charge));
                             else if(playerCamp.aimFire(terrain,src,dir,range))playerCamp.breakFire(terrain);
                             else{auto h=terrain.ray(src.x,src.y,src.z,dir.x,dir.y,dir.z,range,false);if(h.hit){bool sword=(left?leftItem:item)==adventure::Sword;auto shape=sword?voxel::ImpactShape::Slash:voxel::ImpactShape::Sphere;
                                 if((combatMode&&!terrain.creative?terrain.mine(h,(sword?5:4)+int(a.charge*9),shape,dir.x,dir.y,dir.z,true):terrain.precisionMine(h,precisionBrush))&&a.charge<.1f)requestRupture(world,h.cell,range);}}
                         }
                     };
-                    if(world.insufficientMana){worldNotice="ENERGIA ESPIRITUAL INSUFICIENTE";noticeTime=1.2f;}
-                    else if(world.insufficientEnergy){worldNotice="ENERGIA INSUFICIENTE";noticeTime=1.2f;}
+                    if(world.insufficientMana){worldNotice="ENERGIA CHI INSUFICIENTE";noticeTime=1.2f;}
+                    else if(world.insufficientEnergy){worldNotice="ESTAMINA INSUFICIENTE";noticeTime=1.2f;}
                     if(world.leftImpact)impact(world.leftAttack,true);
                     if(world.rightImpact)impact(world.rightAttack,false);
                     for(auto& bolt:magicBolts){int id=bolt.step(terrain,1.f/120);if(playerCamp.fireAt(bolt.pos,bolt.visual)){playerCamp.breakFire(terrain);bolt.active=false;}else if(bolt.terrainImpact){auto h=terrain.ray(bolt.pos.x-bolt.dir.x*.08f,bolt.pos.y-bolt.dir.y*.08f,bolt.pos.z-bolt.dir.z*.08f,bolt.dir.x,bolt.dir.y,bolt.dir.z,.16f,false);if(terrain.mine(h,bolt.crater,bolt.crater<=5?voxel::ImpactShape::Pierce:voxel::ImpactShape::Sphere,bolt.dir.x,bolt.dir.y,bolt.dir.z,true)&&bolt.crater==4)requestRupture(world,h.cell,7.f);}damageMob(id,bolt.damage);}
@@ -1408,6 +1470,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 }else{accumulator=0;ruptureTime=0;pendingPlacement.reset();}
             }else{accumulator=0;ruptureTime=0;pendingPlacement.reset();}
             if(mode==Mode::Build&&focused&&!radialPage&&!campMenu&&!commandOpen){updateBuild(world,std::min(elapsed,.1f));simulationClock+=std::min(elapsed,.1f);while(simulationClock>=.1f){terrain.tick(.1f,[&](voxel::I p){if(adventure::overlaps({p,{},16,true},world.player,.34f,world.bodyHeight()))return true;for(auto& m:terrain.mobs)if(m.hp>0&&adventure::overlaps({p,{},16,true},{m.x,m.y,m.z},.28f,1.7f))return true;return false;});simulationClock-=.1f;}saveClock+=elapsed;if(saveClock>10){saveWorld();saveClock=0;}}
+            int oldLevel=playerRpg.level;bool oldGate=playerRpg.gateReady();playerRpg.sync(terrain.xp);
+            if(playerRpg.level!=oldLevel||(!oldGate&&playerRpg.gateReady())){applyRpg();saveWorld();worldNotice=playerRpg.gateReady()?"CHENG LISTO: ABRE PERSONAJE (I)":"NIVEL "+std::to_string(playerRpg.level)+" / CHI POINTS +";noticeTime=3;}
             updateGameCamera(world,std::min(elapsed,.1f));
             bool creating=mode==Mode::Creator;
             if(mode==Mode::Library){v.clear();}
@@ -1440,9 +1504,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ELEMENTAL FLOW 0.0.21",.13f,.012f,aspect,violet);
-                centered(v,mode==Mode::Menu?"ENTER - JUGAR":"ENTER - CONTINUAR",-.03f,.014f,aspect,white);
-                centered(v,"INSERT PERSONAJE / F11 BIBLIOTECA",-.22f,.009f,aspect,muted);
+                centered(v,"RPG FOUNDATION 0.0.22",.13f,.012f,aspect,violet);
+                if(mode==Mode::Paused){
+                    rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
+                    rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
+                }else centered(v,"ENTER - JUGAR",-.03f,.014f,aspect,white);
+                centered(v,"INSERT PERSONAJE / F11 BIBLIOTECA",-.28f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
             }else{
                 const Color panel{.038f,.09f,.095f},edge{.24f,.40f,.36f},mint{.63f,.90f,.76f};
@@ -1465,16 +1532,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     rect(v,x,-.708f,w,.024f,{.14f,.17f,.18f});
                     rect(v,x,-.708f,w*std::clamp(value/maximum,0.f,1.f),.024f,color);
                 };
-                meter(0,"VIDA",terrain.health,20,{.84f,.28f,.35f});
-                meter(1,"ENERGIA ESPIRITUAL",world.vitals.mana,PlayerVitals::Max,{.28f,.50f,.99f});
-                meter(2,"ENERGIA",world.vitals.energy,PlayerVitals::Max,{.39f,.85f,.54f});
+                meter(0,"VIDA",terrain.health,playerRpg.stats().healthMax,{.84f,.28f,.35f});
+                meter(1,"ENERGIA CHI",world.vitals.mana,world.vitals.chiMax,{.28f,.50f,.99f});
+                meter(2,"ESTAMINA",world.vitals.energy,world.vitals.staminaMax,{.39f,.85f,.54f});
                 meter(3,"HAMBRE",terrain.hunger,20,{.82f,.63f,.28f});
-                rect(v,-bw*.5f,-.742f,bw,.012f,{.17f,.24f,.19f});rect(v,-bw*.5f,-.742f,bw*std::fmod(terrain.xp,10.f)/10.f,.012f,{.38f,.81f,.39f});
+                rect(v,-bw*.5f,-.742f,bw,.012f,{.17f,.24f,.19f});rect(v,-bw*.5f,-.742f,bw*playerRpg.fraction(),.012f,{.38f,.81f,.39f});
                 for(int i=0;i<adventure::Bag::Slots;++i){float x=-bw*.5f+i*sw;slot(bag.hot[i],x,-.777f,sw-.006f,.183f,bag.selected==i,(i==0?"1 L":i==1?"2 R":std::to_string(i+1).c_str()));}
                 if(bag.shown>0)centered(v,adventure::name(bag.item()),-.57f,.011f,aspect,mint);
                 }
                 if(showHud&&!inventoryOpen&&!mapOpen){
-                char status[100];std::snprintf(status,sizeof status,"%s / %s / MICRO %d / NIVEL %d / Q COLOCAR / F4 CONSTRUIR",spectator?"ESPECTADOR":terrain.creative?"CREATIVO":"SUPERVIVENCIA",combatMode?"COMBATE":"PACIFICO",terrain.microMode?terrain.microSize:16,int(terrain.xp/10));text(v,status,-.96f,.87f,.007f,aspect,mint);
+                char status[100];std::snprintf(status,sizeof status,"%s / %s / MICRO %d / NIVEL %d / Q COLOCAR / F4 CONSTRUIR",spectator?"ESPECTADOR":terrain.creative?"CREATIVO":"SUPERVIVENCIA",combatMode?"COMBATE":"PACIFICO",terrain.microMode?terrain.microSize:16,playerRpg.level);text(v,status,-.96f,.87f,.007f,aspect,mint);
                 auto h=aimHit(world);if(h.hit&&!inventoryOpen){char info[80];std::snprintf(info,sizeof info,"%s  INT %.0f%%  EST %.0f%%",voxel::names[h.type],terrain.integrity(h.cell)*100,terrain.support(h.cell));centered(v,info,.94f,.010f,aspect,white);}
                 if(noticeTime>0)centered(v,worldNotice.c_str(),-.43f,.012f,aspect,white);
                 if(!inventoryOpen&&cameraMode!=fluid::CameraMode::Front){rect(v,-.012f/aspect,.002f,.024f/aspect,.004f,white);rect(v,-.002f/aspect,.012f,.004f/aspect,.024f,white);}
@@ -1489,7 +1556,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     auto q=XMVector4Transform(XMVectorSet(m.x,id<npcVisuals.size()&&npcVisuals[id].labelY>m.y?npcVisuals[id].labelY:m.y+2.25f,m.z,1),view*projection);float w=XMVectorGetW(q);
                     if(w<=.1f)continue;float x=XMVectorGetX(q)/w,y=XMVectorGetY(q)/w;if(std::abs(x)>.97f||std::abs(y)>.94f)continue;
                     const char* label=npcName(id);float sc=.007f,tw=float(strlen(label))*6*sc/aspect;
-                    text(v,label,x-tw*.5f,y+.065f,sc,aspect,m.kind==3||m.angry?Color{1,.39f,.45f}:mint);rect(v,x-.042f,y,.084f,.012f,panel);rect(v,x-.042f,y,.084f*std::clamp(m.hp/20.f,0.f,1.f),.012f,m.kind==3||m.angry?Color{.85f,.25f,.32f}:mint);
+                    text(v,label,x-tw*.5f,y+.065f,sc,aspect,m.kind==3||m.angry?Color{1,.39f,.45f}:mint);rect(v,x-.042f,y,.084f,.012f,panel);rect(v,x-.042f,y,.084f*std::clamp(m.hp/m.profile.stats().healthMax,0.f,1.f),.012f,m.kind==3||m.angry?Color{.85f,.25f,.32f}:mint);
                 }}
                 if(inventoryOpen)drawRpg(v,world,catalog,aspect,rpgArtReady);
                 if(mapOpen&&!inventoryOpen){

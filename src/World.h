@@ -22,7 +22,7 @@ struct World {
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;
-    bool flying=false;float flySpeed=5.f;
+    bool flying=false;float flySpeed=5.f;float movementMultiplier=1.f;
     float crouchBlend{},vx{},vz{},localForward{},localSide{},landingBlend{};
     fluid::Evasion evasion=fluid::Evasion::None;
     float actionTime{},actionCooldown{},actionX{},actionZ{},actionBlend{};
@@ -151,7 +151,7 @@ struct World {
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch&&vitals.canSprint();
         if(sprint&&len>.05f&&!flying&&!evading()&&!vitals.spendEnergy(10.f*dt)){vitals.exhausted=true;sprint=false;}
         
-        float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend);
+        float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend)*movementMultiplier;
         bool allowAttack=!evading()&&!flying&&!in.peaceful;
         leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack&&!in.blockLeft,in.yaw,in.pitch,dt);
         rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack&&!in.blockRight,in.yaw,in.pitch,dt);

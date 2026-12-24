@@ -1,4 +1,5 @@
 #pragma once
+#include "RpgFoundation.h"
 #include <array>
 #include <bitset>
 #include <algorithm>
@@ -60,7 +61,7 @@ struct PrecisionBrush {
    if(!sphere)return true;float c=(size-1)*.5f,x=m.x-a.x-c,y=m.y-a.y-c,z=m.z-a.z-c;return x*x+y*y+z*z<=size*size*.25f;}
 };
 struct Repair{Block type;std::bitset<Units> mask;float due;};
-struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;};
+struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;rpg::Progression profile{};};
 struct DynamicBox{float x,y,z,w,h,d,yaw;};
 inline bool intersects(const DynamicBox& b,float x,float y,float z,float r,float h){
  if(y+h<=b.y||y>=b.y+b.h)return false;float dx=x-b.x,dz=z-b.z,c=std::cos(b.yaw),s=std::sin(b.yaw),a=std::abs(c),k=std::abs(s);
@@ -436,7 +437,7 @@ public:
         for(const auto& e:edits){Block natural=e.p.y==SurfaceY?Grass:e.p.y<SurfaceY?Stone:Air;
           if(natural!=Air&&(e.b==Air||(e.b==natural&&e.mask!="-"))){std::bitset<Units> full;full.set();pending.emplace(e.p,Repair{natural,full,time+RepairDelay});}}
     }
-    generate(s);clock=time;creative=mode;health=std::clamp(hp,0.f,20.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,experience);food=std::max(0,foods);stock=inv;for(auto& e:edits){set(e.p,e.b);if(liquid(e.b)&&e.level>0)fluid[e.p]=uint8_t(e.level);if(corrosive(e.b))acidPower[e.p]=e.charge;if(e.b!=Air&&e.mask!="-"){matter[e.p]=std::bitset<Units>(e.mask);dirty(e.p);}}repairs=std::move(pending);return true;
+    generate(s);clock=time;creative=mode;health=std::clamp(hp,0.f,10000.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,experience);food=std::max(0,foods);stock=inv;for(auto& e:edits){set(e.p,e.b);if(liquid(e.b)&&e.level>0)fluid[e.p]=uint8_t(e.level);if(corrosive(e.b))acidPower[e.p]=e.charge;if(e.b!=Air&&e.mask!="-"){matter[e.p]=std::bitset<Units>(e.mask);dirty(e.p);}}repairs=std::move(pending);return true;
  }
 };
 }
