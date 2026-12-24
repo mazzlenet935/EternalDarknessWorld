@@ -174,3 +174,11 @@ Optimización: descarte conservador de chunks, NPCs y objetos fuera del cono de 
 - Hold R in combat to guard against frontal physical attacks (110-degree arc); stamina and guard capacity absorb impacts, with parry, break and recovery. Armed NPCs can passively block frontal attacks between swings.
 - Inventory keeps the 3D scene visible behind the compact, slightly translucent artwork; simulation/actions remain suspended while inventory is open.
 - Combat feedback displays actual damage dealt, misses, blocks, parries and criticals. Existing loot, XP and save formats are preserved.
+
+## 0.0.25 — Item Architecture
+- 50 logically independent sprites from the supplied 10×5 item sheet, indexed row-major in one DX12 texture-array slice. Six rarity tiers with colored inventory labels.
+- RPG definitions and unique persistent instance IDs for rings, runes, talismans and artifacts; stackable consumables/materials, quest objects and Yenes wallet. Legacy voxel quantities, clothing and tools retain their previous compatible records.
+- 17 functional relic slots (one ring, eight runes, eight talismans). Equipment bonuses affect live combat and Chi resources; compatible drag/drop or right click to equip, right click equipped relic to return to backpack.
+- NPCs drop Yenes and hostile NPCs drop RPG loot; a one-time starter kit provides 100 Yenes, potions and three relics. Hold the hand click in peaceful mode for one second to use a potion, only if the corresponding resource is below maximum.
+- Creative test command: /giveitem 1-50 [1-99], in sheet order. The individual item catalog is registered; future quest, crafting, manual and artifact interactions are not implemented in this release.
+- EDW_BAG_5 persists RPG item instances, wallet, equipment and one-time starter flag; reads older formats 1–4.

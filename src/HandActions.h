@@ -1,8 +1,8 @@
 #pragma once
 #include "Adventure.h"
 namespace edw::adventure {
-enum class Use{Attack,Block,Tool,Food,Gear,Fire};
-inline Use useFor(int id){if(block(id))return Use::Block;if(toolFor(id))return Use::Tool;if(id==Berries)return Use::Food;if(gear(id))return Use::Gear;if(id==Campfire)return Use::Fire;return Use::Attack;}
+enum class Use{Attack,Block,Tool,Food,Gear,Fire,Artifact};
+inline Use useFor(int id){if(block(id))return Use::Block;if(toolFor(id))return Use::Tool;if(id==Berries||items::consumable(id))return Use::Food;if(items::get(id))return Use::Artifact;if(gear(id))return Use::Gear;if(id==Campfire)return Use::Fire;return Use::Attack;}
 inline float meleeDamage(int id){return id==Sword?5.f:toolFor(id)||id==Empty?1.f:.5f;}
 struct MiningStroke{
  voxel::Hit first{};bool exhausted=true;

@@ -1,6 +1,7 @@
 #pragma once
 #include "World.h"
 #include "CombatCore.h"
+#include "ItemArchitecture.h"
 #include <functional>
 namespace edw::adventure {
 enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount=26};
@@ -11,11 +12,11 @@ inline bool gear(int id){if(id<GearBase||id>=GearBase+17*8192)return false;int v
 inline int gearSlot(int id){return (id-GearBase)/8192;}
 inline int gearVariant(int id){return (id-GearBase)%8192/10;}
 inline int gearColor(int id){return (id-GearBase)%10;}
-inline bool validItem(int id){return (id>=0&&id<ItemCount&&id!=voxel::Bedrock)||gear(id);}
+inline bool validItem(int id){return (id>=0&&id<ItemCount&&id!=voxel::Bedrock)||gear(id)||items::valid(id);}
 inline constexpr const char* categories[]={"TODOS","BLOQUES","COMIDAS","ARMAS","HERRAMIENTAS","EQUIPO"};
 inline bool block(int id){return id>0&&voxel::validBlock(id)&&id!=voxel::Bedrock;}
 inline int category(int id){return gear(id)?Equipment:block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
-inline const char* name(int id){if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(voxel::validBlock(id))return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
+inline const char* name(int id){if(auto d=items::get(id))return d->name;if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(voxel::validBlock(id))return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
 inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:id==Campfire?(t.campfireAvailable?1:0):0;}
 inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&!gear(id)&&(id==Campfire?t.campfireAvailable:(t.creative||count(t,id)>0));}
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
@@ -28,9 +29,9 @@ struct Bag {
  std::array<int,Slots> hot{Empty,Empty,voxel::Grass,voxel::Stone,Pick,Sword,Magic,Berries,Campfire};
  static constexpr int BagSize=18,MaxBags=5;
  std::array<int,BagSize*MaxBags> storage{};int backpacks=1;
- int selected=2,tab=All,pending=0,page=0;float shown=0;std::unordered_map<int,int> equipment;
- int units(const voxel::Terrain& t,int id)const{if(!gear(id))return int(count(t,id));auto it=equipment.find(id);return it==equipment.end()?0:it->second;}
- int usable(const voxel::Terrain& t,int id)const{return gear(id)?(units(t,id)>0?id:Empty):heldItem(t,id);}
+ int selected=2,tab=All,pending=0,page=0;float shown=0;std::unordered_map<int,int> equipment;items::Inventory rpgItems;
+ int units(const voxel::Terrain& t,int id)const{if(items::get(id))return rpgItems.count(id);if(!gear(id))return int(count(t,id));auto it=equipment.find(id);return it==equipment.end()?0:it->second;}
+ int usable(const voxel::Terrain& t,int id)const{return items::get(id)?(rpgItems.count(id)>0&&!rpgItems.equipped(id)?id:Empty):gear(id)?(units(t,id)>0?id:Empty):heldItem(t,id);}
  void collect(int id,int n=1){if(gear(id)&&n>0)equipment[id]=std::min(999,equipment[id]+n);}
  int item()const{return hot[selected];}
  int held(const voxel::Terrain& t)const{return usable(t,item());}
@@ -40,26 +41,33 @@ struct Bag {
  void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
  void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
  void assign(int i,int id){if(i<0||i>=Slots||!validItem(id))return;hot[i]=id;select(i);pending=0;}
- void equipShortcut(int i,int id){if(i<0||i>=Slots||!validItem(id))return;if((id>=Pick&&id<=Magic)||id==Campfire){for(int j=0;j<Slots;++j)if(j!=i&&hot[j]==id)hot[j]=Empty;}assign(i,id);}
+ void equipShortcut(int i,int id){if(i<0||i>=Slots||!validItem(id))return;if((id>=Pick&&id<=Magic)||id==Campfire||id>=items::InstanceBase){for(int j=0;j<Slots;++j)if(j!=i&&hot[j]==id)hot[j]=Empty;}assign(i,id);}
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);if(tab==All||tab==Equipment){std::vector<int> g;for(auto [id,n]:equipment)if(n>0)g.push_back(id);std::sort(g.begin(),g.end());v.insert(v.end(),g.begin(),g.end());}return v;}
  bool addBackpack(){if(backpacks>=MaxBags)return false;++backpacks;return true;}
  bool validStorage(int i)const{return i>=0&&i<backpacks*BagSize;}
  bool swapStorage(int a,int b){if(!validStorage(a)||!validStorage(b))return false;std::swap(storage[a],storage[b]);return true;}
  int storageIndex(int id)const{for(int i=0;i<backpacks*BagSize;++i)if(storage[i]==id)return i;return -1;}
  void syncStorage(const voxel::Terrain& t){
-    auto owned=[&](int id){return gear(id)?units(t,id)>0:available(t,id);};
+    auto owned=[&](int id){return items::get(id)?rpgItems.count(id)>0&&!rpgItems.equipped(id):gear(id)?units(t,id)>0:available(t,id);};
     std::unordered_set<int> present;for(auto& id:storage){if(!id||!owned(id)||!present.insert(id).second)id=Empty;}
     auto add=[&](int id){if(!owned(id)||present.contains(id))return;auto end=storage.begin()+backpacks*BagSize;auto it=std::find(storage.begin(),end,Empty);if(it==end){if(!addBackpack())return;it=end;}*it=id;present.insert(id);};
-    for(int id=1;id<ItemCount;++id)add(id);std::vector<int> ordered;for(auto [id,n]:equipment)if(n>0)ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);
+    for(int id=1;id<ItemCount;++id)add(id);std::vector<int> ordered;for(auto [id,n]:equipment)if(n>0)ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);ordered.clear();for(auto [id,n]:rpgItems.stock)if(n>0&&!rpgItems.equipped(id))ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);
+ }
+ bool grantRpg(const voxel::Terrain& t,int id,int n=1){
+    auto d=items::get(id);if(!d||n<=0)return false;if(d->kind==items::Kind::Currency)return rpgItems.grant(id,n);
+    syncStorage(t);int free=0;for(int x:storage)if(!x)++free;
+    int needed=items::unique(d->kind)?n:rpgItems.count(id)?0:1;
+    if(needed>free)return false;
+    return rpgItems.grant(id,n);
  }
  bool replaceClothing(int next,int previous){if(!gear(next)||next==previous)return false;auto i=equipment.find(next);if(i==equipment.end()||i->second<=0)return false;if(--i->second==0)equipment.erase(i);if(gear(previous))collect(previous);return true;}
- bool save(std::ostream& o)const{o<<"EDW_BAG_4 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)if(n>0)o<<id<<' '<<n<<'\n';o<<backpacks;for(int id:storage)o<<' '<<id;o<<'\n';return bool(o);}
+ bool save(std::ostream& o)const{o<<"EDW_BAG_5 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)if(n>0)o<<id<<' '<<n<<'\n';o<<backpacks;for(int id:storage)o<<' '<<id;o<<'\n';return rpgItems.save(o);}
  bool load(std::istream& i){std::string tag;int s;std::array<int,Slots> a{};if(!(i>>tag>>s))return false;
    if(tag=="EDW_BAG_1"){if(s<0||s>=8)return false;std::array<int,8> old{};for(int& n:old)if(!(i>>n)||n<0||n>=Campfire||n==voxel::Bedrock)return false;
      // Old shortcuts were not equipped hands. Keep the selected item and six others.
      int skip=s==7?6:7;int j=2;int translated=2;for(int k=0;k<8;++k)if(k!=skip){if(k==s)translated=j;a[j++]=old[k];}s=translated;
-   }else if(tag=="EDW_BAG_2"||tag=="EDW_BAG_3"||tag=="EDW_BAG_4"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||!validItem(n))return false;}else return false;
-   std::unordered_map<int,int> g;if(tag=="EDW_BAG_3"||tag=="EDW_BAG_4"){size_t count;if(!(i>>count)||count>10000)return false;for(size_t j=0;j<count;++j){int id,n;if(!(i>>id>>n)||!gear(id)||n<=0||n>999)return false;g[id]=n;}}std::array<int,BagSize*MaxBags> cells{};int bags=1;if(tag=="EDW_BAG_4"){if(!(i>>bags)||bags<1||bags>MaxBags)return false;for(auto& id:cells)if(!(i>>id)||!validItem(id))return false;}equipment=std::move(g);hot=a;selected=s;storage=cells;backpacks=bags;return true;}
+   }else if(tag=="EDW_BAG_2"||tag=="EDW_BAG_3"||tag=="EDW_BAG_4"||tag=="EDW_BAG_5"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||!validItem(n))return false;}else return false;
+   std::unordered_map<int,int> g;if(tag=="EDW_BAG_3"||tag=="EDW_BAG_4"||tag=="EDW_BAG_5"){size_t count;if(!(i>>count)||count>10000)return false;for(size_t j=0;j<count;++j){int id,n;if(!(i>>id>>n)||!gear(id)||n<=0||n>999)return false;g[id]=n;}}std::array<int,BagSize*MaxBags> cells{};int bags=1;if(tag=="EDW_BAG_4"||tag=="EDW_BAG_5"){if(!(i>>bags)||bags<1||bags>MaxBags)return false;for(auto& id:cells)if(!(i>>id)||!validItem(id))return false;}items::Inventory itemData;if(tag=="EDW_BAG_5"&&!itemData.load(i))return false;for(int& id:a)if(items::get(id)&&(!itemData.count(id)||itemData.equipped(id)))id=0;for(int& id:cells)if(items::get(id)&&(!itemData.count(id)||itemData.equipped(id)))id=0;rpgItems=std::move(itemData);equipment=std::move(g);hot=a;selected=s;storage=cells;backpacks=bags;return true;}
 
 };
 inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI","REN","YUNA","KAITO","MEI","HARU"};return hostile?"SOMBRA ERRANTE":n[i%6];}
@@ -102,7 +110,7 @@ inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,fl
  }
  for(auto it=drops.begin();it!=drops.end();){auto& d=*it;
     if(d.age>1.f&&std::hypot(d.p.x-player.x,d.p.z-player.z)<1.35f&&std::abs(d.p.y-player.y)<1.8f){
-       if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}it=drops.erase(it);}
+       if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}else if(items::get(d.id)){if(!bag||!bag->grantRpg(t,d.id,int(d.units))){++it;continue;}}it=drops.erase(it);}
     else if(d.age>300)it=drops.erase(it);else ++it;
  }
 }
