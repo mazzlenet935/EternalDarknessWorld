@@ -1,5 +1,7 @@
 #pragma once
 #include "World.h"
+#include "CombatCore.h"
+#include <functional>
 namespace edw::adventure {
 enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount=26};
 enum Category:int {All,Blocks,Food,Weapons,Tools,Equipment};
@@ -70,13 +72,13 @@ inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
  for(float a:{-.25f,.25f})for(float b:{-.25f,.25f})for(float h:{.08f,.7f,1.4f})if(t.solidAt(x+a,y+h,z+b))return false;
  return true;
 }
-inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f){
+inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f,const std::function<void(size_t,float)>& onHit={}){
  for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];
    if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.respawn=0;}continue;}
-   auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f));if(m.hp<=0)continue;}m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
+   auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f)*(1.f-combat::percent(m.profile.stats().elementResist,80)));if(m.hp<=0)continue;}m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=chase?2.25f:.65f;
-   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-((armed(t,i)?3.5f:2.f)+m.profile.stats().damage-1.f)*100.f/(100.f+std::max(0.f,defense))*std::clamp(damageMultiplier,0.f,1.f));m.attack=1.1f;}}
+   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune&&t.health>0){float base=(armed(t,i)?3.5f:2.f)+m.profile.stats().damage-1.f;if(onHit)onHit(i,base);else{auto target=rpg::Progression{}.stats();target.defense=defense;auto hit=combat::resolve(base,combat::School::Physical,m.profile.stats(),target,{0,1,1,1},false,false,nullptr,100,1,damageMultiplier);t.health=std::max(0.f,t.health-hit.damage);}}m.attack=1.1f;}}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
       if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);

@@ -168,3 +168,9 @@ Optimización: descarte conservador de chunks, NPCs y objetos fuera del cono de 
 - Native SpiritualCore applies 9D base regeneration (1 Chi/s, 5 stamina/s) with attribute bonuses, existing cost and recovery-delay logic, and a five-second life recovery delay following injury. Survival only. Base health remains 20.
 - Rage accumulates from real damage inflicted/received (9D factors 0.02/0.5, 1.5x max health for normalization), auto-activates at 100 for ten seconds, giving +50% combat damage and 25% NPC damage reduction; cannot gain Rage from environmental hazards or extend an active Rage. Save includes current Rage and remaining time; death/reset/creative clear it.
 - K toggles cultivation while stationary, grounded and peaceful. Cultivation accelerates Chi/stamina restoration and healing; a rank gate requires at least 50% Chi and eight uninterrupted seconds, consumes 25% Chi and grants the original ascension rewards. Character Cultivar button starts the same ritual, never bypassing the gate. Movement, attack, damage, overlays and leaving survival interrupt it. The current visual posture uses the existing crouch with a Chi aura, not a new meditation clip.
+
+## 0.0.24 — Eternal Combat
+- Shared physical/Chi damage resolution for player and NPCs: precision, dodge, criticals, defense, penetration, resistance and Rage modifiers. Elemental damage schools are ready for future spells; liquid hazards use general elemental resistance.
+- Hold R in combat to guard against frontal physical attacks (110-degree arc); stamina and guard capacity absorb impacts, with parry, break and recovery. Armed NPCs can passively block frontal attacks between swings.
+- Inventory keeps the 3D scene visible behind the compact, slightly translucent artwork; simulation/actions remain suspended while inventory is open.
+- Combat feedback displays actual damage dealt, misses, blocks, parries and criticals. Existing loot, XP and save formats are preserved.

@@ -367,14 +367,14 @@ public:
     for(auto p:burned){burning.erase(p);auto b=get(p);if(b==Wood||b==Planks||b==Leaves||b==Door||b==Fence){recordDamage(p);set(p,Air);for(auto d:directions){I q=p+d;auto c=get(q);if(campContains(q)==campContains(p)&&(c==Wood||c==Planks||c==Leaves||c==Door||c==Fence))burning.try_emplace(q,clock+4.f);}}}
  }
  Block fluidAt(float x,float y,float z)const{I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};auto b=get(p);return liquid(b)&&y-p.y<fluidLevel(p)/8.f?b:Air;}
- bool survivalTick(float dt,float x,float y,float z,bool sprint=false){
+ bool survivalTick(float dt,float x,float y,float z,bool sprint=false,float elementResist=0){
     if(creative){hazardTime=0;hazardType=Air;return false;}hunger=std::max(0.f,hunger-dt*(sprint?.065f:.025f));
     if(hunger<=0)health=std::max(0.f,health-dt*.6f);
     auto a=fluidAt(x,y+.08f,z),b=fluidAt(x,y+.9f,z);
     Block contact=a==Acid||b==Acid?Acid:a==Lava||b==Lava?Lava:Air;
     if(contact!=Air){hazardTime=4;hazardType=contact;}else if(a==Water||b==Water){hazardTime=0;hazardType=Air;}
     float hazard=contact==Acid?6.f:contact==Lava?8.f:hazardTime>0?(hazardType==Acid?3.f:2.f):0.f;
-    health=std::max(0.f,health-dt*hazard);hazardTime=std::max(0.f,hazardTime-dt);return health<=0;
+    health=std::max(0.f,health-dt*hazard*(1.f-std::clamp(elementResist,0.f,80.f)*.01f));hazardTime=std::max(0.f,hazardTime-dt);return health<=0;
  }
  template<class Blocked> void tick(float dt,Blocked blocked){
     clock+=dt;tickFluids();float step=std::min(dt,.1f);for(auto& f:fragments){f.age+=dt;f.vy-=9.8f*step;float ny=f.y+f.vy*step;if(staticSolidAt(f.x,ny,f.z)){f.vy=std::abs(f.vy)*.22f;f.vx*=.45f;f.vz*=.45f;}else f.y=ny;f.x+=f.vx*step;f.z+=f.vz*step;}std::erase_if(fragments,[](const Fragment& f){return f.age>1.6f;});int budget=100,groupBudget=12;while(budget--&&!wakeQueue.empty()){
