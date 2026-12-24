@@ -2,7 +2,7 @@
 #include "Architecture.h"
 namespace edw::camp {
 using namespace architecture;
-inline bool same(const Cell& a,const Cell& b){return a.type==b.type&&a.bits==b.bits;}
+inline bool same(const Cell& a,const Cell& b){return a.type==b.type&&a.bits==b.bits&&a.acidEnergy==b.acidEnergy;}
 inline Cell natural(I p){Cell c;c.type=p.y==voxel::Bottom?voxel::Bedrock:p.y<5?(p.y==4?voxel::Grass:voxel::Stone):voxel::Air;if(c.type)c.bits.set();return c;}
 inline I shift(I p,I d){return p+d;}
 inline bool inRadius(I p,I center){float x=std::abs(p.x-center.x)+.5f,z=std::abs(p.z-center.z)+.5f;return x*x+z*z<=256.f;}
@@ -56,13 +56,13 @@ struct Camp {
  bool aimFire(const voxel::Terrain& t,Vec from,Vec dir,float range)const{
    if(!active||!firePlaced)return false;for(float d=0;d<range;d+=.05f){Vec p{from.x+dir.x*d,from.y+dir.y*d,from.z+dir.z*d};if(fireAt(p))return true;if(t.solidAt(p.x,p.y,p.z))return false;}return false;
  }
- static void cellOut(std::ostream& o,const Cell& c){o<<int(c.type)<<' '<<(c.bits.none()?"-":c.bits.all()?"+":c.bits.to_string())<<' ';}
- static bool cellIn(std::istream& i,Cell& c){int b;std::string s;if(!(i>>b>>s)||!voxel::validBlock(b)||b==voxel::Bedrock)return false;c.type=Block(b);if(s=="+")c.bits.set();else if(s=="-")c.bits.reset();else if(s.size()==voxel::Units&&s.find_first_not_of("01")==std::string::npos)c.bits=Mask(s);else return false;return (c.type==voxel::Air)==c.bits.none();}
- bool save(std::ostream& o)const{o<<"EDW_CAMP_2 "<<active<<' '<<visible<<' '<<center.x<<' '<<center.y<<' '<<center.z<<' '<<baseline.size()<<' '<<packed.size()<<' '<<firePlaced<<' '<<fire.x<<' '<<fire.y<<' '<<fire.z<<'\n';for(auto& [p,b]:baseline){o<<p.x<<' '<<p.y<<' '<<p.z<<' ';cellOut(o,b);o<<'\n';}for(auto& k:packed){o<<k.p.x<<' '<<k.p.y<<' '<<k.p.z<<' ';cellOut(o,k.before);cellOut(o,k.after);o<<'\n';}return stored.save(o);}
- bool load(std::istream& i,voxel::Terrain& t,Editor& e){std::string tag;size_t a,b;Camp n;if(!(i>>tag>>n.active>>n.visible>>n.center.x>>n.center.y>>n.center.z>>a>>b)||(tag!="EDW_CAMP_1"&&tag!="EDW_CAMP_2")||!voxel::inside(n.center)||n.center.y!=5||a>400000||b>400000)return false;
-  if(tag=="EDW_CAMP_2"){if(!(i>>n.firePlaced>>n.fire.x>>n.fire.y>>n.fire.z)||!voxel::inside(n.fire)||(n.firePlaced&&(!n.active||!inRadius(n.fire,n.center))))return false;}else{n.fire=n.center;n.firePlaced=n.active;}
+ static void cellOut(std::ostream& o,const Cell& c){o<<int(c.type)<<' '<<(c.bits.none()?"-":c.bits.all()?"+":c.bits.to_string())<<' '<<c.acidEnergy<<' ';}
+ static bool cellIn(std::istream& i,Cell& c,bool energy){int b;std::string s;if(!(i>>b>>s)||!voxel::validBlock(b)||b==voxel::Bedrock)return false;c.type=Block(b);if(s=="+")c.bits.set();else if(s=="-")c.bits.reset();else if(s.size()==voxel::Units&&s.find_first_not_of("01")==std::string::npos)c.bits=Mask(s);else return false;if(energy){if(!(i>>c.acidEnergy)||c.acidEnergy<0||c.acidEnergy>5*voxel::Units)return false;}else if(voxel::corrosive(c.type))c.acidEnergy=5*int(c.bits.count());return (c.type==voxel::Air)==c.bits.none();}
+ bool save(std::ostream& o)const{o<<"EDW_CAMP_3 "<<active<<' '<<visible<<' '<<center.x<<' '<<center.y<<' '<<center.z<<' '<<baseline.size()<<' '<<packed.size()<<' '<<firePlaced<<' '<<fire.x<<' '<<fire.y<<' '<<fire.z<<'\n';for(auto& [p,b]:baseline){o<<p.x<<' '<<p.y<<' '<<p.z<<' ';cellOut(o,b);o<<'\n';}for(auto& k:packed){o<<k.p.x<<' '<<k.p.y<<' '<<k.p.z<<' ';cellOut(o,k.before);cellOut(o,k.after);o<<'\n';}return stored.save(o);}
+ bool load(std::istream& i,voxel::Terrain& t,Editor& e){std::string tag;size_t a,b;Camp n;if(!(i>>tag>>n.active>>n.visible>>n.center.x>>n.center.y>>n.center.z>>a>>b)||(tag!="EDW_CAMP_1"&&tag!="EDW_CAMP_2"&&tag!="EDW_CAMP_3")||!voxel::inside(n.center)||n.center.y!=5||a>400000||b>400000)return false;
+  if(tag=="EDW_CAMP_2"||tag=="EDW_CAMP_3"){if(!(i>>n.firePlaced>>n.fire.x>>n.fire.y>>n.fire.z)||!voxel::inside(n.fire)||(n.firePlaced&&(!n.active||!inRadius(n.fire,n.center))))return false;}else{n.fire=n.center;n.firePlaced=n.active;}
   auto pos=[&](I& p){return bool(i>>p.x>>p.y>>p.z)&&voxel::inside(p)&&p.y>voxel::Bottom&&inRadius(p,n.center);};
-  for(size_t j=0;j<a;++j){I p;Cell c;if(!pos(p)||!cellIn(i,c))return false;n.baseline[p]=c;}for(size_t j=0;j<b;++j){Change k;if(!pos(k.p)||!cellIn(i,k.before)||!cellIn(i,k.after))return false;n.packed.push_back(k);}
+  for(size_t j=0;j<a;++j){I p;Cell c;if(!pos(p)||!cellIn(i,c,tag=="EDW_CAMP_3"))return false;n.baseline[p]=c;}for(size_t j=0;j<b;++j){Change k;if(!pos(k.p)||!cellIn(i,k.before,tag=="EDW_CAMP_3")||!cellIn(i,k.after,tag=="EDW_CAMP_3"))return false;n.packed.push_back(k);}
   bool ok=n.stored.load(i,t);e.mark(t);e.syncPanels(t);if(!ok)return false;*this=std::move(n);sync(t);return true;
  }
 };
@@ -74,8 +74,8 @@ inline bool brush(voxel::Terrain& t,Editor& e,Prism q,Block material,bool remove
  for(int z=q.lo.z/16;z<q.hi.z/16;++z)for(int y=q.lo.y/16;y<q.hi.y/16;++y)for(int x=q.lo.x/16;x<q.hi.x/16;++x){I p{x,y,z};
   if(!voxel::inside(p)||p.y<=voxel::Bottom||!t.campContains(p))return false;
   if(remove&&sphere){auto axis=[](int p,int lo,int hi){return (2*(p+.5f)*16-lo-hi)/(hi-lo);};float a=axis(x,q.lo.x,q.hi.x),b=axis(y,q.lo.y,q.hi.y),c=axis(z,q.lo.z,q.hi.z);if(a*a+b*b+c*c>1.f)continue;}
-  Cell old=readCell(t,p);if(remove){if(old.type==voxel::Air||old.type==voxel::Bedrock)continue;if(!t.creative)stock[old.type]+=voxel::liquid(old.type)?int(old.bits.count()):voxel::recovered(int(old.bits.count()));changes.push_back({p,{}});}
-  else{if(material==voxel::Air||material==voxel::Bedrock||!voxel::validBlock(material)||old.type!=voxel::Air)continue;Cell next{material,{}};next.bits.set();if(blocked(t,p,next.bits,player))return false;cost+=voxel::Units;changes.push_back({p,next});}
+  Cell old=readCell(t,p);if(remove){if(old.type==voxel::Air||old.type==voxel::Bedrock||voxel::liquid(old.type))continue;if(!t.creative)stock[old.type]+=voxel::liquid(old.type)?int(old.bits.count()):voxel::recovered(int(old.bits.count()));changes.push_back({p,{}});}
+  else{if(material==voxel::Air||material==voxel::Bedrock||!voxel::validBlock(material)||old.type!=voxel::Air)continue;Cell next{material,{}};next.bits.set();if(voxel::corrosive(material))next.acidEnergy=5*voxel::Units;if(blocked(t,p,next.bits,player))return false;cost+=voxel::Units;changes.push_back({p,next});}
  }
  if(changes.empty()||(!remove&&!t.creative&&stock[material]<cost))return false;if(dry)return true;
  if(!remove&&!t.creative)stock[material]-=cost;

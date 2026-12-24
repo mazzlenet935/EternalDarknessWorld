@@ -28,6 +28,7 @@ inline int local(int x){return x-floorDiv(x)*16;}
 inline int idx(int x,int y,int z){return x+16*y+256*z;}
 inline bool inside(I p){return p.x>=Min&&p.x<Max&&p.z>=Min&&p.z<Max&&p.y>=Bottom&&p.y<=Top;}
 inline bool liquid(Block b){return b==Water||b==Lava||b==Acid;}
+inline bool corrosive(Block b){return b==Lava||b==Acid;}
 inline bool solid(Block b){return b!=Air&&!liquid(b)&&b!=Leaves;}
 inline const char* names[]={"AIRE","GRASS BLOCK","TIERRA","STONE","MADERA","HOJAS","ARENA","LADRILLO","CRISTAL","AGUA","BEDROCK","TABLONES","CAMINO","NIEVE","ARCILLA","LAVA","PUERTA","VALLA","","","","","","","","ACIDO"};
 inline float hardness(Block b){switch(b){case Stone:return 1.5f;case Brick:return 2.6f;case Grass:return .6f;case Wood:case Planks:return 1.2f;case Glass:return .45f;case Bedrock:return 1e6f;default:return .65f;}}
@@ -37,7 +38,7 @@ inline MaterialProfile profile(Block b){
  switch(b){case Stone:case Brick:return {hardness(b),2.6f,.9f,.5f,.35f};case Wood:case Planks:return {hardness(b),.7f,.85f,.55f,.25f};case Sand:return {hardness(b),1.6f,.12f,.02f,.9f};case Glass:return {hardness(b),2.5f,.6f,.35f,.95f};case Grass:case Dirt:return {hardness(b),1.5f,.3f,.2f,.65f};default:return {hardness(b),1.6f,.55f,.35f,.45f};}
 }
 struct Fragment {float x,y,z,vx,vy,vz,age,scale;Block type;};
-struct AcidDrop {I micro;float life;};
+struct AcidDrop {I micro;float life;Block type=Acid;};
 struct MatterParticle {std::array<float,3> position;float age,duration;Block type;bool outgoing;};
 struct AssistPoint {float yaw,pitch;I micro;};
 inline I microPosition(int n){return {n%16,(n/16)%16,n/256};}
@@ -71,6 +72,8 @@ public:
  // A set bit means solid matter; unmodified blocks use no per-cell allocation.
  std::unordered_map<I,std::bitset<Units>,Hash> matter;
  std::unordered_map<I,uint8_t,Hash> fluid;
+ std::unordered_map<I,int,Hash> acidPower;
+ int corrosion(I p)const{auto it=acidPower.find(p);return it==acidPower.end()?0:it->second;}
  std::unordered_map<I,float,Hash> fluidDue,burning;
  std::unordered_map<I,float,Hash> stability,critical;
  std::unordered_map<I,Repair,Hash> repairs;
@@ -96,9 +99,9 @@ public:
  }
  void dirty(I p){auto c=chunk(p);if(auto it=chunks.find(c);it!=chunks.end())it->second.dirty=true;for(auto d:directions){auto q=chunk(p+d);if(q!=c)if(auto it=chunks.find(q);it!=chunks.end())it->second.dirty=true;}}
  void raw(I p,Block b){if(!inside(p))return;auto key=chunk(p);auto it=chunks.find(key);if(it==chunks.end()){if(!b)return;it=chunks.try_emplace(key).first;}auto& c=it->second;auto& a=c.cells[index(p)];if(a==b)return;c.count+=(b!=Air)-(a!=Air);a=b;c.dirty=true;dirty(p);}
- void enqueue(I p){if(!inside(p)||get(p)==Air)return;if(liquid(get(p))){fluidDue.try_emplace(p,clock+(get(p)==Water||get(p)==Acid?.2f:1.f));return;}if(queued.insert(p).second)wakeQueue.push_back(p);}
+ void enqueue(I p){if(!inside(p)||get(p)==Air)return;if(liquid(get(p))){fluidDue.try_emplace(p,clock+(get(p)==Water?.1f:get(p)==Acid?.2f:.5f));return;}if(queued.insert(p).second)wakeQueue.push_back(p);}
  void wake(I p){for(int y=0;y<=20;++y){I q=p+I{0,y,0};if(y>1&&get(q)==Air)break;enqueue(q);for(auto d:directions)enqueue(q+d);}}
- void set(I p,Block b){if(!inside(p)||get(p)==Bedrock||b==Bedrock)return;raw(p,b);matter.erase(p);fluid.erase(p);fluidDue.erase(p);burning.erase(p);if(liquid(b))fluid[p]=8;altered.insert(p);stability.erase(p);critical.erase(p);wake(p);}
+ void set(I p,Block b){if(!inside(p)||get(p)==Bedrock||b==Bedrock)return;raw(p,b);matter.erase(p);fluid.erase(p);fluidDue.erase(p);burning.erase(p);acidPower.erase(p);if(liquid(b))fluid[p]=8;if(corrosive(b))acidPower[p]=5*Units;altered.insert(p);stability.erase(p);critical.erase(p);wake(p);}
  uint32_t hash(int x,int z)const{uint32_t h=uint32_t(x)*374761393u+uint32_t(z)*668265263u+seed*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
  float noise(float x,float z,int s)const{int a=int(std::floor(x/s)),b=int(std::floor(z/s));float u=x/s-a,v=z/s-b;u=u*u*(3-2*u);v=v*v*(3-2*v);auto r=[&](int i,int j){return float(hash(i,j)&65535)/65535;};return (r(a,b)*(1-u)+r(a+1,b)*u)*(1-v)+(r(a,b+1)*(1-u)+r(a+1,b+1)*u)*v;}
  static constexpr int SurfaceY=4;
@@ -106,7 +109,7 @@ public:
  int elevation(int,int)const{return SurfaceY+1;}
  Block surface(int,int)const{return Grass;}
  void generate(uint32_t s=12345){
-    seed=s;creative=false;hazardTime=0;hazardType=Air;campActive=false;campfireAvailable=true;chunks.clear();matter.clear();fluid.clear();fluidDue.clear();burning.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();fragments.clear();transfers.clear();acidDrops.clear();
+    seed=s;creative=false;hazardTime=0;hazardType=Air;campActive=false;campfireAvailable=true;chunks.clear();matter.clear();fluid.clear();acidPower.clear();fluidDue.clear();burning.clear();altered.clear();stability.clear();critical.clear();queued.clear();wakeQueue.clear();mobs.clear();repairs.clear();architectural.clear();dynamicBoxes.clear();fragments.clear();transfers.clear();acidDrops.clear();
     // Flat world: exactly 36 horizontal columns, with independently allocated vertical chunks.
     for(int cz=-3;cz<3;++cz)for(int cx=-3;cx<3;++cx)
       for(int cy=floorDiv(Bottom);cy<=floorDiv(SurfaceY);++cy){
@@ -199,6 +202,7 @@ public:
  }
  bool precisionMine(const Hit& h,PrecisionBrush brush){
     if(!h.hit||h.type==Air||h.type==Bedrock||liquid(h.type)||get(h.cell)!=h.type)return false;
+    if(creative){repairs.erase(h.cell);set(h.cell,Air);return true;}
     brush.size=std::clamp(brush.size,1,16);auto it=matter.find(h.cell);auto mask=it==matter.end()?std::bitset<Units>{}.set():it->second;
     std::vector<int> removed;for(int n=0;n<Units;++n)if(mask[n]&&brush.contains(h,microPosition(n)))removed.push_back(n);
     return removeMatter(h.cell,h.type,mask,removed,true,false);
@@ -272,8 +276,8 @@ public:
        if(liquid(current)){int remaining=fluidLevel(p),capacity=0;std::vector<I> dest;
          for(auto d:{I{0,1,0},I{1,0,0},I{-1,0,0},I{0,0,1},I{0,0,-1}}){I q=p+d;if(inside(q)&&!campContains(q)&&(get(q)==Air||get(q)==current)){capacity+=8-fluidLevel(q);dest.push_back(q);}}
          if(capacity<remaining)continue;
-         for(auto q:dest){int v=fluidLevel(q),n=std::min(remaining,8-v);if(n){writeFluid(q,current,v+n);remaining-=n;}if(!remaining)break;}
-         writeFluid(p,current,0);current=Air;
+         for(auto q:dest){int v=fluidLevel(q),n=std::min(remaining,8-v);if(n){moveFluid(p,q,current,n);remaining-=n;}if(!remaining)break;}
+         current=Air;
        }
        if(current!=Air&&current!=r.type){repairs.erase(p);continue;}
        std::bitset<Units> mask;auto m=matter.find(p);if(current==r.type){if(m==matter.end())mask.set();else mask=m->second;}
@@ -296,27 +300,40 @@ public:
  }
  void writeFluid(I p,Block b,int n){
     if(!inside(p)||get(p)==Bedrock)return;n=std::clamp(n,0,8);
-    raw(p,n?b:Air);matter.erase(p);if(n)fluid[p]=uint8_t(n);else{fluid.erase(p);fluidDue.erase(p);}
+    raw(p,n?b:Air);matter.erase(p);if(!n||!corrosive(b))acidPower.erase(p);if(n)fluid[p]=uint8_t(n);else{fluid.erase(p);fluidDue.erase(p);}
     altered.insert(p);dirty(p);wake(p);
  }
+ void moveFluid(I p,I q,Block b,int amount){
+    int n=fluidLevel(p),v=fluidLevel(q);amount=std::clamp(amount,0,std::min(n,8-v));if(!amount)return;
+    int energy=corrosion(p),share=corrosive(b)?energy*amount/n:0,dest=corrosion(q);
+    writeFluid(q,b,v+amount);writeFluid(p,b,n-amount);
+    if(corrosive(b)){if(n>amount)acidPower[p]=energy-share;acidPower[q]=dest+share;}
+    unsigned phase=unsigned(clock*100.f);
+    for(int j=0;j<amount*5&&acidDrops.size()<4096;++j){unsigned h=hash(p.x*31+j+int(phase),p.z*17+p.y);int mx=int(h%16),mz=int((h>>8)%16);
+       acidDrops.push_back({{p.x*16+mx,p.y*16+(q.y<p.y?0:std::max(0,n*2-1)),p.z*16+mz},b==Water?.5f:1.5f,b});}
+ }
  // Corrosion advances one exposed microvoxel per column, in staggered droplets.
- void corrodeFace(I source,I target,I direction,int level){
-    auto b=get(target);if(!solid(b)||b==Bedrock)return;
+ bool corrodeFace(I source,I target,I direction,int level){
+    auto b=get(target),fluidType=get(source);if(!solid(b)||b==Bedrock)return false;
+    int limit=fluidType==Acid?std::min(24,corrosion(source)):fluidType==Lava?std::min(16,corrosion(source)):(b==Sand||b==Dirt||b==Grass||b==Path?1:0);if(!limit)return false;
     auto it=matter.find(target);auto mask=it==matter.end()?std::bitset<Units>{}.set():it->second;
     std::vector<int> removed;unsigned phase=unsigned(clock*5.f);int axis=direction.x?0:direction.y?1:2;
-    for(int k=0;k<256&&removed.size()<24;++k){unsigned j=(unsigned(k)*73u+hash(source.x+int(phase),source.z+source.y))%256u;int u=j%16,v=j/16;
+    for(int k=0;k<256&&int(removed.size())<limit;++k){unsigned j=(unsigned(k)*73u+hash(source.x+int(phase),source.z+source.y))%256u;int u=j%16,v=j/16;
       if(axis!=1&&u>=level*2)continue;
       for(int depth=0;depth<16;++depth){int a=(direction.x+direction.y+direction.z)<0?15-depth:depth;
         I m=axis==0?I{a,u,v}:axis==1?I{u,a,v}:I{v,u,a};int n=idx(m.x,m.y,m.z);if(!mask[n])continue;
         // Different columns are etched at different times; avoid uniform layers.
         if((hash(target.x*16+m.x+int(phase),target.z*16+m.z+target.y*31+m.y)&3u)==0)break;
-        removed.push_back(n);if(acidDrops.size()<4096)acidDrops.push_back({{target.x*16+m.x,target.y*16+m.y,target.z*16+m.z},1.5f+float(j%7)*.1f});break;
+        removed.push_back(n);if(acidDrops.size()<4096)acidDrops.push_back({{target.x*16+m.x,target.y*16+m.y,target.z*16+m.z},1.5f+float(j%7)*.1f,fluidType});break;
       }
     }
-    removeMatter(target,b,mask,removed,false,false,false);
+    if(corrosive(fluidType))acidPower[source]-=int(removed.size());
+    bool changed=removeMatter(target,b,mask,removed,false,false,false);
+    if(changed&&fluidType==Water)repairs.erase(target); // erosion is permanent on natural soft soil
+    return changed;
  }
  void tickAcidDrops(float dt){
-    for(auto& a:acidDrops){a.life-=dt;for(int k=0;k<2;++k){I g=a.micro+I{0,-1,0},p{floorDiv(g.x),floorDiv(g.y),floorDiv(g.z)},from{floorDiv(a.micro.x),floorDiv(a.micro.y),floorDiv(a.micro.z)};if(!inside(p)||campContains(p)!=campContains(from)||occupied(p,{local(g.x),local(g.y),local(g.z)}))break;a.micro=g;}}
+    for(auto& a:acidDrops){a.life-=dt;for(int k=0;k<(a.type==Water?5:a.type==Lava?1:2);++k){I g=a.micro+I{0,-1,0},p{floorDiv(g.x),floorDiv(g.y),floorDiv(g.z)},from{floorDiv(a.micro.x),floorDiv(a.micro.y),floorDiv(a.micro.z)};if(!inside(p)||campContains(p)!=campContains(from)||occupied(p,{local(g.x),local(g.y),local(g.z)}))break;a.micro=g;}}
     std::erase_if(acidDrops,[](auto& a){return a.life<=0;});
  }
  void stepFluid(I p){
@@ -325,19 +342,19 @@ public:
     I below=p+I{0,-1,0};
     auto react=[&](I q){Block other=get(q);if(liquid(other)&&other!=b){if(b!=Water||other!=Water){set(q,Stone);return true;}}return false;};
     if(permissible(below)){
-      if(get(below)==Air||get(below)==b){int v=fluidLevel(below),move=std::min(b==Acid?1:n,8-v);if(move){writeFluid(below,b,v+move);writeFluid(p,b,n-move);return;}}
+      if(get(below)==Air||get(below)==b){int v=fluidLevel(below),move=std::min(b==Water?2:1,std::min(n,8-v));if(move){moveFluid(p,below,b,move);return;}}
       else react(below);
     }
-    if(b==Acid&&permissible(below)&&solid(get(below))&&get(below)!=Bedrock){
+    if(permissible(below)&&solid(get(below))&&get(below)!=Bedrock&&(corrosive(b)&&corrosion(p)>0)){
       corrodeFace(p,below,{0,-1,0},n);enqueue(p);return;
     }
     std::array<I,4> sides={p+I{-1,0,0},p+I{1,0,0},p+I{0,0,-1},p+I{0,0,1}};
     std::sort(sides.begin(),sides.end(),[&](I a,I c){return fluidLevel(a)<fluidLevel(c);});
-    for(auto q:sides){if(!permissible(q)||react(q))continue;Block old=get(q);if(old!=Air&&old!=b)continue;int v=fluidLevel(q);if(n-v>=2){writeFluid(q,b,v+1);writeFluid(p,b,--n);}}
+    for(auto q:sides){if(!permissible(q)||react(q))continue;Block old=get(q);if(old!=Air&&old!=b)continue;int v=fluidLevel(q);if(n-v>=2){moveFluid(p,q,b,1);--n;}}
     // Lava ignites wood, acid corrodes adjacent exposed matter; never consume bedrock.
     bool active=false;for(auto d:directions){I q=p+d;if(!permissible(q))continue;Block old=get(q);
-      if(b==Lava&&(old==Wood||old==Planks||old==Leaves||old==Door||old==Fence)){burning.try_emplace(q,clock+3.f);}
-      if(b==Acid&&d.y==0&&solid(old)&&old!=Bedrock){active=true;corrodeFace(p,q,d,n);}
+      
+      if((d.y==0||(b==Water&&d.y==-1))&&solid(old)&&old!=Bedrock){if(!corrosive(b)||corrosion(p)>0)active|=corrodeFace(p,q,d,n);}
     }
     if(active)enqueue(p);
  }
@@ -363,7 +380,7 @@ public:
       I p=wakeQueue.front();wakeQueue.pop_front();queued.erase(p);Block b=get(p);if(b==Air||b==Bedrock)continue;
       if(liquid(b)){enqueue(p);continue;}
       I below=p+I{0,-1,0};if(b==Sand&&(get(below)==Air||liquid(get(below)))&&inside(below)&&campContains(p)==campContains(below)){
-        auto m=matter.find(p);std::bitset<Units> copy;if(m!=matter.end())copy=m->second;bool partial=m!=matter.end();Block displaced=get(below);int level=fluidLevel(below);set(below,b);if(partial)matter[below]=copy;if(liquid(displaced))writeFluid(p,displaced,level);else set(p,Air);continue;
+        auto m=matter.find(p);std::bitset<Units> copy;if(m!=matter.end())copy=m->second;bool partial=m!=matter.end();Block displaced=get(below);int level=fluidLevel(below);int charge=corrosion(below);set(below,b);if(partial)matter[below]=copy;if(liquid(displaced)){writeFluid(p,displaced,level);if(corrosive(displaced))acidPower[p]=charge;}else set(p,Air);continue;
       }
       if(architectural.contains(p)){critical.erase(p);continue;}
       if(!solid(b)||(!altered.contains(p)&&!matter.contains(p)&&p.y<elevation(p.x,p.z)-2))continue;
@@ -399,16 +416,16 @@ public:
     c.dirty=false;
  }
  bool save(std::ostream& out)const{
-    out<<std::setprecision(9)<<"EDW_FLAT_3 "<<seed<<' '<<clock<<' '<<creative<<' '<<health<<' '<<hunger<<' '<<xp<<' '<<food<<' '<<altered.size()<<'\n';for(auto n:stock)out<<n<<' ';out<<'\n';
-    for(auto p:altered){out<<p.x<<' '<<p.y<<' '<<p.z<<' '<<int(get(p))<<' ';auto m=matter.find(p);out<<(m==matter.end()?"-":m->second.to_string())<<' '<<(fluid.contains(p)?int(fluid.at(p)):0)<<'\n';}
+    out<<std::setprecision(9)<<"EDW_FLAT_4 "<<seed<<' '<<clock<<' '<<creative<<' '<<health<<' '<<hunger<<' '<<xp<<' '<<food<<' '<<altered.size()<<'\n';for(auto n:stock)out<<n<<' ';out<<'\n';
+    for(auto p:altered){out<<p.x<<' '<<p.y<<' '<<p.z<<' '<<int(get(p))<<' ';auto m=matter.find(p);out<<(m==matter.end()?"-":m->second.to_string())<<' '<<(fluid.contains(p)?int(fluid.at(p)):0)<<' '<<corrosion(p)<<'\n';}
     out<<repairs.size()<<'\n';for(const auto& [p,r]:repairs)out<<p.x<<' '<<p.y<<' '<<p.z<<' '<<int(r.type)<<' '<<std::max(0.f,r.due-clock)<<' '<<r.mask.to_string()<<'\n';return bool(out);
  }
- bool load(std::istream& in){std::string tag;uint32_t s;float time,hp,hn,experience;int foods;bool mode;size_t count;if(!(in>>tag>>s>>time>>mode>>hp>>hn>>experience>>foods>>count)||(tag!="EDW_FLAT_1"&&tag!="EDW_FLAT_2"&&tag!="EDW_FLAT_3")||!std::isfinite(time)||!std::isfinite(hp)||!std::isfinite(hn)||!std::isfinite(experience)||count>Side*Side*501u)return false;
-    std::array<int64_t,StockSize> inv{};for(int j=0;j<(tag=="EDW_FLAT_3"?StockSize:18);++j)if(!(in>>inv[j])||inv[j]<0)return false;
-    if(tag!="EDW_FLAT_3")inv[Acid]=Units;
-    struct Change{I p;Block b;std::string mask;int level;};std::vector<Change> edits;for(size_t i=0;i<count;++i){I p;int b,level;std::string m;if(!(in>>p.x>>p.y>>p.z>>b>>m>>level)||!inside(p)||p.y==Bottom||!validBlock(b)||level<0||level>8||(m!="-"&&(m.size()!=Units||m.find_first_not_of("01")!=std::string::npos)))return false;edits.push_back({p,Block(b),std::move(m),level});}
+ bool load(std::istream& in){std::string tag;uint32_t s;float time,hp,hn,experience;int foods;bool mode;size_t count;if(!(in>>tag>>s>>time>>mode>>hp>>hn>>experience>>foods>>count)||(tag!="EDW_FLAT_1"&&tag!="EDW_FLAT_2"&&tag!="EDW_FLAT_3"&&tag!="EDW_FLAT_4")||!std::isfinite(time)||!std::isfinite(hp)||!std::isfinite(hn)||!std::isfinite(experience)||count>Side*Side*501u)return false;
+    std::array<int64_t,StockSize> inv{};for(int j=0;j<((tag=="EDW_FLAT_3"||tag=="EDW_FLAT_4")?StockSize:18);++j)if(!(in>>inv[j])||inv[j]<0)return false;
+    if(tag!="EDW_FLAT_3"&&tag!="EDW_FLAT_4")inv[Acid]=Units;
+    struct Change{I p;Block b;std::string mask;int level,charge;};std::vector<Change> edits;for(size_t i=0;i<count;++i){I p;int b,level;std::string m;if(!(in>>p.x>>p.y>>p.z>>b>>m>>level)||!inside(p)||p.y==Bottom||!validBlock(b)||level<0||level>8||(m!="-"&&(m.size()!=Units||m.find_first_not_of("01")!=std::string::npos)))return false;int charge=corrosive(Block(b))?5*Units*std::max(1,level)/8:0;if(tag=="EDW_FLAT_4"&&(!(in>>charge)||charge<0||charge>5*Units))return false;edits.push_back({p,Block(b),std::move(m),level,charge});}
     std::unordered_map<I,Repair,Hash> pending;
-    if(tag=="EDW_FLAT_2"||tag=="EDW_FLAT_3"){
+    if(tag=="EDW_FLAT_2"||tag=="EDW_FLAT_3"||tag=="EDW_FLAT_4"){
         size_t n;if(!(in>>n)||n>Side*Side*501u)return false;
         for(size_t i=0;i<n;++i){I p;int b;float remaining;std::string mask;
            if(!(in>>p.x>>p.y>>p.z>>b>>remaining>>mask)||!inside(p)||p.y==Bottom||b<=Air||!validBlock(b)||b==Bedrock||liquid(Block(b))||!std::isfinite(remaining)||remaining<0||remaining>RepairDelay+.1f||mask.size()!=Units||mask.find_first_not_of("01")!=std::string::npos)return false;
@@ -419,7 +436,7 @@ public:
         for(const auto& e:edits){Block natural=e.p.y==SurfaceY?Grass:e.p.y<SurfaceY?Stone:Air;
           if(natural!=Air&&(e.b==Air||(e.b==natural&&e.mask!="-"))){std::bitset<Units> full;full.set();pending.emplace(e.p,Repair{natural,full,time+RepairDelay});}}
     }
-    generate(s);clock=time;creative=mode;health=std::clamp(hp,0.f,20.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,experience);food=std::max(0,foods);stock=inv;for(auto& e:edits){set(e.p,e.b);if(liquid(e.b)&&e.level>0)fluid[e.p]=uint8_t(e.level);if(e.b!=Air&&e.mask!="-"){matter[e.p]=std::bitset<Units>(e.mask);dirty(e.p);}}repairs=std::move(pending);return true;
+    generate(s);clock=time;creative=mode;health=std::clamp(hp,0.f,20.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,experience);food=std::max(0,foods);stock=inv;for(auto& e:edits){set(e.p,e.b);if(liquid(e.b)&&e.level>0)fluid[e.p]=uint8_t(e.level);if(corrosive(e.b))acidPower[e.p]=e.charge;if(e.b!=Air&&e.mask!="-"){matter[e.p]=std::bitset<Units>(e.mask);dirty(e.p);}}repairs=std::move(pending);return true;
  }
 };
 }

@@ -56,7 +56,7 @@ inline std::vector<voxel::DynamicBox> panels(const Portal& u,float progress){
  float theta=progress*1.5707963f,offset=-wide*.5f+std::cos(theta)*wide*.5f,depth=std::sin(theta)*wide*.5f;
  return {{x+(along?offset:depth),y,z+(along?depth:offset),wide,h,.055f,along?-theta:theta-1.5707963f}};
 }
-struct Cell {Block type=voxel::Air;Mask bits{};};
+struct Cell {Block type=voxel::Air;Mask bits{};int acidEnergy=0;};
 using Cells=std::unordered_map<I,Cell,voxel::Hash>;
 inline bool coverage(const std::vector<Piece>& pieces,Cells& cells){
  for(const auto& p:pieces){if(!material(p.material))return false;
@@ -70,7 +70,7 @@ inline bool coverage(const std::vector<Piece>& pieces,Cells& cells){
    }
  }return true;
 }
-inline Cell readCell(const voxel::Terrain& t,I p){Cell c;c.type=t.get(p);if(voxel::liquid(c.type)){int level=t.fluidLevel(p)*2;for(int z=0;z<16;++z)for(int y=0;y<level;++y)for(int x=0;x<16;++x)c.bits.set(voxel::idx(x,y,z));}else if(c.type!=voxel::Air){auto it=t.matter.find(p);if(it==t.matter.end())c.bits.set();else c.bits=it->second;}return c;}
+inline Cell readCell(const voxel::Terrain& t,I p){Cell c;c.type=t.get(p);c.acidEnergy=t.corrosion(p);if(voxel::liquid(c.type)){int level=t.fluidLevel(p)*2;for(int z=0;z<16;++z)for(int y=0;y<level;++y)for(int x=0;x<16;++x)c.bits.set(voxel::idx(x,y,z));}else if(c.type!=voxel::Air){auto it=t.matter.find(p);if(it==t.matter.end())c.bits.set();else c.bits=it->second;}return c;}
 inline bool occupiedByPerson(I p,const Mask& mask,Vec at,float height=1.72f){
  for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x)if(mask.test(voxel::idx(x,y,z))){float X=p.x+x/16.f,Y=p.y+y/16.f,Z=p.z+z/16.f;
  if(X+1.f/16>at.x-.32f&&X<at.x+.32f&&Z+1.f/16>at.z-.32f&&Z<at.z+.32f&&Y+1.f/16>at.y+.035f&&Y<at.y+height)return true;}
@@ -92,7 +92,7 @@ struct Record {std::vector<Piece> before,after;std::vector<Patch> patches;std::a
 struct Editor{
  std::vector<Piece> pieces;std::vector<Record> undo,redo;std::string message;
  void mark(voxel::Terrain& t)const{t.architectural.clear();Cells c;if(coverage(pieces,c))for(auto& [p,v]:c)t.architectural.insert(p);}
- static void writeCell(voxel::Terrain& t,I p,const Cell& c,bool arch){t.raw(p,c.bits.any()?c.type:voxel::Air);t.matter.erase(p);if(c.bits.any()&&!c.bits.all())t.matter[p]=c.bits;t.repairs.erase(p);t.fluid.erase(p);t.altered.insert(p);t.critical.erase(p);t.stability.erase(p);if(arch)t.architectural.insert(p);else t.architectural.erase(p);t.dirty(p);t.wake(p);}
+ static void writeCell(voxel::Terrain& t,I p,const Cell& c,bool arch){t.raw(p,c.bits.any()?c.type:voxel::Air);t.matter.erase(p);if(c.bits.any()&&!c.bits.all())t.matter[p]=c.bits;t.repairs.erase(p);t.fluid.erase(p);t.acidPower.erase(p);if(voxel::corrosive(c.type))t.acidPower[p]=c.acidEnergy;t.altered.insert(p);t.critical.erase(p);t.stability.erase(p);if(arch)t.architectural.insert(p);else t.architectural.erase(p);t.dirty(p);t.wake(p);}
  bool transact(voxel::Terrain& t,std::vector<Piece> next,Vec player,bool dry=false){
    Cells old,newc;if(next.size()>256||!coverage(pieces,old)||!coverage(next,newc)){message="LIMITE O MATERIALES INCOMPATIBLES";return false;}
    Record r{pieces,next,{},t.stock,t.stock};std::unordered_set<I,voxel::Hash> keys;for(auto& [p,c]:old)keys.insert(p);for(auto& [p,c]:newc)keys.insert(p);

@@ -24,6 +24,8 @@ inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
  static constexpr int Slots=9;
  std::array<int,Slots> hot{Empty,Empty,voxel::Grass,voxel::Stone,Pick,Sword,Magic,Berries,Campfire};
+ static constexpr int BagSize=18,MaxBags=5;
+ std::array<int,BagSize*MaxBags> storage{};int backpacks=1;
  int selected=2,tab=All,pending=0,page=0;float shown=0;std::unordered_map<int,int> equipment;
  int units(const voxel::Terrain& t,int id)const{if(!gear(id))return int(count(t,id));auto it=equipment.find(id);return it==equipment.end()?0:it->second;}
  int usable(const voxel::Terrain& t,int id)const{return gear(id)?(units(t,id)>0?id:Empty):heldItem(t,id);}
@@ -37,13 +39,24 @@ struct Bag {
  void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
  void assign(int i,int id){if(i<0||i>=Slots||!validItem(id))return;hot[i]=id;select(i);pending=0;}
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);if(tab==All||tab==Equipment){std::vector<int> g;for(auto [id,n]:equipment)if(n>0)g.push_back(id);std::sort(g.begin(),g.end());v.insert(v.end(),g.begin(),g.end());}return v;}
- bool save(std::ostream& o)const{o<<"EDW_BAG_3 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)o<<id<<' '<<n<<'\n';return bool(o);}
+ bool addBackpack(){if(backpacks>=MaxBags)return false;++backpacks;return true;}
+ bool validStorage(int i)const{return i>=0&&i<backpacks*BagSize;}
+ bool swapStorage(int a,int b){if(!validStorage(a)||!validStorage(b))return false;std::swap(storage[a],storage[b]);return true;}
+ int storageIndex(int id)const{for(int i=0;i<backpacks*BagSize;++i)if(storage[i]==id)return i;return -1;}
+ void syncStorage(const voxel::Terrain& t){
+    auto owned=[&](int id){return gear(id)?units(t,id)>0:available(t,id);};
+    std::unordered_set<int> present;for(auto& id:storage){if(!id||!owned(id)||!present.insert(id).second)id=Empty;}
+    auto add=[&](int id){if(!owned(id)||present.contains(id))return;auto end=storage.begin()+backpacks*BagSize;auto it=std::find(storage.begin(),end,Empty);if(it==end){if(!addBackpack())return;it=end;}*it=id;present.insert(id);};
+    for(int id=1;id<ItemCount;++id)add(id);std::vector<int> ordered;for(auto [id,n]:equipment)if(n>0)ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);
+ }
+ bool replaceClothing(int next,int previous){if(!gear(next)||next==previous)return false;auto i=equipment.find(next);if(i==equipment.end()||i->second<=0)return false;if(--i->second==0)equipment.erase(i);if(gear(previous))collect(previous);return true;}
+ bool save(std::ostream& o)const{o<<"EDW_BAG_4 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)if(n>0)o<<id<<' '<<n<<'\n';o<<backpacks;for(int id:storage)o<<' '<<id;o<<'\n';return bool(o);}
  bool load(std::istream& i){std::string tag;int s;std::array<int,Slots> a{};if(!(i>>tag>>s))return false;
    if(tag=="EDW_BAG_1"){if(s<0||s>=8)return false;std::array<int,8> old{};for(int& n:old)if(!(i>>n)||n<0||n>=Campfire||n==voxel::Bedrock)return false;
      // Old shortcuts were not equipped hands. Keep the selected item and six others.
      int skip=s==7?6:7;int j=2;int translated=2;for(int k=0;k<8;++k)if(k!=skip){if(k==s)translated=j;a[j++]=old[k];}s=translated;
-   }else if(tag=="EDW_BAG_2"||tag=="EDW_BAG_3"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||!validItem(n))return false;}else return false;
-   std::unordered_map<int,int> g;if(tag=="EDW_BAG_3"){size_t count;if(!(i>>count)||count>10000)return false;for(size_t j=0;j<count;++j){int id,n;if(!(i>>id>>n)||!gear(id)||n<=0||n>999)return false;g[id]=n;}}equipment=std::move(g);hot=a;selected=s;return true;}
+   }else if(tag=="EDW_BAG_2"||tag=="EDW_BAG_3"||tag=="EDW_BAG_4"){if(s<0||s>=Slots)return false;for(int& n:a)if(!(i>>n)||!validItem(n))return false;}else return false;
+   std::unordered_map<int,int> g;if(tag=="EDW_BAG_3"||tag=="EDW_BAG_4"){size_t count;if(!(i>>count)||count>10000)return false;for(size_t j=0;j<count;++j){int id,n;if(!(i>>id>>n)||!gear(id)||n<=0||n>999)return false;g[id]=n;}}std::array<int,BagSize*MaxBags> cells{};int bags=1;if(tag=="EDW_BAG_4"){if(!(i>>bags)||bags<1||bags>MaxBags)return false;for(auto& id:cells)if(!(i>>id)||!validItem(id))return false;}equipment=std::move(g);hot=a;selected=s;storage=cells;backpacks=bags;return true;}
 
 };
 inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI","REN","YUNA","KAITO","MEI","HARU"};return hostile?"SOMBRA ERRANTE":n[i%6];}
