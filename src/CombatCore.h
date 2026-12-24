@@ -23,10 +23,16 @@ inline bool frontal(float yaw,float dx,float dz){
 }
 struct Result {float damage=0,guardCost=0,staminaCost=0;bool missed=false,critical=false,blocked=false,parried=false,guardBroken=false;};
 inline float percent(float n,float max=100){return std::clamp(n,0.f,max)*.01f;}
+inline float mitigate(float damage,School school,const rpg::Stats& d,float penetration){
+ bool physical=school==School::Physical,chi=school==School::Chi;
+ float defense=physical?d.defense:d.chiDefense;
+ float resist=physical?d.physicalResist:chi?d.chiResist:d.elementResist;
+ return damage*100.f/(100.f+std::max(0.f,defense)*(1.f-percent(penetration,90)))*(1.f-percent(resist,80));
+}
 inline Result resolve(float base,School school,const rpg::Stats& a,const rpg::Stats& d,Rolls roll,
                       bool front=false,bool guarding=false,Guard* guard=nullptr,float stamina=100.f,float outgoing=1.f,float incoming=1.f){
  Result r;if(base<=0||!std::isfinite(base))return r;
- bool physical=school==School::Physical,chi=school==School::Chi;
+ bool physical=school==School::Physical;
  float accuracy=physical?a.accuracy:85.f+a.chiAttack*.12f;
  float attack=physical?a.attack:a.chiAttack;
  float dodge=physical?d.dodge:d.chiDodge, dodgeRate=physical?d.dodgeRate:d.chiDodgeRate;
@@ -36,10 +42,7 @@ inline Result resolve(float base,School school,const rpg::Stats& a,const rpg::St
  r.critical=roll.critical<percent(crit-d.criticalResist,95);
  float damage=base*std::max(0.f,outgoing);
  if(r.critical)damage*=std::max(1.f,physical?a.criticalDamage:a.chiCriticalDamage);
- float defense=physical?d.defense:d.chiDefense;
- float resist=physical?d.physicalResist:chi?d.chiResist:d.elementResist;
- damage*=100.f/(100.f+std::max(0.f,defense)*(1.f-percent(a.penetration,90)));
- damage*=1.f-percent(resist,80);
+ damage=mitigate(damage,school,d,a.penetration);
  damage*=std::max(0.f,incoming);
  if(front&&physical){
    bool active=guarding&&guard&&guard->ready()&&stamina>=3;

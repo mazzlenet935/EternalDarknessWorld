@@ -25,7 +25,7 @@ inline int hitTarget(const World& w,bool magic,float yaw,float pitch,float charg
     return best;
 }
 struct MagicBolt {
-    Vec pos{},dir{};float remaining{},speed=20.f,radius=.38f,damage=7.f,visual=.14f;bool active=false,terrainImpact=false;int crater=4;bool hitMobs=true;
+    Vec pos{},dir{};float remaining{},speed=20.f,radius=.38f,damage=7.f,visual=.14f;bool active=false,terrainImpact=false;int crater=4;bool hitMobs=true;status::ProcList procs{};
     void fire(const World& w,float yaw,float pitch,float charge=0,int hand=0){
         pos={w.player.x,w.player.y+w.bodyHeight()*.72f,w.player.z};
         dir={std::sin(yaw)*std::cos(pitch),-std::sin(pitch),std::cos(yaw)*std::cos(pitch)};

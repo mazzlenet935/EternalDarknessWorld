@@ -182,3 +182,10 @@ Optimización: descarte conservador de chunks, NPCs y objetos fuera del cono de 
 - NPCs drop Yenes and hostile NPCs drop RPG loot; a one-time starter kit provides 100 Yenes, potions and three relics. Hold the hand click in peaceful mode for one second to use a potion, only if the corresponding resource is below maximum.
 - Creative test command: /giveitem 1-50 [1-99], in sheet order. The individual item catalog is registered; future quest, crafting, manual and artifact interactions are not implemented in this release.
 - EDW_BAG_5 persists RPG item instances, wallet, equipment and one-time starter flag; reads older formats 1–4.
+
+## 0.0.26 — Status Engine
+- Shared native status engine for players and NPCs: all 19 P23 effects, duration, source, potency, periodic ticks, stacking policies, cleanse, temporary control immunity, damage shields and life steal.
+- On Hit resolves only after actual damage; misses, parries and fully absorbed hits never proc. Blocks reduce proc chance; resistance mitigates chance and periodic damage. Sword bleed, charged unarmed stun, charged tool slow, Chi marks and equipped rune procs are integrated.
+- Lava burns, acid poisons, water extinguishes burning. Medkit removes bleeding when consumed successfully; Lotus elixir adds regeneration. Domination temporarily pacifies NPCs, not yet a companion AI.
+- Active player effects show name, remaining seconds and stacks; NPC effects show above their model with nameplates and bounded colored particles. Statuses and actors are saved in an appended backward-compatible world section and clear on death/reset.
+- Creative testing: /status <key> [seconds] [target], /status clear [target]. Use target to select the NPC under the crosshair. Keys: stun, root, silence, disarm, slow, confusion, bleed, poisoned, burn, weaken, vulnerable, chi_seal, exhaust, mark, dominated (NPC only), shield, regen, lifesteal, blind.

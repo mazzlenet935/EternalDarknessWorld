@@ -1,5 +1,6 @@
 #pragma once
 #include "RpgFoundation.h"
+#include "StatusEngine.h"
 #include <array>
 #include <bitset>
 #include <algorithm>
@@ -61,7 +62,7 @@ struct PrecisionBrush {
    if(!sphere)return true;float c=(size-1)*.5f,x=m.x-a.x-c,y=m.y-a.y-c,z=m.z-a.z-c;return x*x+y*y+z*z<=size*size*.25f;}
 };
 struct Repair{Block type;std::bitset<Units> mask;float due;};
-struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;rpg::Progression profile{};};
+struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;rpg::Progression profile{};status::State statuses{};};
 struct DynamicBox{float x,y,z,w,h,d,yaw;};
 inline bool intersects(const DynamicBox& b,float x,float y,float z,float r,float h){
  if(y+h<=b.y||y>=b.y+b.h)return false;float dx=x-b.x,dz=z-b.z,c=std::cos(b.yaw),s=std::sin(b.yaw),a=std::abs(c),k=std::abs(s);
@@ -367,13 +368,13 @@ public:
     for(auto p:burned){burning.erase(p);auto b=get(p);if(b==Wood||b==Planks||b==Leaves||b==Door||b==Fence){recordDamage(p);set(p,Air);for(auto d:directions){I q=p+d;auto c=get(q);if(campContains(q)==campContains(p)&&(c==Wood||c==Planks||c==Leaves||c==Door||c==Fence))burning.try_emplace(q,clock+4.f);}}}
  }
  Block fluidAt(float x,float y,float z)const{I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};auto b=get(p);return liquid(b)&&y-p.y<fluidLevel(p)/8.f?b:Air;}
- bool survivalTick(float dt,float x,float y,float z,bool sprint=false,float elementResist=0){
+ bool survivalTick(float dt,float x,float y,float z,bool sprint=false,float elementResist=0,bool statusHazards=false){
     if(creative){hazardTime=0;hazardType=Air;return false;}hunger=std::max(0.f,hunger-dt*(sprint?.065f:.025f));
     if(hunger<=0)health=std::max(0.f,health-dt*.6f);
     auto a=fluidAt(x,y+.08f,z),b=fluidAt(x,y+.9f,z);
     Block contact=a==Acid||b==Acid?Acid:a==Lava||b==Lava?Lava:Air;
     if(contact!=Air){hazardTime=4;hazardType=contact;}else if(a==Water||b==Water){hazardTime=0;hazardType=Air;}
-    float hazard=contact==Acid?6.f:contact==Lava?8.f:hazardTime>0?(hazardType==Acid?3.f:2.f):0.f;
+    float hazard=contact==Acid?6.f:contact==Lava?8.f:!statusHazards&&hazardTime>0?(hazardType==Acid?3.f:2.f):0.f;
     health=std::max(0.f,health-dt*hazard*(1.f-std::clamp(elementResist,0.f,80.f)*.01f));hazardTime=std::max(0.f,hazardTime-dt);return health<=0;
  }
  template<class Blocked> void tick(float dt,Blocked blocked){

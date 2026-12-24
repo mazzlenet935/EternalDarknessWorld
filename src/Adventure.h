@@ -76,17 +76,36 @@ inline void populate(voxel::Terrain& t){
  if(!t.mobs.empty())return;
  for(int i=0;i<12;++i){float a=i*6.2831853f/12,r=i<6?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
 }
+inline status::ProcList meleeProcs(int item,float charge){status::ProcList p;
+ if(item==Sword)p.add(status::Bleed,charge>.65f?.70f:.22f);
+ else if(item==Empty&&charge>.65f)p.add(status::Stun,.55f);
+ else if(toolFor(item)&&charge>.65f)p.add(status::Slow,.50f);
+ return p;}
+inline status::ProcList magicProcs(const items::Inventory& inv,float charge){status::ProcList p;p.add(status::Mark,charge>.65f?.75f:.30f);
+ // Equipped runes add one of each effect, not one roll per duplicated rune.
+ bool seal=false,slow=false,blind=false,vulnerable=false;for(int id:inv.worn){switch(items::index(id)){case 1:seal=true;break;case 39:slow=true;break;case 38:blind=true;break;case 49:vulnerable=true;break;default:break;}}
+ if(seal)p.add(status::ChiSeal,.35f);if(slow)p.add(status::Slow,.45f);if(blind)p.add(status::Blind,.30f);if(vulnerable)p.add(status::Vulnerable,.40f);return p;}
+inline bool saveActors(std::ostream& o,const voxel::Terrain& t,const status::State& player){
+ o<<"EDW_ACTORS_1 "<<t.mobs.size()<<'\n';if(!player.save(o))return false;
+ for(auto& m:t.mobs){o<<m.x<<' '<<m.y<<' '<<m.z<<' '<<m.phase<<' '<<m.hp<<' '<<int(m.kind)<<' '<<m.yaw<<' '<<m.attack<<' '<<m.respawn<<' '<<m.angry<<'\n';if(!m.profile.save(o)||!m.statuses.save(o))return false;}return bool(o);
+}
+inline bool loadActors(std::istream& i,voxel::Terrain& t,status::State& player){
+ std::string tag;size_t count;status::State p;if(!(i>>tag>>count)||tag!="EDW_ACTORS_1"||count>256||!p.load(i))return false;
+ std::vector<voxel::Mob> mobs;for(size_t k=0;k<count;++k){voxel::Mob m{};int kind;if(!(i>>m.x>>m.y>>m.z>>m.phase>>m.hp>>kind>>m.yaw>>m.attack>>m.respawn>>m.angry)||!std::isfinite(m.x)||!std::isfinite(m.y)||!std::isfinite(m.z)||!std::isfinite(m.phase)||!std::isfinite(m.hp)||!std::isfinite(m.yaw)||!std::isfinite(m.attack)||!std::isfinite(m.respawn)||m.x<voxel::Min||m.x>=voxel::Max||m.z<voxel::Min||m.z>=voxel::Max||m.y<voxel::Bottom||m.y>voxel::Top||m.hp<0||m.hp>10000||m.attack<0||m.respawn<0||m.respawn>21||(kind!=0&&kind!=3)||!m.profile.load(i)||!m.statuses.load(i))return false;m.kind=uint8_t(kind);m.hp=std::min(m.hp,m.profile.stats().healthMax);mobs.push_back(m);}
+ t.mobs=std::move(mobs);player=p;return true;
+}
 inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
  for(float a:{-.25f,.25f})for(float b:{-.25f,.25f})for(float h:{.08f,.7f,1.4f})if(t.solidAt(x+a,y+h,z+b))return false;
  return true;
 }
-inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f,const std::function<void(size_t,float)>& onHit={}){
+inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f,const std::function<void(size_t,float)>& onHit={},const std::function<void(size_t)>& onDotDefeat={},const std::function<void(const status::Step&)>& onDotDamage={}){
  for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];
-   if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.respawn=0;}continue;}
-   auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f)*(1.f-combat::percent(m.profile.stats().elementResist,80)));if(m.hp<=0)continue;}m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
-   float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
-   float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=chase?2.25f:.65f;
-   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune&&t.health>0){float base=(armed(t,i)?3.5f:2.f)+m.profile.stats().damage-1.f;if(onHit)onHit(i,base);else{auto target=rpg::Progression{}.stats();target.defense=defense;auto hit=combat::resolve(base,combat::School::Physical,m.profile.stats(),target,{0,1,1,1},false,false,nullptr,100,1,damageMultiplier);t.health=std::max(0.f,t.health-hit.damage);}}m.attack=1.1f;}}
+   if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.statuses.clear();m.respawn=0;}continue;}
+   auto tick=m.statuses.tick(dt,m.hp,m.profile.stats());if(tick.damage>0&&onDotDamage)onDotDamage(tick);if(m.hp<=0){m.statuses.clear();if(tick.lethalSource==status::Player&&onDotDefeat)onDotDefeat(i);continue;}
+   auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f)*(1.f-combat::percent(m.profile.stats().elementResist,80)));if(m.hp<=0){m.statuses.clear();continue;}if(fluid==voxel::Lava)m.statuses.apply(status::Burn,4,.8f,status::Environment,status::Policy::Refresh);else m.statuses.apply(status::Poison,6,.5f,status::Environment,status::Policy::Refresh);}else if(fluid==voxel::Water)m.statuses.remove(status::Burn);m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
+   float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=!m.statuses.has(status::Dominated)&&(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
+   float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=(chase?2.25f:.65f)*std::abs(m.statuses.movement());if(m.statuses.has(status::Confusion))angle+=3.14159265f;
+   if(chase&&dist<1.55f){speed=0;if(m.statuses.canAttack()&&m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune&&t.health>0){float base=(armed(t,i)&&m.statuses.canAttack()?3.5f:2.f)+m.profile.stats().damage-1.f;if(onHit)onHit(i,base);else{auto target=rpg::Progression{}.stats();target.defense=defense;auto hit=combat::resolve(base,combat::School::Physical,m.profile.stats(),target,{0,1,1,1},false,false,nullptr,100,1,damageMultiplier);t.health=std::max(0.f,t.health-hit.damage);}}m.attack=1.1f;}}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
       if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);
