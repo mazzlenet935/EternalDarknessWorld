@@ -44,13 +44,13 @@ struct Progression {
  }
  Stats stats()const{
   float S=float(attributes[Strength]-1),E=float(attributes[Essence]-1),W=float(attributes[Wisdom]-1),C=float(attributes[Constitution]-1),D=float(attributes[Dexterity]-1);
-  // Original P01 coefficients, adapted to the existing EDW 20 HP and regeneration baseline.
+  // Original P01 coefficients, original regeneration coefficients; EDW retains 20 base HP.
   return {1+S*.12f+D*.03f,10+D*.35f+S*.08f+W*.03f,85+D*.08f+W*.02f,2+D*.006f,3,
    2+S*.04f+D*.01f,2+D*.025f+W*.005f,C*.25f+S*.03f,C*.01f+S*.002f,D*.12f+W*.02f,D*.015f+W*.003f,
    C*.10f+S*.02f,C*.012f,D*.008f+S*.003f,S*.003f+D*.002f,
    E*.10f+W*.22f,W*.30f+E*.08f,1+W*.03f+E*.02f,W*.01f+D*.002f,W*.16f+E*.10f+C*.02f,W*.01f+E*.005f,W*.12f+D*.04f,W*.008f+D*.004f,
    C*.003f+W*.003f,20+C*.25f+S*.05f,.10f+C*.01f+S*.002f,
-   std::floor((100+E*5)*(1+(level-1)*.02f)+.0001f),11+E*.15f,100+C*2+D*.5f,19+C*.05f+D*.03f,
+   std::floor((100+E*5)*(1+(level-1)*.02f)+.0001f),1+E*.15f,100+C*2+D*.5f,5+C*.05f+D*.03f,
    S*.0015f+E*.001f,100+D*.03f,C*.01f,D*.10f+S*.03f,D*.01f+S*.01f,D*.02f,C*.006f+W*.004f,W*.02f+E*.01f};
  }
  bool save(std::ostream& o)const{

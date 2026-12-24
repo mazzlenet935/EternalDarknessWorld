@@ -38,6 +38,7 @@ struct Bag {
  void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
  void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
  void assign(int i,int id){if(i<0||i>=Slots||!validItem(id))return;hot[i]=id;select(i);pending=0;}
+ void equipShortcut(int i,int id){if(i<0||i>=Slots||!validItem(id))return;if((id>=Pick&&id<=Magic)||id==Campfire){for(int j=0;j<Slots;++j)if(j!=i&&hot[j]==id)hot[j]=Empty;}assign(i,id);}
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);if(tab==All||tab==Equipment){std::vector<int> g;for(auto [id,n]:equipment)if(n>0)g.push_back(id);std::sort(g.begin(),g.end());v.insert(v.end(),g.begin(),g.end());}return v;}
  bool addBackpack(){if(backpacks>=MaxBags)return false;++backpacks;return true;}
  bool validStorage(int i)const{return i>=0&&i<backpacks*BagSize;}
@@ -69,13 +70,13 @@ inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
  for(float a:{-.25f,.25f})for(float b:{-.25f,.25f})for(float h:{.08f,.7f,1.4f})if(t.solidAt(x+a,y+h,z+b))return false;
  return true;
 }
-inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0){
+inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f){
  for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];
    if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.respawn=0;}continue;}
    auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f));if(m.hp<=0)continue;}m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=chase?2.25f:.65f;
-   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-((armed(t,i)?3.5f:2.f)+m.profile.stats().damage-1.f)*100.f/(100.f+std::max(0.f,defense)));m.attack=1.1f;}}
+   if(chase&&dist<1.55f){speed=0;if(m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune)t.health=std::max(0.f,t.health-((armed(t,i)?3.5f:2.f)+m.profile.stats().damage-1.f)*100.f/(100.f+std::max(0.f,defense))*std::clamp(damageMultiplier,0.f,1.f));m.attack=1.1f;}}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
       if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);
