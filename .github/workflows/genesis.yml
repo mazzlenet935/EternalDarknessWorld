@@ -22,20 +22,25 @@ jobs:
         with:
           persist-credentials: false
       - name: Restore and verify native identity assets
-        shell: powershell
+        shell: cmd
         run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:GITHUB_WORKSPACE 'assets'
-          $zip = Join-Path $env:RUNNER_TEMP 'edw-identity.zip'
-          $stream = [System.IO.File]::Create($zip)
-          try {
-            Get-ChildItem (Join-Path $root 'identity-pack') -Filter 'bank-*.part' | Sort-Object Name | ForEach-Object {
-              $data = [System.IO.File]::ReadAllBytes($_.FullName)
-              $stream.Write($data, 0, $data.Length)
-            }
-          } finally { $stream.Dispose() }
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'C17B3C6AFDCBD4B133ED465D2B72DAFB5EC1DFF1BCB879004DBCAEDC4472D9B6') { throw 'Identity bank hash mismatch' }
-          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $root 'identity') -Force
+          @echo off
+          setlocal
+          set "PACK=%GITHUB_WORKSPACE%\assets\identity-pack"
+          set "OUT=%GITHUB_WORKSPACE%\assets\identity"
+          set "ZIP=%RUNNER_TEMP%\edw-identity.zip"
+          copy /b "%PACK%\bank-000.part"+"%PACK%\bank-001.part"+"%PACK%\bank-002.part"+"%PACK%\bank-003.part"+"%PACK%\bank-004.part"+"%PACK%\bank-005.part"+"%PACK%\bank-006.part"+"%PACK%\bank-007.part"+"%PACK%\bank-008.part" "%ZIP%"
+          if errorlevel 1 exit /b 1
+          cmake -E sha256sum "%ZIP%" | findstr /i "c17b3c6afdcbd4b133ed465d2b72dafb5ec1dff1bcb879004dbcaedc4472d9b6" >nul
+          if errorlevel 1 exit /b 1
+          if not exist "%OUT%" mkdir "%OUT%"
+          if errorlevel 1 exit /b 1
+          pushd "%OUT%"
+          if errorlevel 1 exit /b 1
+          cmake -E tar xf "%ZIP%"
+          if errorlevel 1 exit /b 1
+          popd
+          exit /b 0
       - name: Build, test and deploy EDW locally
         shell: cmd
         run: |
@@ -69,8 +74,13 @@ jobs:
             if errorlevel 1 exit /b 1
           )
           if not exist "%DEST%\assets\rpg" mkdir "%DEST%\assets\rpg"
+          if errorlevel 1 exit /b 1
           copy /Y "%GITHUB_WORKSPACE%\assets\rpg\*.jpg" "%DEST%\assets\rpg"
           if errorlevel 1 exit /b 1
+          for %%F in ("%GITHUB_WORKSPACE%\assets\rpg\*.jpg") do (
+            fc /B "%%F" "%DEST%\assets\rpg\%%~nxF" >nul
+            if errorlevel 1 exit /b 1
+          )
           copy /Y "%BUILD%\Release\EternalDarknessWorld.exe" "%DEST%\EternalDarknessWorld.exe"
           if errorlevel 1 exit /b 1
           copy /Y "%GITHUB_WORKSPACE%\README.md" "%DEST%\README.md"
