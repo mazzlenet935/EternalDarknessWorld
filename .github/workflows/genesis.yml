@@ -95,20 +95,37 @@ jobs:
           certutil -hashfile "%DEST%\EternalDarknessWorld.exe" SHA256
           if errorlevel 1 exit /b 1
           exit /b 0
-      - name: Install FX library importer and manifest
-        shell: cmd
+      - name: Install verified expanded FX V2 library
+        shell: powershell
         run: |
-          @echo off
-          set "DEST=D:\actions-runner-edw\EternalDarknessWorld"
-          copy /Y "%GITHUB_WORKSPACE%\tools\Import-FX.ps1" "%DEST%\Import-FX.ps1"
-          if errorlevel 1 exit /b 1
-          copy /Y "%GITHUB_WORKSPACE%\tools\fx-manifest-*.tsv" "%DEST%\"
-          if errorlevel 1 exit /b 1
-      - name: Import the original FX archive when available
-        continue-on-error: true
-        shell: cmd
-        run: |
-          @echo off
-          set "DEST=D:\actions-runner-edw\EternalDarknessWorld"
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%DEST%\Import-FX.ps1" -GameDir "%DEST%" -Optional
-          if errorlevel 1 exit /b 1
+          $ErrorActionPreference = 'Stop'
+          $dest = 'D:\actions-runner-edw\EternalDarknessWorld'
+          $zip = Join-Path $dest 'EDW_Library_V2_Expanded.zip'
+          if (!(Test-Path -LiteralPath $zip)) {
+            Write-Warning 'FX V2 ZIP not present; existing library preserved.'
+            exit 0
+          }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '049ffc2a6d941cf5e5b9526b0b2678378696335e486bbbaf31dbe6b3413483c7') { throw 'FX V2 archive hash mismatch' }
+          $temp = Join-Path $env:RUNNER_TEMP ('edw-fx-v2-' + [guid]::NewGuid())
+          try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $temp
+            $root = Join-Path $temp 'assets\library'
+            $files = @(Get-ChildItem -LiteralPath $root -File -Recurse)
+            if ($files.Count -ne 979) { throw 'Unexpected FX V2 file count' }
+            foreach ($file in $files) {
+              $target = Join-Path (Join-Path $dest 'assets\library') ($file.FullName.Substring($root.Length + 1))
+              if (Test-Path -LiteralPath $target) {
+                if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Conflicting existing resource: $target" }
+              }
+            }
+            foreach ($file in $files) {
+              $target = Join-Path (Join-Path $dest 'assets\library') ($file.FullName.Substring($root.Length + 1))
+              if (!(Test-Path -LiteralPath $target)) {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                Copy-Item -LiteralPath $file.FullName -Destination $target
+              }
+            }
+            Write-Host 'FX V2: 979 resources verified and installed.'
+          } finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+          }
