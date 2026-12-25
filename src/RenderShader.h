@@ -9,6 +9,8 @@ P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=v.c; o.world=v.p; o.mat=v.mat; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float4 PS(P p):SV_TARGET {
+  if(p.mat==-10)return float4(p.c,.63);
+  if(p.mat==-11)return float4(p.c,.86);
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;return art;}
   float3 color=p.c;float alpha=1;
   if(p.mat>0.5){

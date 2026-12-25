@@ -95,5 +95,18 @@ jobs:
           certutil -hashfile "%DEST%\EternalDarknessWorld.exe" SHA256
           if errorlevel 1 exit /b 1
           exit /b 0
-
-
+      - name: Install FX library importer and manifest
+        shell: cmd
+        run: |
+          @echo off
+          set "DEST=D:\actions-runner-edw\EternalDarknessWorld"
+          copy /Y "%GITHUB_WORKSPACE%\tools\Import-FX.ps1" "%DEST%\Import-FX.ps1"
+          if errorlevel 1 exit /b 1
+          copy /Y "%GITHUB_WORKSPACE%\tools\fx-manifest-*.tsv" "%DEST%\"
+          if errorlevel 1 exit /b 1
+      - name: Import the original FX archive when available
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $dest = 'D:\actions-runner-edw\EternalDarknessWorld'
+          & (Join-Path $dest 'Import-FX.ps1') -GameDir $dest -Optional

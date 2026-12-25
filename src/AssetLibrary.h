@@ -68,7 +68,7 @@ public:
             if(!err&&fs::is_symlink(st)){it.disable_recursion_pending();}
             else if(!err&&fs::is_regular_file(st)){
                 auto rel=it->path().lexically_relative(root);
-                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),"PERSONAL",it->path(),true);
+                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),nameOf(rel).find("/FX-2026/")!=std::string::npos||nameOf(rel).find("\\FX-2026\\")!=std::string::npos?"PAQUETE FX":"PERSONAL",it->path(),true);
             }
             it.increment(ec);
         }

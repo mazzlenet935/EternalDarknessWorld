@@ -35,7 +35,7 @@ inline std::vector<std::string> choices(const std::vector<std::string>& w,size_t
 inline std::vector<std::string> suggest(const std::string& line){
  if(line.empty()||line.front()!='/')return {};auto w=words(line);bool endSpace=std::isspace(static_cast<unsigned char>(line.back()));size_t n=endSpace?w.size():w.empty()?0:w.size()-1;std::string prefix=endSpace||w.empty()?"":w.back();auto all=choices(w,n);std::erase_if(all,[&](const std::string& s){return s.rfind(prefix,0)!=0;});return all;
 }
-inline bool complete(std::string& line,size_t selected,bool space){auto options=suggest(line);if(options.empty())return false;auto pos=line.find_last_of(" ");size_t start=pos==std::string::npos?0:pos+1;auto token=lower(line.substr(start));if(space&&token.empty())return false;selected=std::min(selected,options.size()-1);if(space&&std::find(options.begin(),options.end(),token)!=options.end())return false;line.replace(start,std::string::npos,options[selected]);line+=' ';return true;}
+inline bool complete(std::string& line,size_t selected,bool space){auto options=suggest(line);if(options.empty())return false;auto pos=line.find_last_of(" ");size_t start=pos==std::string::npos?0:pos+1;auto token=lower(line.substr(start));selected=std::min(selected,options.size()-1);if(space&&options[selected]==token)return false;line.replace(start,std::string::npos,options[selected]);line+=' ';return true;}
 
 struct Cell {
  voxel::I p{};voxel::Block type=voxel::Air;std::optional<std::bitset<voxel::Units>> matter;std::optional<voxel::Repair> repair;
