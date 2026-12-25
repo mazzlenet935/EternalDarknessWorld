@@ -37,6 +37,22 @@ inline std::vector<std::string> suggest(const std::string& line){
 }
 inline bool complete(std::string& line,size_t selected,bool space){auto options=suggest(line);if(options.empty())return false;auto pos=line.find_last_of(" ");size_t start=pos==std::string::npos?0:pos+1;auto token=lower(line.substr(start));selected=std::min(selected,options.size()-1);if(space&&options[selected]==token)return false;line.replace(start,std::string::npos,options[selected]);line+=' ';return true;}
 
+// Completion is based on the argument under the caret, not the end of the input.
+inline std::vector<std::string> suggestAt(const std::string& line,size_t caret){
+ caret=std::min(caret,line.size());return caret?suggest(line.substr(0,caret)):std::vector<std::string>{};
+}
+inline bool completeAt(std::string& line,size_t& caret,size_t selected,size_t limit=180){
+ caret=std::min(caret,line.size());auto options=suggestAt(line,caret);if(options.empty())return false;
+ size_t start=caret,end=caret;while(start>0&&!std::isspace(static_cast<unsigned char>(line[start-1])))--start;
+ while(end<line.size()&&!std::isspace(static_cast<unsigned char>(line[end])))++end;
+ const auto& choice=options[std::min(selected,options.size()-1)];
+ std::string next=line;next.replace(start,end-start,choice);
+ size_t cursor=start+choice.size();
+ if(cursor==next.size()||!std::isspace(static_cast<unsigned char>(next[cursor])))next.insert(cursor,1,' ');
+ if(next.size()>limit)return false;
+ line=std::move(next);caret=cursor+1;return true;
+}
+
 struct Cell {
  voxel::I p{};voxel::Block type=voxel::Air;std::optional<std::bitset<voxel::Units>> matter;std::optional<voxel::Repair> repair;
  int level=0,acid=0;bool altered=false;

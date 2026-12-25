@@ -1,9 +1,11 @@
 param(
     [string]$GameDir = $PSScriptRoot,
     [string]$Archive,
+    [string]$LogFile,
     [switch]$Optional
 )
 $ErrorActionPreference = 'Stop'
+if ($LogFile) { Start-Transcript -LiteralPath $LogFile -Force | Out-Null }
 $expected = '41fa5c2c445368e353ddc30c987cbea3631e05975d31fead34e77b7ab9b72b1f'
 if (!$Archive) {
     $Archive = Join-Path $GameDir 'fx.rar'
@@ -28,8 +30,16 @@ try {
     # The exact, previously inspected archive is verified before extraction.
     Push-Location $temp
     try {
-        & cmake -E tar xf $Archive
-        if ($LASTEXITCODE -ne 0) { throw 'RAR extraction failed. Verify CMake supports RAR archives.' }
+        $extracted = $false
+        if (Get-Command cmake -ErrorAction SilentlyContinue) {
+            & cmake -E tar xf $Archive
+            $extracted = ($LASTEXITCODE -eq 0)
+        }
+        if (!$extracted -and (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
+            & tar.exe -xf $Archive
+            $extracted = ($LASTEXITCODE -eq 0)
+        }
+        if (!$extracted) { throw 'RAR extraction failed (requires CMake/libarchive or Windows tar.exe). ' }
     } finally { Pop-Location }
     # Validate all entries before touching the game library.
     foreach ($row in $rows) {

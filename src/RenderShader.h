@@ -2,7 +2,7 @@
 namespace edw::render {
 inline constexpr const char* shader=R"(
 cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; };
-Texture2DArray rpgArt : register(t0); SamplerState rpgSampler : register(s0);
+Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;};
 P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
@@ -11,6 +11,7 @@ float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.54
 float4 PS(P p):SV_TARGET {
   if(p.mat==-10)return float4(p.c,.63);
   if(p.mat==-11)return float4(p.c,.86);
+  if(p.mat==-12)return libraryArt.Sample(rpgSampler,p.c.xy);
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;return art;}
   float3 color=p.c;float alpha=1;
   if(p.mat>0.5){

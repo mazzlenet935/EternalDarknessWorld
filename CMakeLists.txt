@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.0.28 LANGUAGES CXX)
+project(EternalDarknessWorld VERSION 0.0.29 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -75,9 +75,9 @@ if(WIN32)
   target_compile_definitions(RenderShaderTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_link_libraries(RenderShaderTests PRIVATE d3dcompiler)
   add_test(NAME RenderShader COMMAND RenderShaderTests)
-  add_executable(EternalDarknessWorld WIN32 src/Main.cpp)
+  add_executable(EternalDarknessWorld WIN32 src/Main.cpp src/VorbisDecoder.cpp)
   target_compile_definitions(EternalDarknessWorld PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(EternalDarknessWorld PRIVATE d3d12 dxgi d3dcompiler user32 gdi32 winmm shell32 windowscodecs ole32)
+  target_link_libraries(EternalDarknessWorld PRIVATE d3d12 dxgi d3dcompiler user32 gdi32 winmm shell32 windowscodecs ole32 comdlg32)
   add_custom_command(TARGET EternalDarknessWorld POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/lowpoly" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/lowpoly"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/identity" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/identity"

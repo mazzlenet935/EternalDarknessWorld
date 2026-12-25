@@ -28,5 +28,12 @@ int main(int argc,char** argv){
     for(int i=0;i<1000;++i)v.move(1);if(v.page+1!=v.pages())return 8;
     v.category=library::Models;v.query="piedra";v.update(c);if(v.filtered.size()!=1||v.page||c.entries[v.selected].origin!="PERSONAL")return 9;
     v.query="zzzz-no-match";v.update(c);if(!v.filtered.empty()||v.selected!=size_t(-1)||v.pages()!=1)return 10;
+    {std::ofstream f(tmp/"fx-manifest-00.tsv");f<<"source\tdestination\tbytes\tquality\tdimensions\tfamily\n"
+     <<"p.png\tassets/library/particulas/FX-2026/p.png\t3\tready\t1x1\tfuego\n"
+     <<"s.ogg\tassets/library/sonidos/FX-2026/s.ogg\t3\tready\t\tmagia\n"
+     <<"r.png\tassets/fx-review/FX-2026/r.png\t3\treview_crop\t1x1\tmagia\n";}
+    c.refresh(tmp,identity);if(c.fxPending!=3||c.fxReady!=0||c.filter(library::Particles,"p.png").size()!=1||c.filter(library::Items,"").size()!=50)return 11;
+    fs::create_directories(c.folder(library::Particles)/"FX-2026");std::ofstream(c.folder(library::Particles)/"FX-2026"/"p.png")<<"png";
+    c.refresh(tmp,identity);if(c.fxPending!=2||c.fxReady!=1||c.filter(library::Particles,"p.png").size()!=1)return 12;
     std::cout<<"Asset library categorization, 44 procedural entries, 27 sound entries, filesystem catalog, search and pagination passed\n";
 }

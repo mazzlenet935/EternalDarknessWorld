@@ -15,4 +15,10 @@ int main(){
  for(int i=0;i<250;i++)other.submit("test "+std::to_string(i));
  if(other.sent.size()!=200||other.messages.size()!=200)return 10;
  other.tick(10);if(other.messages.back().age<9)return 11;
+ std::string middle="/particle fir 10 3";size_t caret=13;
+ auto suggestions=edw::commands::suggestAt(middle,caret);if(suggestions.size()!=1||suggestions[0]!="fire")return 12;
+ if(!edw::commands::completeAt(middle,caret,0)||middle!="/particle fire 10 3"||caret!=15)return 13;
+ std::string partial="/effect me blnd 30 1";caret=13;
+ auto options=edw::commands::suggestAt(partial,caret);if(options.size()!=2)return 14;
+ if(!edw::commands::completeAt(partial,caret,1)||partial!="/effect me blind 30 1")return 15;
 }
