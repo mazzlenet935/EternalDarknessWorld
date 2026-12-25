@@ -81,6 +81,10 @@ jobs:
             fc /B "%%F" "%DEST%\assets\rpg\%%~nxF" >nul
             if errorlevel 1 exit /b 1
           )
+          copy /Y "%GITHUB_WORKSPACE%\assets\rpg\status-icons.png" "%DEST%\assets\rpg\status-icons.png"
+          if errorlevel 1 exit /b 1
+          fc /B "%GITHUB_WORKSPACE%\assets\rpg\status-icons.png" "%DEST%\assets\rpg\status-icons.png" >nul
+          if errorlevel 1 exit /b 1
           copy /Y "%BUILD%\Release\EternalDarknessWorld.exe" "%DEST%\EternalDarknessWorld.exe"
           if errorlevel 1 exit /b 1
           copy /Y "%GITHUB_WORKSPACE%\README.md" "%DEST%\README.md"
@@ -91,4 +95,5 @@ jobs:
           certutil -hashfile "%DEST%\EternalDarknessWorld.exe" SHA256
           if errorlevel 1 exit /b 1
           exit /b 0
+
 
