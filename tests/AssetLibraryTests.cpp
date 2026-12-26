@@ -4,12 +4,17 @@
 #include <iostream>
 using namespace edw;
 int main(int argc,char** argv){
-    if(argc!=2)return 1;
+    if(argc!=2&&argc!=3)return 1;
     namespace fs=std::filesystem;
     const fs::path base=argv[1];
     identity::Catalog identity(base/"assets"/"identity");
     library::Catalog c;c.rememberBank(identity);original::append(identity);
     c.refresh(base,identity);
+    if(argc==3){
+        auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};
+        std::cout<<"Installed FX V2: "<<c.fxReady<<" / "<<c.package.size()<<" files, "<<count(library::Particles)<<" particles, "<<count(library::Sounds)<<" sounds, "<<count(library::Textures)<<" textures\n";
+        return c.fxReady==979&&c.package.size()==979&&count(library::Particles)==331&&count(library::Sounds)==592&&count(library::Textures)==56?0:21;
+    }
     if(c.filter(library::Bodies,"").size()!=10||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
     if(original!=44)return 3;
@@ -32,8 +37,15 @@ int main(int argc,char** argv){
      <<"p.png\tassets/library/particulas/FX-2026/p.png\t3\tready\t1x1\tfuego\n"
      <<"s.ogg\tassets/library/sonidos/FX-2026/s.ogg\t3\tready\t\tmagia\n"
      <<"r.png\tassets/fx-review/FX-2026/r.png\t3\treview_crop\t1x1\tmagia\n";}
-    c.refresh(tmp,identity);if(c.fxPending!=3||c.fxReady!=0||c.filter(library::Particles,"p.png").size()!=1||c.filter(library::Items,"").size()!=50)return 11;
-    fs::create_directories(c.folder(library::Particles)/"FX-2026");std::ofstream(c.folder(library::Particles)/"FX-2026"/"p.png")<<"png";
-    c.refresh(tmp,identity);if(c.fxPending!=2||c.fxReady!=1||c.filter(library::Particles,"p.png").size()!=1)return 12;
+    c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"p.png").empty()||c.filter(library::Items,"").size()!=50)return 11;
+    auto p=c.folder(library::Particles)/"p.png";
+    std::ofstream(p)<<"png";std::ofstream(tmp/"fx-v2.index")<<"particulas/p.png\n";
+    c.refresh(tmp,identity);if(c.fxReady!=1||c.filter(library::Particles,"FX V2").size()!=1)return 12;
+    auto e=c.entries[c.filter(library::Particles,"FX V2")[0]];fs::path dest;
+    std::ofstream(p.parent_path()/"taken.png")<<"other";
+    for(auto bad:{"","../evil","aux","a:b","taken","x."})if(c.renameFile(e,bad,dest))return 13;
+    if(!c.renameFile(e,"Fuego Azul",dest)||fs::exists(p)||dest.filename()!="Fuego Azul.png")return 14;
+    c.refresh(tmp,identity);if(c.fxReady!=1||c.filter(library::Particles,"Fuego Azul").size()!=1)return 15;
+    fs::remove(dest);c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"Fuego Azul").empty())return 16;
     std::cout<<"Asset library categorization, 44 procedural entries, 27 sound entries, filesystem catalog, search and pagination passed\n";
 }

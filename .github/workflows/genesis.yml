@@ -100,6 +100,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dest = 'D:\actions-runner-edw\EternalDarknessWorld'
+          $index = Join-Path $dest 'fx-v2.index'
+          $check = Join-Path $dest 'build-native\Release\AssetLibraryTests.exe'
+          if (Test-Path -LiteralPath $index -PathType Leaf) {
+            & $check $dest --installed
+            if ($LASTEXITCODE -ne 0) { throw 'FX V2 catalog incomplete. Local files preserved.' }
+            Write-Host 'FX V2 verified directly from installed files. No archive used.'
+            exit 0
+          }
           $zip = Join-Path $dest 'EDW_Library_V2_Expanded.zip'
           if (!(Test-Path -LiteralPath $zip)) {
             Write-Warning 'FX V2 ZIP not present; existing library preserved.'
@@ -126,6 +134,11 @@ jobs:
                 if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Copy verification failed: $target" }
               }
             }
+            $paths = @($files | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\','/') })
+            [IO.File]::WriteAllLines("$index.new", [string[]]$paths, [Text.UTF8Encoding]::new($false))
+            [IO.File]::Move("$index.new",$index)
+            & $check $dest --installed
+            if ($LASTEXITCODE -ne 0) { throw 'FX V2 catalog validation failed' }
             Write-Host 'FX V2: 979 resources verified and installed.'
           } finally {
             if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }

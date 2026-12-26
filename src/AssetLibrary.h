@@ -3,7 +3,15 @@
 #include "ItemArchitecture.h"
 #include <cctype>
 #include <system_error>
+#include <set>
 #include <sstream>
+#include <fstream>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 namespace edw::library {
 namespace fs=std::filesystem;
 enum Category : size_t { All, Bodies, Hair, Face, Clothes, Accessories, Equipment, Animations, Sounds, Textures, Materials, Particles, WorldAssets, Models, Other, Items, Review, Count };
@@ -30,21 +38,68 @@ struct Entry {
     fs::path path;
     uintmax_t bytes=0;
     bool file=false;
-    Preview preview=Preview::None;size_t slot=0,index=0;bool pending=false;
+    Preview preview=Preview::None;size_t slot=0,index=0;
 };
 class Catalog {
 public:
     fs::path root,game;
     std::vector<Entry> entries;
     std::string status;
-    size_t fxReady=0,fxPending=0;
+    size_t fxReady=0;
+    std::set<std::string> package;
+    static bool editable(const Entry& e){return e.file&&(e.origin=="FX V2"||e.origin=="PERSONAL");}
+    static std::string key(const fs::path& rel){
+        auto u=rel.generic_u8string();return {u.begin(),u.end()};
+    }
+    bool renameFile(const Entry& e,const std::string& stem,fs::path& result){
+        status.clear();
+        auto fail=[&](std::string msg){status=msg;return false;};
+        if(!editable(e))return fail("RECURSO PROTEGIDO");
+        if(stem.empty()||stem.size()>180||stem.front()==' '||stem.back()==' '||stem.back()=='.'||
+           stem.find_first_of("<>:\"/\\|?*")!=std::string::npos||
+           std::any_of(stem.begin(),stem.end(),[](unsigned char c){return c<32||c>=127;}))return fail("NOMBRE INVALIDO");
+        auto base=lower(stem.substr(0,stem.find('.')));
+        while(!base.empty()&&base.back()==' ')base.pop_back();
+        if(base=="con"||base=="nul"||base=="prn"||base=="aux"||base=="conin$"||base=="conout$"||
+           (base.size()==4&&(base.starts_with("com")||base.starts_with("lpt"))&&base[3]>='0'&&base[3]<='9'))return fail("NOMBRE RESERVADO");
+        auto dest=e.path.parent_path()/stem;dest+=e.path.extension();
+        if(dest==e.path){result=dest;return true;}
+        std::error_code ec;
+        if(fs::exists(dest,ec)||ec)return fail("EL NOMBRE YA EXISTE");
+        auto updated=package;
+        auto index=game/"fx-v2.index",temp=game/"fx-v2.index.tmp";
+        bool fx=updated.erase(key(e.path.lexically_relative(root)))!=0;
+        if(fx){
+            updated.insert(key(dest.lexically_relative(root)));
+            std::ofstream out(temp,std::ios::binary);
+            for(auto& path:updated)out<<path<<'\n';
+            out.close();if(!out)return fail("ERROR AL GUARDAR INDICE");
+        }
+#ifdef _WIN32
+        if(!MoveFileW(e.path.c_str(),dest.c_str()))ec=std::make_error_code(std::errc::io_error);
+#else
+        fs::rename(e.path,dest,ec);
+#endif
+        if(ec){if(fx)fs::remove(temp,ec);return fail("NO SE PUDO RENOMBRAR");}
+        if(fx){
+            fs::rename(temp,index,ec);
+            if(ec){
+                fs::rename(dest,e.path,ec);
+                return fail(ec?"REVISA LA CARPETA DEL ARCHIVO":"ERROR AL ACTUALIZAR INDICE");
+            }
+            package.swap(updated);
+        }
+        result=dest;return true;
+    }
     void refresh(const fs::path& base,const identity::Catalog& c){
-        game=base;root=game/"assets"/"library";entries.clear();status.clear();fxReady=fxPending=0;
+        game=base;root=game/"assets"/"library";entries.clear();status.clear();fxReady=0;package.clear();
+        std::ifstream indexFile(game/"fx-v2.index");
+        for(std::string row;std::getline(indexFile,row);)if(!row.empty())package.insert(row);
         std::error_code ec;fs::create_directories(root,ec);if(ec)status="NO SE PUDO CREAR LA BIBLIOTECA";
         for(size_t i=1;i<Count;++i){ec.clear();fs::create_directories(root/folders[i],ec);if(ec)status="ALGUNAS CARPETAS NO DISPONIBLES";}
-        auto add=[&](Category cat,std::string n,std::string g,std::string origin,fs::path p,bool file=false,Preview preview=Preview::None,size_t slot=0,size_t index=0,bool pending=false){
-            uintmax_t size=0;if(file&&!pending){std::error_code err;size=fs::file_size(p,err);if(err)return;}
-            entries.push_back({cat,std::move(n),std::move(g),std::move(origin),std::move(p),size,file,preview,slot,index,pending});
+        auto add=[&](Category cat,std::string n,std::string g,std::string origin,fs::path p,bool file=false,Preview preview=Preview::None,size_t slot=0,size_t index=0){
+            uintmax_t size=0;if(file){std::error_code err;size=fs::file_size(p,err);if(err)return;}
+            entries.push_back({cat,std::move(n),std::move(g),std::move(origin),std::move(p),size,file,preview,slot,index});
         };
         auto low=game/"assets"/"lowpoly",bank=game/"assets"/"identity";
         for(size_t i=0;i<lowpoly::bodyCount;++i)add(Bodies,lowpoly::bodyLabels[i],"BASE BLANK","ARCHIVO",low/(std::string(lowpoly::bodyFiles[i])+".bin"),true,Preview::Body,0,i);
@@ -75,27 +130,14 @@ public:
             if(!err&&fs::is_symlink(st)){it.disable_recursion_pending();}
             else if(!err&&fs::is_regular_file(st)){
                 auto rel=it->path().lexically_relative(root);
-                bool fx=nameOf(rel).find("/FX-2026/")!=std::string::npos||nameOf(rel).find("\\FX-2026\\")!=std::string::npos;
-                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"PAQUETE FX":"PERSONAL",it->path(),true);
+                bool fx=package.contains(key(rel));
+                auto before=entries.size();
+                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":"PERSONAL",it->path(),true);
+                if(fx&&entries.size()>before)++fxReady;
             }
             it.increment(ec);
         }
         if(ec)status="ESCANEO PARCIAL";
-        for(int i=0;i<7;++i){
-            std::ifstream manifest(game/("fx-manifest-0"+std::to_string(i)+".tsv"));std::string row;std::getline(manifest,row);
-            while(std::getline(manifest,row)){
-                if(!row.empty()&&row.back()=='\r')row.pop_back();
-                std::array<std::string,6> fields;std::istringstream ss(row);bool valid=true;for(auto& f:fields)if(!std::getline(ss,f,'\t')){valid=false;break;}
-                if(!valid)continue;auto rel=fs::path(std::u8string(fields[1].begin(),fields[1].end())); if(rel.is_absolute())continue;
-                bool safe=true;for(auto& p:rel)if(p=="..")safe=false;if(!safe)continue;
-                bool review=fields[1].rfind("assets/fx-review/",0)==0;
-                if(!review&&fields[1].rfind("assets/library/",0)!=0)continue;
-                auto dest=game/rel;std::error_code err;bool exists=fs::is_regular_file(dest,err);
-                auto cat=review?Review:classify(dest.lexically_relative(root));
-                if(exists){++fxReady;if(review)add(Review,nameOf(dest.filename()),fields[5],"REVISION FX",dest,true);}
-                else{++fxPending;add(cat,nameOf(dest.filename()),fields[5],"PENDIENTE FX",dest,false,Preview::None,0,0,true);}
-            }
-        }
         std::stable_sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){
             if(a.category!=b.category)return a.category<b.category;
             if(a.group!=b.group)return a.group<b.group;return lower(a.name)<lower(b.name);
