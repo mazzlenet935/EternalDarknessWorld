@@ -408,7 +408,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         drawMesh(body,material(skin));
         if(clothChoice&&!layered(false,0)&&!layered(false,1)&&!layered(false,2)&&!layered(false,3)&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(extra&&extra->clothRGB>=0?creator::rgb(extra->clothRGB):appearance::clothPalette[look.clothColor]));}
-        if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
+        const bool layeredHair=extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[](const auto& layer){return !layer.face&&layer.slot==4;});
+        if(hairChoice&&!identityLook.part[4]&&!layeredHair)drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
         if(identityCatalog){
             auto& fitBody=cache.fitBody;auto& fittedChoice=cache.fittedChoice;auto& fittedMeshes=cache.fittedMeshes;
             if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
@@ -1832,7 +1833,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         case EC::Face:slots={2,3,6};break;
         case EC::Tattoo:slots={4};break;
         case EC::Marks:slots={5,6};break;
-        case EC::Hair:slots={4};break;
+        case EC::Hair:
+            slots={4};
+            label(1006,77,340,26,identityCatalog->originalYsm?"YSM / 24 ORIGINALES":"YSM / 24 ESTILOS",cyan,true);
+            break;
         case EC::Ears:slots={5};break;
         case EC::Tail:slots={6};break;
         case EC::Wings:slots={7};break;
@@ -1883,6 +1887,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         pick(110,j%8,nameAt(options[j]),[=,choice=options[j]](HWND){
             if(!equipped&&modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
             remember();
+            if(!face&&slot==4){look.hair=0;identityLook.part[4]=0;}
             if(equipped)creator::replacePiece(modelExtra.layers[index],choice);
             else modelExtra.layers.push_back({face,slot,choice});
 
@@ -1898,6 +1903,16 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         pick(324,1,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;});
         pick(355,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
         pick(355,1,"AJUSTES AVANZADOS",[](HWND){layerPanel=true;},true);
+        if(section==EC::Hair){
+            auto& layer=modelExtra.layers[index];
+            button(1006,393,340,26,"BLANCO / SIN TINTE",[index](HWND){
+                remember();auto& piece=modelExtra.layers[index];piece.customRGB=-1;piece.tint=0;piece.skin=false;
+            });
+            wheel(1176,505,78,[index](int c){
+                auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;
+            });
+            label(1007,588,338,23,layer.customRGB>=0?"COLOR RGB":layer.tint?"PALETA":"SIN TINTE",cyan,true);
+        }
     }
     if(section==EC::Eyes){
         static const char* tones[]={"AZUL","VERDE","MORADO","ROJO","DORADO","CIAN","BLANCO","NEGRO"};
@@ -2051,7 +2066,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.37 Extended Character Library",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.38 YSM Hair",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2371,7 +2386,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.37",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.38",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

@@ -228,6 +228,11 @@ public:
             bool generated=(i<4&&p.fittedSlot>=0);
             // Caller supplies the original bank counts captured before procedural augmentation below.
             const auto index=size_t(&p-c.parts[i].data());
+            if(i==4){
+                bool native=!c.originalYsm&&index>=2;
+                add(Hair,p.name,"YSM",native?"NATIVO":"BANCO",native?fs::path{}:bank/(c.originalYsm?"ysm-hair.edb":"parts.edb"),false,Preview::Part,i,index);
+                continue;
+            }
             generated=generated||index>=bankCounts[i];
             add(cat,p.name,identity::partLabels[i],generated?"GENERADO C++":"BANCO",generated?fs::path{}:bank/"parts.edb",false,Preview::Part,i,index);
         }

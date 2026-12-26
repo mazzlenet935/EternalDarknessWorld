@@ -20,6 +20,7 @@ struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
 struct Triangle{int bone;std::array<Vec,3> points;Vec color;};
 struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};};
+#include "YsmHair.inl"
 struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};
 struct Motion{std::string name;float length;std::vector<Track> tracks;
     blank::Pose sample(float seconds)const{
@@ -59,6 +60,7 @@ struct Catalog{
     std::array<std::vector<Face>,faceSlots> faces;
     std::array<std::vector<Part>,partSlots> parts;
     std::vector<Motion> motions;std::vector<Voice> voices;
+    bool originalYsm=false;
     size_t extendedStart=0,localStart=0;
     void loadMotions(const std::filesystem::path& file){
         Reader r(file,"EDA1");
@@ -97,6 +99,19 @@ struct Catalog{
                 Triangle t{};t.bone=int(r.count(blank::boneCount-1));for(auto& v:t.points)v={r.get<float>(),r.get<float>(),r.get<float>()};
                 auto c=r.bytes(4);t.color={c[0]/255.f,c[1]/255.f,c[2]/255.f};p.triangles.push_back(t);}
             parts[slot].push_back(std::move(p));}}
+        auto& hair=parts[4];
+        originalYsm=ysm::loadOriginals(dir/"ysm-hair.edb",hair);
+        if(!originalYsm){
+            if(hair.size()!=2)throw std::runtime_error("Unexpected V68 hair slots");
+            for(auto& part:hair){
+                part.name="YSM "+part.name;
+                for(auto& tri:part.triangles){
+                    float v=.68f+.32f*std::max({tri.color.x,tri.color.y,tri.color.z});
+                    tri.color={v,v,v};
+                }
+            }
+            for(auto& cut:ysm::cuts)hair.push_back(ysm::sculpt(cut));
+        }
         loadMotions(dir/"motions.edb");
         motions.push_back(runningSlide());
         // Existing EDW_IDENTITY saves store one-based motion indices.
