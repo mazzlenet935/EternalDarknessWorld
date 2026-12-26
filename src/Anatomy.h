@@ -108,6 +108,34 @@ inline void prepare(Mesh& mesh,bool female,bool skin){
             auto p=local(b,rest(t.bone,t.points[i]));
             t.points[i]=local(t.bone,rest(b,sculpt(b,p,female)));
         }
+    }
+    // Relax the deltoid transition once at import. Work in bind coordinates
+    // so duplicate corners and the neighboring torso always move together.
+    if(skin){
+        struct Neighbors {Vec total{};float weight=0;};
+        for(int pass=0;pass<3;++pass){
+            std::map<Key,Neighbors> nearRing;
+            for(auto& t:mesh)if(t.bone==4||t.bone==15||t.bone==21){
+                for(int i=0;i<3;++i){
+                    Vec p=rest(t.bone,t.points[i]);
+                    if(std::abs(p.x)<2.2f||p.y<25.f||p.y>29.7f)continue;
+                    auto& ring=nearRing[key(t.bone,t.points[i])];
+                    for(int j=1;j<=2;++j){
+                        Vec q=rest(t.bone,t.points[(i+j)%3]);
+                        float w=1.f/std::max(.08f,std::sqrt(joints::distance2(p,q)));
+                        ring.total=blank::add(ring.total,blank::mul(q,w));ring.weight+=w;
+                    }
+                }
+            }
+            for(auto& t:mesh)if(t.bone==4||t.bone==15||t.bone==21)for(auto& v:t.points){
+                auto it=nearRing.find(key(t.bone,v));if(it==nearRing.end())continue;
+                auto& ring=it->second;Vec p=rest(t.bone,v);
+                float w=.47f*ease((std::abs(p.x)-2.2f)/.78f)*ease((p.y-25.f)/1.2f);
+                v=local(t.bone,blank::mix(p,blank::mul(ring.total,1/ring.weight),w));
+            }
+        }
+    }
+    for(auto& t:mesh){
         auto n=lowpoly::cross(blank::sub(t.points[1],t.points[0]),blank::sub(t.points[2],t.points[0]));
         for(auto p:t.points){auto& s=sums[key(t.bone,p)];s=blank::add(s,n);}
     }

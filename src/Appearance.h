@@ -109,7 +109,8 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         int arm=bone<21?15:21;
         if(bone==arm&&rest.y>25.5f){
             float outer=anatomy::ease((std::abs(rest.x)-3.25f)/1.5f);
-            return blend(4,arm,(29.4f-rest.y+outer*1.38f)/3.9f);
+            float socketWeight=anatomy::ease((3.85f-std::abs(rest.x))/1.15f)*anatomy::ease((rest.y-25.5f)/1.1f);
+            return blend(4,arm,(29.4f-rest.y+outer*1.38f)/3.9f-.32f*socketWeight);
         }
         if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return joint(arm,arm+1,2.5f,2.5f);
         if(bone!=arm&&rest.y<19.1f)return joint(arm+1,arm+2,1.1f,1.5f);
