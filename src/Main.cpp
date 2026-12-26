@@ -364,6 +364,7 @@ struct AvatarCache{bool overBudget=false;states::Player actions;secondary::Rig d
  std::array<size_t,identity::faceSlots> cached{};std::array<std::vector<identity::Triangle>,identity::faceSlots> decals;
 };
 static AvatarCache playerAvatarCache;
+static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly::Catalog& catalog,
  const appearance::Appearance& look,const identity::Selection& identityLook,AvatarCache& cache,bool preview=false,
  const voxel::Terrain* terrain=nullptr,float clockOffset=0,const blank::Pose* authoredPose=nullptr,int heldItem=adventure::Empty,int leftItem=adventure::Empty,bool detail=true,const creator::Extras* extra=nullptr){
@@ -385,6 +386,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }else if(preview){
             auto pose=blank::sampleClip(0,std::fmod(identityClock,3.f)/3.f);
             if(identityCatalog&&identityLook.motion)pose=identityCatalog->motions[identityLook.motion-1].sample(identityClock);
+            else anatomy::relax(pose);
             matrices=appearance::transforms(pose,look);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }else{
@@ -421,12 +423,31 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 if(first&&!procedural::armBone(t.bone))continue;
                 if(hiddenLeg(t.bone))continue;
                 Vec local=t.points[i];if(t.bone==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
+                Vec originalPoint=local;
                 local=deformPart(t.bone,local,hair,!hair);
                 Vec posed=appearance::surfacePoint(matrices,t.bone,local,look);
                 Vec q=worldPoint(hair&&t.bone==10?contact.resolve(posed,local):posed);
                 Vec n=(preview||detail)?appearance::surfaceNormal(matrices,t.bone,local,t.normals[i],look,posed):lowpoly::normal(matrices,t.bone,t.normals[i]);
+                if(!hair&&(preview||detail)&&lowpoly::dot(blank::sub(local,originalPoint),blank::sub(local,originalPoint))>1.e-12f){
+                    // Re-evaluate tangents after volume controls and secondary motion.
+                    Vec normal=t.normals[i],axis=std::abs(normal.y)<.9f?Vec{0,1,0}:Vec{1,0,0};
+                    Vec u=lowpoly::unit(lowpoly::cross(axis,normal));
+                    auto tangent=[&](Vec direction){
+                        auto sample=deformPart(t.bone,blank::add(originalPoint,blank::mul(direction,.001f)),false,true);
+                        return blank::sub(appearance::surfacePoint(matrices,t.bone,sample,look),posed);
+                    };
+                    Vec cross=lowpoly::cross(tangent(u),tangent(lowpoly::cross(normal,u)));
+                    if(lowpoly::dot(cross,cross)>1.e-16f)n=lowpoly::unit(cross);
+                }
                 n={n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy};
                 float light=.48f+.52f*std::max(0.f,n.x*.35f+n.y*.84f+n.z*.41f);
+                if(preview){
+                    Vec view{std::sin(previewYaw)*std::cos(previewPitch),std::sin(previewPitch),std::cos(previewYaw)*std::cos(previewPitch)};
+                    float facing=std::max(0.f,lowpoly::dot(n,view));
+                    float lateral=n.x*std::cos(previewYaw)-n.z*std::sin(previewYaw);
+                    light=.41f+.47f*std::max(0.f,.67f*facing+.59f*n.y-.45f*lateral)
+                          +.16f*std::max(0.f,lateral)+.09f*std::max(0.f,n.y);
+                }
                 light*=t.shade;
                 v.push_back({q.x,q.y,q.z,color.r*light,color.g*light,color.b*light,0});
             }
@@ -447,6 +468,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 for(auto& t:triangles){
                     if(first&&!procedural::armBone(t.bone))continue;
                     auto pointOnGarment=[&](Vec local){
+                        if(i<4&&part.fittedSlot<0)local=anatomy::sculpt(t.bone,local,lowpoly::femaleBody(bodyChoice));
                         local=deformPart(t.bone,local,i==4,i<4);
                         Vec q=(i<4?appearance::surfacePoint:appearance::point)(matrices,t.bone,local,look);
                         return worldPoint(i==4&&t.bone==10?contact.resolve(q,local):q);
@@ -490,6 +512,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         else{
                             auto& part=identityCatalog->parts[l.slot][l.choice-1];
                             stored.mesh=part.fittedSlot>=0?original::fit(part,body):part.triangles;
+                            if(l.slot<4&&part.fittedSlot<0)for(auto& t:stored.mesh)for(auto& p:t.points)
+                                p=anatomy::sculpt(t.bone,p,lowpoly::femaleBody(bodyChoice));
                             workshop::isolate(stored.mesh,l.side);
                             for(auto& t:stored.mesh)for(auto& point:t.points)
                                 point=blank::add(blank::rotate(blank::mul(point,l.scale),{l.rx,l.ry,-l.angle}),{l.x,l.y,-l.z});
@@ -947,7 +971,7 @@ static creator::History history;
 static size_t catalogCount=0;
 static float mouseX=-2,mouseY=-2;
 static int animalPreview=-1;
-static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
+
 static bool faceFocus=false,previewDrag=false;
 static int dragX=0,dragY=0,dragSlider=-1;
 static std::filesystem::path appearanceFile;
@@ -2471,7 +2495,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.42 Eternal Workshop",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.43 Anatomical Form",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2799,7 +2823,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.42",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.43",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

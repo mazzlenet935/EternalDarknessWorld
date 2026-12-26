@@ -93,8 +93,11 @@ inline Vec gluteVolume(Vec p,int bone,int size){
     if(!size||p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return p;
     // Continuous weights in bind space, including the top row of both thighs.
     auto q=blank::add(blank::bones[bone].pivot,blank::mul(p,16.f));
-    float w=appearance::region(q.y,17.45f,3.35f)*appearance::region(std::abs(q.x),1.61f,2.33f);
-    p.z+=.018f*size*w*std::clamp(q.z/1.45f,0.f,1.f);
+    float u=(std::abs(q.x)-1.58f)/2.18f,v=(q.y-17.1f)/2.88f;
+    float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(q.z/1.45f);
+    float volume=.0135f*size*w;
+    p.z+=volume;
+    p.x+=volume*.23f*u*(q.x<0?-1.f:1.f)*anatomy::ease(std::abs(q.x)/.8f);
     return p;
 }
 struct Rig {
@@ -156,9 +159,14 @@ struct Rig {
     }
     Vec chest(Vec p,int size,bool female)const{
         if(p.z>=0||(!female&&!size))return p;
-        float w=appearance::region(p.y,.065f,.165f)*appearance::region(std::abs(p.x),.1f,.17f);
+        // Broad elliptical base with a rounded apex and gradual upper slope.
+        float u=(std::abs(p.x)-.091f)/.145f;
+        float v=(p.y-.066f)/(p.y<.066f?.151f:.188f);
+        float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(-p.z/.092f);
         if(w==0)return p;
-        p.z-=w*.025f*size;
+        float volume=w*.016f*size;
+        p.z-=volume;
+        p.x+=volume*.24f*u*(p.x<0?-1.f:1.f)*anatomy::ease(std::abs(p.x)/.055f);
         // Same bind-space coordinates for skin, fitted clothing and catalog tops.
         // Breast pivot relative to the Base Blank UpperBody pivot, in ECC units.
         constexpr Vec pivot{0,.16f,-.124f};

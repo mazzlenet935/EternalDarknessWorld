@@ -89,17 +89,19 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         float y=blank::bones[child].pivot.y;
         return blend(parent,child,(y+above-rest.y)/(above+below));
     };
+    // Both sides of the groin ring must share the same inner-thigh falloff.
+    if((bone==33&&rest.y<19.f)||((bone==36||bone==39)&&rest.y>14.f)){
+        int thigh=bone==33?(rest.x>=0?36:39):bone;
+        float side=anatomy::ease((std::abs(rest.x)-.18f)/1.52f);
+        side+= (1-side)*anatomy::ease((15.6f-rest.y)/1.6f);
+        return blend(33,thigh,side*std::clamp((19.f-rest.y)/5.f,0.f,1.f));
+    }
+    if((bone==4||bone==7)&&rest.y>29.f)return blend(4,7,(rest.y-29.f)/2.f);
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
-        if(bone==thigh&&rest.y>14.f)return joint(33,thigh,2.f,3.f);
+
         if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return joint(thigh,thigh+1,3.f,3.f);
         if(bone!=thigh&&rest.y<4.f)return joint(thigh+1,thigh+2,1.5f,2.f);
-    }
-    if(bone==33&&rest.y<19.f){
-        int thigh=rest.x>=0?36:39;
-        // Keep the central pelvis stable; only the outer hip follows the leg.
-        float side=std::clamp((std::abs(rest.x)-.5f)/1.3f,0.f,1.f);
-        return blend(33,thigh,side*std::clamp((19.f-rest.y)/5.f,0.f,1.f));
     }
     if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
     if(bone==7){

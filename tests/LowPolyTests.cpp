@@ -1,4 +1,4 @@
-#include "LowPoly.h"
+#include "SecondaryMotion.h"
 #include <iostream>
 #include <cstdlib>
 void check(bool b,const char* message){if(!b){std::cerr<<message<<'\n';std::exit(1);}}
@@ -6,7 +6,42 @@ int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
     check(c.bodies[0].size()==4826,"male triangle count");
-    check(c.bodies[1].size()==6494,"female triangle count");
+    check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
+    check(c.bodies[1].size()==6514,"female waist and neck edge splits");
+    for(size_t body=0;body<2;++body){
+        using namespace edw;
+        auto& mesh=c.bodies[body];
+        for(auto [upper,lower,y]:{std::tuple{4,33,20.f},{4,7,30.f},{33,36,15.6f},{33,39,15.6f},
+                {36,37,10.f},{39,40,10.f},{37,38,2.1f},{40,41,2.1f},{15,16,23.f},{21,22,23.f},{16,17,17.8f},{22,23,17.8f}}){
+            std::vector<Vec> rings[2];
+            for(auto& t:mesh)if(t.bone==upper||t.bone==lower)for(auto p:t.points){
+                auto q=anatomy::rest(t.bone,p);
+                if(std::abs(q.y-y)>.0002f||(upper==33&&(lower==36?q.x<0:q.x>0)))continue;
+                rings[t.bone==lower].push_back(q);
+            }
+            for(int i:{0,1})for(auto q:rings[i]){
+                bool match=false;
+                for(auto r:rings[1-i]){
+                    auto d=blank::sub(q,r);if(lowpoly::dot(d,d)<1.e-8f){match=true;break;}
+                }
+                check(match,"unmatched joint ring vertex");
+            }
+            check(!rings[0].empty(),"missing joint ring");
+            for(float angle:{-110.f,0.f,90.f}){
+                blank::Pose pose{};pose[lower].rotation.x=angle;
+                appearance::Appearance look;look.body=body;look.morph[appearance::Hips]=1.23f;
+                auto matrices=appearance::transforms(pose,look);
+                for(auto q:rings[0]){
+                    auto map=[&](int b){
+                        auto v=secondary::gluteVolume(anatomy::local(b,q),b,6);
+                        return appearance::surfacePoint(matrices,b,v,look);
+                    };
+                    auto d=blank::sub(map(upper),map(lower));
+                    check(lowpoly::dot(d,d)<1.e-8f,"joint separated during rotation");
+                }
+            }
+        }
+    }
     auto m=edw::blank::transforms(edw::blank::sampleClip(0,0));
     for(auto& b:c.bodies){
         check(!b.empty(),"body mesh");

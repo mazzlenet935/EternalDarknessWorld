@@ -1,6 +1,7 @@
 #pragma once
 #include "JRHCAdapter.h"
 #include "HairTextures.h"
+#include "Anatomy.h"
 namespace edw::lowpoly {
 inline constexpr const char* hairLabels[]={"PEINADO 1","PEINADO 2","PEINADO 3","PEINADO 4","PEINADO 5","PEINADO 6","PEINADO 7","PEINADO 8","MPM LONG","MPM THIN","MPM STYLED","MPM PONYTAIL",
     "JRHC 01 SIN PELO", "JRHC 02", "JRHC 03", "JRHC 04", "JRHC 05", "JRHC 06", "JRHC 07", "JRHC 08", "JRHC 09", "JRHC 10", "JRHC 11", "JRHC 12", "JRHC 13", "JRHC 14", "JRHC 15", "JRHC 16", "JRHC 17", "JRHC 18", "JRHC 19", "JRHC 20", "JRHC 21", "JRHC 22", "JRHC 23", "JRHC 24", "JRHC 25", "JRHC 26", "JRHC 27", "JRHC 28", "JRHC 29", "JRHC 30", "JRHC 31", "JRHC 32", "JRHC 33", "JRHC 34", "JRHC 35", "JRHC 36",
@@ -66,6 +67,7 @@ struct Catalog {
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
         for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
+        for(size_t i=0;i<bodyCount;++i)anatomy::prepare(bodies[i],femaleBody(i),true);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
         for(size_t i=8;i<hair.size();++i){
             if(i>=48){
@@ -84,6 +86,8 @@ struct Catalog {
         for(size_t i=0;i<3;++i){
             maleClothes[i]=load(base/("cloth_male"+std::to_string(i+1)+".bin"));
             femaleClothes[i]=load(base/("cloth_female"+std::to_string(i+1)+".bin"));
+            anatomy::prepare(maleClothes[i],false,false);
+            anatomy::prepare(femaleClothes[i],true,false);
         }
     }
 };
