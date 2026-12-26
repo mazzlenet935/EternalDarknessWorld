@@ -28,6 +28,7 @@ inline Category classify(const fs::path& relative){
     auto e=lower(nameOf(relative.extension()));
     if(e==".png"||e==".jpg"||e==".jpeg"||e==".webp"||e==".dds"||e==".tga"||e==".bmp")return Textures;
     if(e==".wav"||e==".mp3"||e==".ogg"||e==".flac")return Sounds;
+    if(e==".edmodel"||e==".edscene")return Models;
     if(e==".obj"||e==".fbx"||e==".gltf"||e==".glb"||e==".bin"||e==".dae"||e==".eal")return Models;
     if(e==".eas"||e==".anim"||e==".bvh")return Animations;
     if(e==".mtl"||e==".mat")return Materials;
@@ -251,6 +252,8 @@ public:
                 auto before=entries.size();
                 add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":"PERSONAL",it->path(),true);
                 if(fx&&entries.size()>before)++fxReady;
+                if(entries.size()>before&&rel.extension()==".edmodel")entries.back().group="PERSONAJE / MODELO";
+                if(entries.size()>before&&rel.extension()==".edscene")entries.back().group="ESCENARIO";
                 if(entries.size()>before&&rel.extension()==".edwlink"&&entries.back().bytes<2048){
                     std::ifstream in(it->path());std::string id;
                     if(std::getline(in,id)&&originals.contains(id)){

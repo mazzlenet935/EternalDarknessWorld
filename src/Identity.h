@@ -99,7 +99,7 @@ inline Vec nose(Vec p,float scale){
     const float weight=appearance::region(p.x,0,.052f)*appearance::region(p.y,.16f,.065f);
     p.z-=weight*(scale-1.f)*.07f;return p;
 }
-inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,size_t slot){
+inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,size_t slot,float dx=0,float dy=0,float dz=0,float size=1,float degrees=0){
     std::vector<Triangle> result;int bone=slot<4?10:4;float centerY=slot==0||slot==1?.225f:slot==2?.30f:slot==3?.115f:.0f;
     for(auto& l:face.layers){
         for(uint32_t y=0;y<l.rows;++y)for(uint32_t x=0;x<l.cols;++x){
@@ -108,7 +108,8 @@ inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,
             float xx=l.x*factor, yy=centerY-l.y*factor;
             // Source plane coordinates are centered per layer; vertical plane top is negative.
             float w=l.w*factor,h=l.h*factor;
-            auto at=[&](float u,float v,Vec& p){float px=xx+u*w,py=yy-v*h,z;if(!depth(mesh,bone,px,py,z))return false;p={px,py,z-.003f-float(slot)*.001f};return true;};
+            auto at=[&](float u,float v,Vec& p){float a=degrees*.01745329252f,ox=(xx+u*w)*size,oy=(yy-v*h-centerY)*size;
+                float px=dx+ox*std::cos(a)-oy*std::sin(a),py=centerY+dy+ox*std::sin(a)+oy*std::cos(a),z;if(!depth(mesh,bone,px,py,z))return false;p={px,py,z-.003f-float(slot)*.001f-dz};return true;};
             float u=float(x)/l.cols,v=float(y)/l.rows,u1=float(x+1)/l.cols,v1=float(y+1)/l.rows;
             Vec q,r,s,t;if(at(u,v,q)&&at(u1,v,r)&&at(u1,v1,s)&&at(u,v1,t)){
                 Vec c{l.rgba[i]/255.f,l.rgba[i+1]/255.f,l.rgba[i+2]/255.f};

@@ -1,5 +1,6 @@
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
+#include "CreatorUI.h"
 #include <chrono>
 #include <iostream>
 using namespace edw;
@@ -16,6 +17,15 @@ int main(int argc,char** argv){
         if(std::string(argv[2])=="--local")return c.fxReady==c.package.size()?0:22;
         return c.fxReady==979&&c.package.size()==979&&count(library::Particles)==331&&count(library::Sounds)==592&&count(library::Textures)==56?0:21;
     }
+    creator::Snapshot model,loaded;
+    model.extra.race="Orco verde";model.extra.skin=1;
+    model.extra.layers={{true,0,1,0,.025f,.03f,0,.8f,15},{true,0,1,0,-.025f,.03f,0,.8f,-15},{true,3,1,0,0,.04f},{false,7,1,0}};
+    std::stringstream file;
+    if(!creator::writeModel(file,model)||!creator::readModel(file,loaded,identity)||!creator::same(model,loaded))return 31;
+    creator::History edits;edits.record(loaded);loaded.extra.layers.pop_back();
+    if(!edits.undo(loaded)||loaded.extra.layers.size()!=4||!edits.redo(loaded)||loaded.extra.layers.size()!=3)return 32;
+    std::stringstream badModel;model.extra.layers[0].choice=999999;
+    if(!creator::writeModel(badModel,model)||creator::readModel(badModel,loaded,identity))return 33;
     if(c.filter(library::Bodies,"").size()!=10||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
     if(original!=44)return 3;
