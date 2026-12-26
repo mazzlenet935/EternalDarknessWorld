@@ -3,7 +3,7 @@
 #include <map>
 #include <iomanip>
 namespace edw::creator {
-inline constexpr float railRight=-.68f, panelLeft=.24f, headerBottom=.82f, footerTop=-.78f;
+inline constexpr float railRight=-.70f, panelLeft=.45f, headerBottom=.84f, footerTop=-.57f;
 inline constexpr float sliderX=.30f, sliderW=.61f;
 inline constexpr size_t pageSize=12;
 enum Category : size_t {Body,Shape,Face,Marks,Hair,Clothes,Accessories,Equipment,Voice,CategoryCount};
@@ -20,15 +20,52 @@ struct Layer {
     bool face=false;
     size_t slot=0,choice=0,tint=0;
     float x=0,y=0,z=0,scale=1,angle=0;
+    float rx=0,ry=0;
+    int anchor=0;
+    bool skin=false;
+    void reset(){x=y=z=angle=rx=ry=0;scale=1;}
     bool operator==(const Layer&)const=default;
 };
+struct Transform {
+    std::array<float,9> values{0,0,0,0,0,0,1,1,1};
+    bool operator==(const Transform&) const=default;
+};
+inline constexpr int anchors[]={0,10,4,21,15,39,36};
+inline constexpr const char* anatomy[]={"ROOT / TODO","CABEZA","CUERPO","BRAZO DERECHO","BRAZO IZQUIERDO","PIERNA DERECHA","PIERNA IZQUIERDA"};
 struct Extras {
     std::string race;
     int skin=-1;
     std::vector<Layer> layers;
+    int rgb=-1,chest=0,eyeY=0,eyeGap=0,eyeSize=0;
+    std::array<Transform,7> body{};
+    bool blink=true,glint=true;
     bool operator==(const Extras&)const=default;
 };
 inline constexpr Vec fantasy[]={{.77f,.08f,.09f},{.24f,.51f,.17f},{.43f,.47f,.5f},{.17f,.39f,.74f},{.48f,.19f,.63f},{.1f,.11f,.16f},{.12f,.72f,.65f},{.8f,.48f,.12f}};
+inline Vec skinColor(const Extras& e,const appearance::Appearance& a){
+    if(e.rgb>=0)return {float((e.rgb>>16)&255)/255,float((e.rgb>>8)&255)/255,float(e.rgb&255)/255};
+    return e.skin>=0?fantasy[e.skin]:appearance::skinPalette[a.skin];
+}
+inline void applyRig(lowpoly::Matrices& m,const Extras& e,const appearance::Appearance& a){
+    for(size_t i=0;i<e.body.size();++i){
+        if(e.body[i]==Transform{})continue;
+        auto& v=e.body[i].values;Vec angles{v[3],v[4],v[5]};
+        int bone=anchors[i];
+        Vec pivot=appearance::deform(blank::bones[bone].pivot,a);
+        blank::Affine local{blank::rotate({v[6],0,0},angles),blank::rotate({0,v[7],0},angles),blank::rotate({0,0,v[8]},angles),{}};
+        local.t=blank::sub(blank::add(pivot,{v[0]*16,v[1]*16,v[2]*16}),blank::vector(local,pivot));
+        for(int j=0;j<int(blank::boneCount);++j){
+            int parent=j;while(parent>=0&&parent!=bone)parent=blank::bones[parent].parent;
+            if(parent==bone)m[j]=blank::compose(m[j],local);
+        }
+    }
+}
+inline void replacePiece(Layer& l,size_t choice){l.choice=choice;}
+inline std::vector<size_t> instances(const Extras& e,bool face,size_t slot){
+    std::vector<size_t> ids;
+    for(size_t i=0;i<e.layers.size();++i)if(e.layers[i].face==face&&e.layers[i].slot==slot)ids.push_back(i);
+    return ids;
+}
 struct Snapshot {
     appearance::Appearance look;
     identity::Selection identity;
@@ -41,22 +78,32 @@ inline bool same(const Snapshot& a,const Snapshot& b){
 inline bool writeModel(std::ostream& out,const Snapshot& m){
     auto& e=m.extra;
     if(e.race.size()>256||e.layers.size()>256)return false;
-    out<<"EDW_MODEL_1 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
+    out<<"EDW_MODEL_2 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
     if(!appearance::write(out,m.look))return false;
     identity::write(out,m.identity);
-    out<<std::setprecision(9);
-    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<'\n';
+    out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<'\n';
+    for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
+    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<'\n';
     return bool(out);
 }
 inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& bank){
     Snapshot m;std::string tag;size_t n;auto& e=m.extra;
-    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||tag!="EDW_MODEL_1"||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
+    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2")||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
     if(!appearance::read(in,m.look)||!identity::read(in,m.identity,bank))return false;
+    if(tag=="EDW_MODEL_2"){
+        if(!(in>>e.rgb>>e.chest>>e.eyeY>>e.eyeGap>>e.eyeSize>>e.blink>>e.glint)||e.rgb< -1||e.rgb>0xffffff||e.chest<0||e.chest>3)return false;
+        for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
+        for(auto& b:e.body)for(int j=0;j<9;++j){
+            float& v=b.values[j];
+            if(!(in>>v)||!std::isfinite(v)||(j<3?std::abs(v)>4:j<6?std::abs(v)>360:v<.1f||v>4))return false;
+        }
+    }
     for(size_t i=0;i<n;++i){
         Layer l;
         if(!(in>>l.face>>l.slot>>l.choice>>l.tint>>l.x>>l.y>>l.z>>l.scale>>l.angle)||!l.choice||l.tint>8)return false;
         if(l.face?(l.slot>=identity::faceSlots||l.choice>bank.faces[l.slot].size()):(l.slot>=identity::partSlots||l.choice>bank.parts[l.slot].size()))return false;
-        for(float v:{l.x,l.y,l.z,l.scale,l.angle})if(!std::isfinite(v)||std::abs(v)>360)return false;
+        if(tag=="EDW_MODEL_2"&&(!(in>>l.rx>>l.ry>>l.anchor>>l.skin)||l.anchor<0||l.anchor>6))return false;
+        for(float v:{l.x,l.y,l.z,l.scale,l.angle,l.rx,l.ry})if(!std::isfinite(v)||std::abs(v)>360)return false;
         if(l.scale<.05f||l.scale>5||std::max({std::abs(l.x),std::abs(l.y),std::abs(l.z)})>4)return false;
         e.layers.push_back(l);
     }
