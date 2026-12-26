@@ -187,10 +187,13 @@ struct Rig {
     Vec chest(Vec p,int size,bool female,int type=0,int gap=0)const{
         if(p.z>=0||(!female&&!size))return p;
         auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
-        float u=(std::abs(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
+        float u=(morphology::chestAxis(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
         float w=morphology::chestWeight(p,type,gap);
-        float base=female&&(type||gap)?.022f:0;
-        float volume=w*.016f*size+base*(w-morphology::chestWeight(p,0,0));
+        // Redistribute the built-in projection instead of stacking a second peak.
+        float x=(morphology::chestAxis(p.x)-.091f)/.145f,y=(p.y-.068f)/.155f;
+        float original=anatomy::ease(1-x*x-y*y)*anatomy::ease(-p.z/.092f);
+        float volume=w*.0138f*size+(female?.033f:0.f)*(w-original);
+        float sag=profile.drop*((female?.009f:0.f)+.0058f*size);
         if(w==0&&volume==0)return p;
         p.z-=volume;
         p.x+=volume*.24f*u*(p.x<0?-1.f:1.f)*anatomy::ease(std::abs(p.x)/.055f);
@@ -200,7 +203,7 @@ struct Rig {
         auto offset=blank::sub(p,pivot);
         auto moved=blank::vector(breast,offset);
         Vec delta=blank::sub(moved,offset);
-        delta.y-=.00115f*flex+.0018f*size;
+        delta.y-=.00115f*flex+sag;
         delta.x+=.0016f*twist;
         return blank::add(p,blank::mul(delta,w*std::min(1.f,-p.z*14.f)));
     }

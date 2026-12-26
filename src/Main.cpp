@@ -446,19 +446,20 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(auto& t:mesh)for(size_t i=0;i<3;++i){
                 if(first&&!procedural::armBone(t.bone))continue;
                 if(hiddenLeg(t.bone))continue;
-                Vec local=t.points[i];if(t.bone==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
+                int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
+                Vec local=lowpoly::rebase(t.points[i],t.bone,joint);if(joint==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
                 Vec originalPoint=local;
-                local=deformPart(t.bone,local,hair,!hair);
-                Vec posed=appearance::surfacePoint(matrices,t.bone,local,look);
-                Vec q=worldPoint(hair&&t.bone==10?contact.resolve(posed,local):posed);
-                Vec n=(preview||detail)?appearance::surfaceNormal(matrices,t.bone,local,t.normals[i],look,posed):lowpoly::normal(matrices,t.bone,t.normals[i]);
+                local=deformPart(joint,local,hair,!hair);
+                Vec posed=appearance::surfacePoint(matrices,joint,local,look);
+                Vec q=worldPoint(hair&&joint==10?contact.resolve(posed,local):posed);
+                Vec n=(preview||detail)?appearance::surfaceNormal(matrices,joint,local,t.normals[i],look,posed):lowpoly::normal(matrices,joint,t.normals[i]);
                 if(!hair&&(preview||detail)&&lowpoly::dot(blank::sub(local,originalPoint),blank::sub(local,originalPoint))>1.e-12f){
                     // Re-evaluate tangents after volume controls and secondary motion.
                     Vec normal=t.normals[i],axis=std::abs(normal.y)<.9f?Vec{0,1,0}:Vec{1,0,0};
                     Vec u=lowpoly::unit(lowpoly::cross(axis,normal));
                     auto tangent=[&](Vec direction){
-                        auto sample=deformPart(t.bone,blank::add(originalPoint,blank::mul(direction,.001f)),false,true);
-                        return blank::sub(appearance::surfacePoint(matrices,t.bone,sample,look),posed);
+                        auto sample=deformPart(joint,blank::add(originalPoint,blank::mul(direction,.001f)),false,true);
+                        return blank::sub(appearance::surfacePoint(matrices,joint,sample,look),posed);
                     };
                     Vec cross=lowpoly::cross(tangent(u),tangent(lowpoly::cross(normal,u)));
                     if(lowpoly::dot(cross,cross)>1.e-16f)n=lowpoly::unit(cross);
@@ -491,13 +492,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 const auto& triangles=part.fittedSlot>=0?fittedMeshes[i]:part.triangles;
                 for(auto& t:triangles){
                     if(first&&!procedural::armBone(t.bone))continue;
-                    auto pointOnGarment=[&](Vec local){
-                        if(i<4&&part.fittedSlot<0)local=anatomy::sculpt(t.bone,local,lowpoly::femaleBody(bodyChoice));
-                        local=deformPart(t.bone,local,i==4,i<4);
-                        Vec q=(i<4?appearance::surfacePoint:appearance::point)(matrices,t.bone,local,look);
-                        return worldPoint(i==4&&t.bone==10?contact.resolve(q,local):q);
+                    auto pointOnGarment=[&](int index){
+                        int joint=lowpoly::vertexBone(t.bone,t.joints[index]);
+                        Vec local=lowpoly::rebase(t.points[index],t.bone,joint);
+                        if(i<4&&part.fittedSlot<0)local=anatomy::sculpt(joint,local,lowpoly::femaleBody(bodyChoice));
+                        local=deformPart(joint,local,i==4,i<4);
+                        Vec q=(i<4?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
+                        return worldPoint(i==4&&joint==10?contact.resolve(q,local):q);
                     };
-                    auto a=pointOnGarment(t.points[0]),b=pointOnGarment(t.points[1]),c=pointOnGarment(t.points[2]);
+                    auto a=pointOnGarment(0),b=pointOnGarment(1),c=pointOnGarment(2);
                     auto n=lowpoly::unit(lowpoly::cross(blank::sub(b,a),blank::sub(c,a)));float light=.50f+.50f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
                     tri(v,a,b,c,material(blank::mul(original::tint(t.color,identityLook.partColor[i]),light)));
                 }
@@ -563,15 +566,16 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(hiddenLeg(l.anchor?anchor:t.bone))continue;
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
-                            Vec point=t.points[q];
-                            if(!l.anchor)point=deformPart(t.bone,point,!l.face&&l.slot==4,l.face?t.bone==4:l.slot<4);
+                            int joint=l.anchor?t.bone:lowpoly::vertexBone(t.bone,t.joints[q]);
+                            Vec point=lowpoly::rebase(t.points[q],t.bone,joint);
+                            if(!l.anchor)point=deformPart(joint,point,!l.face&&l.slot==4,l.face?joint==4:l.slot<4);
                             if(l.face&&l.slot<2){
 
                                 float blink=std::fmod(clock,4.7f);
                                 if(l.blink&&blink>4.5f)point.y=.225f+l.y+(point.y-.225f-l.y)*std::max(.08f,std::abs(blink-4.6f)*10.f);
                             }
-                            if(l.face&&t.bone==10)point=identity::nose(point,identityLook.nose);
-                            auto mapped=(!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:t.bone,point,look);
+                            if(l.face&&joint==10)point=identity::nose(point,identityLook.nose);
+                            auto mapped=(!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             p[q]=worldPoint(mapped);
                         }
@@ -2736,7 +2740,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.45 Body Composition",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.46 Continuous Skin",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3065,7 +3069,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.45",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.46",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

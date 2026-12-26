@@ -96,7 +96,8 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         side+= (1-side)*anatomy::ease((15.6f-rest.y)/1.6f);
         return blend(33,thigh,side*std::clamp((19.f-rest.y)/5.f,0.f,1.f));
     }
-    if((bone==4||bone==7)&&rest.y>29.f)return blend(4,7,(rest.y-29.f)/2.f);
+    if(bone==7&&rest.y>=30.4f)return blend(7,10,(rest.y-30.4f)/1.2f);
+    if((bone==4||bone==7)&&rest.y>29.f)return blend(4,7,(rest.y-29.f)/1.4f);
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
 
@@ -104,14 +105,12 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(bone!=thigh&&rest.y<4.f)return joint(thigh+1,thigh+2,1.5f,2.f);
     }
     if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
-    if(bone==7){
-        float t=std::clamp((rest.y-29.2f)/2.f,0.f,1.f);
-        rest.y=28.5f+t*3.8f;
-        return blend(4,10,t);
-    }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
-        if(bone==arm&&rest.y>25.5f)return joint(4,arm,.9f,3.f);
+        if(bone==arm&&rest.y>25.5f){
+            float outer=anatomy::ease((std::abs(rest.x)-3.25f)/1.5f);
+            return blend(4,arm,(29.4f-rest.y+outer*1.38f)/3.9f);
+        }
         if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return joint(arm,arm+1,2.5f,2.5f);
         if(bone!=arm&&rest.y<19.1f)return joint(arm+1,arm+2,1.1f,1.5f);
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include "LowPolyMesh.h"
+#include "SkinJoints.h"
 namespace edw::anatomy {
 using lowpoly::Mesh;
 using lowpoly::Triangle;
@@ -95,14 +96,18 @@ inline void stitch(Mesh& mesh,int coarse,int fine,float y){
     }
 }
 inline void prepare(Mesh& mesh,bool female,bool skin){
-    if(skin){stitch(mesh,33,4,20);stitch(mesh,7,4,30);}
+    if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);}
     using Key=std::array<int,3>;
     auto key=[](int b,Vec v){
         auto q=rest(b,v);return Key{int(std::round(q.x*1000)),int(std::round(q.y*1000)),int(std::round(q.z*1000))};
     };
     std::map<Key,Vec> sums;
     for(auto& t:mesh){
-        for(auto& p:t.points)p=sculpt(t.bone,p,female);
+        for(int i=0;i<3;++i){
+            int b=t.joints[i]?t.joints[i]:t.bone;
+            auto p=local(b,rest(t.bone,t.points[i]));
+            t.points[i]=local(t.bone,rest(b,sculpt(b,p,female)));
+        }
         auto n=lowpoly::cross(blank::sub(t.points[1],t.points[0]),blank::sub(t.points[2],t.points[0]));
         for(auto p:t.points){auto& s=sums[key(t.bone,p)];s=blank::add(s,n);}
     }

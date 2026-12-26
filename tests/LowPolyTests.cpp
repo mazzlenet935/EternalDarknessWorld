@@ -5,12 +5,35 @@ void check(bool b,const char* message){if(!b){std::cerr<<message<<'\n';std::exit
 int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
-    check(c.bodies[0].size()==4826,"male triangle count");
+    check(c.bodies[0].size()==4586,"male triangle count");
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
-    check(c.bodies[1].size()==6514,"female waist and neck edge splits");
+    check(c.bodies[1].size()==6292,"female connected skin");
     for(size_t body=0;body<2;++body){
         using namespace edw;
         auto& mesh=c.bodies[body];
+        // Check both topology and the bone used for each end of an edge.
+        using Vertex=std::pair<int,joints::Key>;
+        std::map<std::pair<Vertex,Vertex>,int> edges;
+        auto corners=[](const lowpoly::Triangle& t){
+            std::array<Vertex,3> result;
+            for(int i=0;i<3;++i){
+                int b=lowpoly::vertexBone(t.bone,t.joints[i]);
+                auto p=lowpoly::rebase(t.points[i],t.bone,b);
+                result[i]={b,joints::key(anatomy::rest(b,p))};
+            }
+            return result;
+        };
+        for(auto& t:mesh){
+            auto v=corners(t);
+            for(int i=0;i<3;++i)++edges[{v[i],v[(i+1)%3]}];
+        }
+        std::map<int,int> joined;
+        for(auto& t:mesh)if(t.joints[0]){
+            auto v=corners(t);++joined[t.bone];
+            for(int i=0;i<3;++i)
+                check(edges[{v[(i+1)%3],v[i]}]==1,"open skin edge or mismatched skin weights");
+        }
+        for(int b:{4,7,15,21,38,41})check(joined[b]>0,"missing joint surface");
         for(auto [upper,lower,y]:{std::tuple{4,33,20.f},{4,7,30.f},{33,36,15.6f},{33,39,15.6f},
                 {36,37,10.f},{39,40,10.f},{37,38,2.1f},{40,41,2.1f},{15,16,23.f},{21,22,23.f},{16,17,17.8f},{22,23,17.8f}}){
             std::vector<Vec> rings[2];

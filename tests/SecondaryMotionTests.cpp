@@ -29,7 +29,7 @@ Vec run(int fps){
         auto end=rig.hair(tip);
         check(dist(end,tip)<1.f,"unbounded hair");
         peak=std::max(peak,dist(end,tip));
-        bounce=std::max(bounce,dist(front,rig.chest(front,0,true)));
+        bounce=std::max(bounce,dist(Rig{}.chest(front,0,true),rig.chest(front,0,true)));
         check(dist(front,rig.chest(front,0,false))==0,"unexpected male deformation");
         check(rig.chest({0,0,.1f},2,true).z==.1f,"back deformation");
         if(i==fps)atTurn=end;
@@ -41,6 +41,12 @@ Vec run(int fps){
     return atTurn;
 }
 int main(){
+    Rig neutral;
+    auto natural=neutral.chest(front,6,true);
+    check(natural.y<front.y-.025f&&natural.y<neutral.chest(front,6,true,3).y,"resting gravity");
+    check(neutral.chest(front,6,true,6).y<natural.y,"lower profile");
+    check(neutral.chest(front,1,true).y>natural.y,"size dependent settling");
+
     std::vector<Vec> scene={{0,0,1},{1,0,1},{0,1,1},{0,0,2},{1,0,2},{0,1,2}};
     std::vector<gizmo::Range> spans={{3,6,7,{}}};
     check(gizmo::pick(scene,spans,{.1f,.1f,0},{0,0,1})==gizmo::none,"picked through skin");

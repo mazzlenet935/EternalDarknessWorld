@@ -51,12 +51,12 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
         if(p.fittedSlot==1)include=is(b,{33,36,39})||(p.style!=1&&is(b,{37,40})&&y>2.6f);
         if(p.fittedSlot==2)include=is(b,{38,41})||(p.style>0&&is(b,{37,40})&&y<(p.style==1?4.8f:7.4f));
         if(!include)continue;
-        Triangle q{b,{},p.garmentColor};
+        Triangle q{b,{},p.garmentColor,t.joints};
         float z=(t.points[0].z+t.points[1].z+t.points[2].z)/3*16+blank::bones[b].pivot.z;
         if(p.fittedSlot==0&&b==4&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f||((p.style==2)&&z<0&&std::abs(t.points[0].x*16)<.20f)))q.color=gold;
         if(p.fittedSlot==1&&b==33&&y>19.3f)q.color=leather;
         if(p.fittedSlot==2&&y<1.0f)q.color=ink;
-        for(size_t i=0;i<3;++i){auto v=t.points[i];auto normal=t.normals[i];if(lowpoly::dot(normal,Vec{v.x,0,v.z})<0)normal=blank::mul(normal,-1.f);
+        for(size_t i=0;i<3;++i){auto v=t.points[i];auto normal=t.normals[i];if(!t.joints[i]&&lowpoly::dot(normal,Vec{v.x,0,v.z})<0)normal=blank::mul(normal,-1.f);
             q.points[i]=blank::add(v,blank::mul(normal,p.style==2?.024f:.014f));}
         out.push_back(q);
     }

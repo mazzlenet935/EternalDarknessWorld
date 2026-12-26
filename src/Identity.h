@@ -18,7 +18,7 @@ struct Reader {
 };
 struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
-struct Triangle{int bone;std::array<Vec,3> points;Vec color;};
+struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};};
 struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};};
 #include "YsmHair.inl"
 struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};
@@ -211,6 +211,8 @@ inline int oppositeBone(int b){
 }
 inline void reflect(Triangle& t){
     t.bone=oppositeBone(t.bone);
+    for(auto& j:t.joints)if(j)j=static_cast<unsigned char>(oppositeBone(j));
+    std::swap(t.joints[1],t.joints[2]);
     for(auto& p:t.points)p.x=-p.x;
     std::swap(t.points[1],t.points[2]);
 }

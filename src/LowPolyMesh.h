@@ -15,7 +15,12 @@ inline constexpr const char* bodyFiles[]={"male","female"};
 inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE"};
 inline constexpr size_t bodyCount=std::size(bodyFiles);
 inline bool femaleBody(size_t index){return index==1||(index>=5&&index<=7);}
-struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f;};
+struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f; std::array<unsigned char,3> joints{};};
+inline int vertexBone(int owner,unsigned char joint){return joint?int(joint):owner;}
+inline Vec rebase(Vec p,int from,int to){
+    if(from==to)return p;
+    return blank::add(p,blank::mul(blank::sub(blank::bones[from].pivot,blank::bones[to].pivot),1.f/16));
+}
 inline Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Vec unit(Vec v){float n=std::sqrt(dot(v,v));return n>1e-8f?blank::mul(v,1/n):Vec{0,1,0};}
