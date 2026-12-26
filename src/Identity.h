@@ -59,6 +59,34 @@ struct Catalog{
     std::array<std::vector<Face>,faceSlots> faces;
     std::array<std::vector<Part>,partSlots> parts;
     std::vector<Motion> motions;std::vector<Voice> voices;
+    size_t extendedStart=0,localStart=0;
+    void loadMotions(const std::filesystem::path& file){
+        Reader r(file,"EDA1");
+        auto count=r.count(2048);
+        while(count--){
+            Motion motion{r.name(),r.get<float>(),{}};
+            if(!(motion.length>0)||!std::isfinite(motion.length))throw std::runtime_error("Invalid motion length");
+            auto tracks=r.count(256);
+            if(!tracks)throw std::runtime_error("Empty motion");
+            while(tracks--){
+                Track tr{r.count(blank::boneCount-1),r.count(2),{}};
+                auto keys=r.count(10000);
+                if(!keys)throw std::runtime_error("Empty track");
+                tr.keys.reserve(keys);
+                while(keys--){
+                    float time=r.get<float>();
+                    Vec v{r.get<float>(),r.get<float>(),r.get<float>()};
+                    if(!std::isfinite(time)||!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z)
+                       ||(!tr.keys.empty()&&tr.keys.back().time>time))
+                        throw std::runtime_error("Invalid motion key");
+                    tr.keys.push_back({time,v});
+                }
+                motion.tracks.push_back(std::move(tr));
+            }
+            motions.push_back(std::move(motion));
+        }
+        if(r.f.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected motion data");
+    }
     explicit Catalog(const std::filesystem::path& dir){
         {Reader r(dir/"faces.edb","EDF1");auto n=r.count(2000);while(n--){
             auto slot=r.count(faceSlots-1);Face f{r.name(),{}};auto count=r.count(32);while(count--){
@@ -69,10 +97,16 @@ struct Catalog{
                 Triangle t{};t.bone=int(r.count(blank::boneCount-1));for(auto& v:t.points)v={r.get<float>(),r.get<float>(),r.get<float>()};
                 auto c=r.bytes(4);t.color={c[0]/255.f,c[1]/255.f,c[2]/255.f};p.triangles.push_back(t);}
             parts[slot].push_back(std::move(p));}}
-        {Reader r(dir/"motions.edb","EDA1");auto n=r.count(512);while(n--){
-            Motion m{r.name(),r.get<float>(),{}};if(!(m.length>0)||!std::isfinite(m.length))throw std::runtime_error("Invalid motion length");auto count=r.count(256);while(count--){
-                Track t{r.count(blank::boneCount-1),r.count(2),{}};auto k=r.count(10000);if(!k)throw std::runtime_error("Empty track");while(k--)t.keys.push_back({r.get<float>(),{r.get<float>(),r.get<float>(),r.get<float>()}});m.tracks.push_back(std::move(t));}motions.push_back(std::move(m));}}
+        loadMotions(dir/"motions.edb");
         motions.push_back(runningSlide());
+        // Existing EDW_IDENTITY saves store one-based motion indices.
+        extendedStart=motions.size();
+        loadMotions(dir/"extended.edb");
+        localStart=motions.size();
+        if(std::filesystem::exists(dir/"ysm-local.edb")){
+            try{loadMotions(dir/"ysm-local.edb");}
+            catch(const std::runtime_error&){motions.resize(localStart);}
+        }
         {Reader r(dir/"voices.edb","EDV1");auto n=r.count(64);while(n--){
             Voice v{r.name(),{}};for(auto& s:v.sounds)s=r.bytes(r.count(4000000));voices.push_back(std::move(v));}}
     }

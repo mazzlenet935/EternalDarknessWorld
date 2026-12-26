@@ -851,7 +851,8 @@ static EC section=EC::Skin;
 static size_t regionIndex=2,subIndex=0,eccPage=0;
 static float panX=0,panY=0;
 static bool rotatingECC=false;
-static void switchECC(EC id){section=id;eccPage=subIndex=layerIndex=0;layerPanel=false;}
+static void switchECC(EC id){section=id;subIndex=layerIndex=0;layerPanel=false;
+    eccPage=id==EC::Styles?look.hair/8:id==EC::Motion?identityLook.motion/8:0;}
 static void importPrimary(){
     auto& m=modelExtra.layers;
     for(size_t i=0;i<identity::faceSlots&&m.size()<256;++i)if(identityLook.face[i]){
@@ -1783,6 +1784,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
             std::string name=i?(hair?std::string(lowpoly::hairLabels[i-1]):voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
+            if(!hair&&!voice&&i){
+                auto split=name.find(' ');
+                if(split!=std::string::npos)name.erase(0,split+1);
+                name=std::to_string(i)+" "+name;
+            }
             pick(86,i%8,name,[=](HWND){remember();if(hair){
                 look.hair=i;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});
             }else if(voice){identityLook.voice=i;if(i)voiceSound(2);}else identityLook.motion=i;},i==(hair?look.hair:voice?identityLook.voice:identityLook.motion));
@@ -1793,6 +1799,23 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
             button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});});
             wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
+        }
+        if(!hair&&!voice){
+            const auto& motions=identityCatalog->motions;
+            if(identityLook.motion&&identityLook.motion<=motions.size()){
+                const auto& selected=motions[identityLook.motion-1];
+                label(1006,255,340,25,selected.name,cyan);
+                label(1006,282,340,25,num(selected.length)+" S",white);
+            }
+            label(1006,320,340,25,"IR A BIBLIOTECA",muted);
+            pick(350,0,"INICIO",[](HWND){eccPage=0;});
+            const char* groups[]={"Studio2","base_blank","default_girl","MPM","kimetsu","epicfight","parcool","YSM"};
+            for(size_t k=0;k<std::size(groups);++k){
+                auto it=std::find_if(motions.begin(),motions.end(),[&](const auto& m){return m.name.starts_with(groups[k]);});
+                if(it==motions.end())continue;
+                size_t page=(size_t(it-motions.begin())+1)/8;
+                pick(350,k+1,groups[k],[page](HWND){eccPage=page;});
+            }
         }
         if(voice&&identityLook.voice)for(size_t i=0;i<3;++i)pick(260,i,i==0?"MAGIA":i==1?"ATAQUE":"PROBAR VOZ",[i](HWND){voiceSound(i);});
         return;

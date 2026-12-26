@@ -231,11 +231,12 @@ public:
             generated=generated||index>=bankCounts[i];
             add(cat,p.name,identity::partLabels[i],generated?"GENERADO C++":"BANCO",generated?fs::path{}:bank/"parts.edb",false,Preview::Part,i,index);
         }
-        for(const auto& m:c.motions)add(Animations,m.name,"CLIP DE ANIMACION","BANCO",bank/"motions.edb",false,Preview::Motion,0,size_t(&m-c.motions.data()));
+        for(size_t i=0;i<c.motions.size();++i)
+            add(Animations,c.motions[i].name,"CLIP DE ANIMACION","BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
         for(size_t i=0;i<c.voices.size();++i)for(size_t j=0;j<3;++j){const char* types[]={"MAGIA","ATAQUE","VISTA PREVIA"};add(Sounds,c.voices[i].name+" / "+types[j],"VOZ","BANCO",bank/"voices.edb",false,Preview::Voice,j,i);}
         for(int i=0;i<items::Count;++i)add(Items,items::catalog[i].name,items::rarityName(items::catalog[i].rarity),"RPG",game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
         for(const auto* n:{"character.jpg","backpack.jpg","physical.jpg","chi.jpg","resources.jpg","elemental.jpg","advanced.jpg","items.jpg","status-icons.png"})add(Textures,n,"HUD RPG","ARCHIVO",game/"assets"/"rpg"/n,true);
-        for(const auto* f:{"faces.edb","parts.edb","motions.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);
+        for(const auto* f:{"faces.edb","parts.edb","motions.edb","extended.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);
         add(WorldAssets,"WORLD.EDW","MUNDO GUARDADO","ARCHIVO",game/"world.edw",true);
         add(Other,"CHARACTER.EDW","PERSONAJE GUARDADO","ARCHIVO",game/"character.edw",true);
         std::map<std::string,Entry> originals;
