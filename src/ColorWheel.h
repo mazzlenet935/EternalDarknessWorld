@@ -18,4 +18,11 @@ inline std::uint32_t packed(RGB c){
     auto channel=[](float v){return std::uint32_t(std::clamp(v,0.f,1.f)*255.f+.5f);};
     return (channel(c.r)<<16)|(channel(c.g)<<8)|channel(c.b);
 }
+// Hit bounds already include the current dock transform, in NDC (Y up).
+inline int pick(float x,float y,float left,float top,float width,float height){
+    if(width<=0||height<=0)return -1;
+    float u=2*(x-left)/width-1,v=1+2*(y-top)/height;
+    if(u*u+v*v>1.00001f)return -1;
+    return int(packed(sample(u,v)));
+}
 }

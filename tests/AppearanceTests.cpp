@@ -6,6 +6,9 @@ using namespace edw;
 int main(){
     auto tint=[](float x){return colorwheel::packed(colorwheel::sample(x,0));};
     if(tint(0)!=0||tint(.5f)!=0xff0000||tint(1)!=0xffffff||tint(-.5f)!=0x00ffff)return 9;
+    if(colorwheel::pick(.5f,0,0,.25f,1,.5f)!=0||
+       colorwheel::pick(.75f,0,0,.25f,1,.5f)!=0xff0000||
+       colorwheel::pick(0,.25f,0,.25f,1,.5f)!=-1)return 10;
     appearance::Appearance a,b;std::stringstream ss; a.body=1;a.hair=8;a.skin=5;a.morph[appearance::Height]=1.1f;
     if(!appearance::write(ss,a)||!appearance::read(ss,b)||b.body!=1||b.hair!=8||b.skin!=5||std::abs(b.morph[0]-1.1f)>.001f)return 1;
     std::stringstream malformed("EDW_APPEARANCE_1 99 0 0 0 0 0 0 0");if(appearance::read(malformed,b))return 2;

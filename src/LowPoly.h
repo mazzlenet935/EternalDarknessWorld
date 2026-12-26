@@ -8,10 +8,11 @@ inline constexpr const char* hairLabels[]={"PEINADO 1","PEINADO 2","PEINADO 3","
 inline constexpr size_t hairCount=std::size(hairLabels);
 static_assert(hairCount==12+std::size(jrhc::codes)+std::size(hairdata::skin));
 // Render both sides of the original MPM 8x12 simple part. Keep the
-// authored 0.748/0.75 pixel scale and the back-of-head pivot.
+// authored 0.748/0.75 pixel scale and move the original Z=3 pivot
+// to the Base Blank nape. At Y=.25 both meshes have a rear depth of .141.
 inline Mesh mpmHair(size_t style){
     Mesh mesh;
-    auto p=[](float x,float y){return Vec{(x-4.f)*.748f/16.f,(4.f-y*.75f)/16.f,3.f/16.f};};
+    auto p=[](float x,float y){return Vec{(x-4.f)*.748f/16.f,(4.f-y*.75f)/16.f, .141f};};
     for(int y=0;y<12;++y)for(int x=0;x<8;++x){
         int pixel=hairdata::mpm[style][8*y+x];
         if(!pixel)continue;

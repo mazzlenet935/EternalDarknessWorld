@@ -26,6 +26,12 @@ int main(int argc,char** argv){
     for(size_t body=0;body<2;body++)for(size_t i=0;i<c.hair.size();i++){
         auto& mesh=c.hairstyle(body,i);
         check(mesh.empty()==(i==12),"only JRHC 01 is bald");
+        if(i>=8&&i<12){
+            bool attached=false;
+            for(auto& t:mesh)for(auto p:t.points)
+                if(std::abs(p.x)<.001f&&std::abs(p.y-.25f)<.001f&&std::abs(p.z-.141f)<.002f)attached=true;
+            check(attached,"MPM nape attachment");
+        }
         if(i>=8)for(auto& t:mesh){
             check(t.bone==10&&t.shade>0&&t.shade<=1,"head attachment and tint");
             for(auto p:t.points){

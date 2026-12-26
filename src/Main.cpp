@@ -842,7 +842,9 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
 }
 static void capture(HWND hwnd,bool on);
 using ECCCommand=std::function<void(HWND)>;
-struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;bool colorDrag=false;};
+struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;std::function<void(int)> applyColor{};
+    int colorAt(float px,float py)const{return colorwheel::pick(px,py,x,y,w,h);}
+};
 static std::vector<Hit> hits;
 static bool wheelDragging=false;
 enum class EC{Race,Sex,Eyes,Hair,Styles,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig};
@@ -1408,7 +1410,12 @@ static void creatorClick(HWND hwnd,int mx,int my){
         }
     }
     for(auto it=hits.rbegin();it!=hits.rend();++it)if(it->owner==i&&x>=it->x&&x<=it->x+it->w&&y<=it->y&&y>=it->y-it->h){
-        auto fn=it->run;if(it->colorDrag){wheelDragging=true;remember();SetCapture(hwnd);}hits.clear();saveError.clear();fn(hwnd);return;
+        if(it->applyColor){
+            int c=it->colorAt(x,y);
+            if(c<0)continue;
+            remember();wheelDragging=true;SetCapture(hwnd);saveError.clear();it->applyColor(c);return;
+        }
+        auto fn=it->run;hits.clear();saveError.clear();fn(hwnd);return;
     }
     if(inECC(x,y)){previewDrag=true;rotatingECC=false;dragX=mx;dragY=my;SetCapture(hwnd);}
 }
@@ -1535,7 +1542,16 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_MOUSEMOVE:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
         mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
-        if(wheelDragging){if(!(wp&MK_LBUTTON)){wheelDragging=false;ReleaseCapture();return 0;}int owner=dock::layout.at((mouseX+1)*683,(1-mouseY)*372);for(auto it=hits.rbegin();it!=hits.rend();++it)if(it->colorDrag&&it->owner==owner&&mouseX>=it->x&&mouseX<=it->x+it->w&&mouseY<=it->y&&mouseY>=it->y-it->h){it->run(hwnd);break;}return 0;}
+        if(wheelDragging){
+            if(!(wp&MK_LBUTTON)){wheelDragging=false;ReleaseCapture();return 0;}
+            int owner=dock::layout.at((mouseX+1)*683,(1-mouseY)*372);
+            for(const auto& hit:hits)if(hit.applyColor&&hit.owner==owner){
+                int c=hit.colorAt(mouseX,mouseY);
+                if(c>=0){hit.applyColor(c);break;}
+            }
+            return 0;
+        }
+
         if(dock::layout.drag>=0){dock::layout.move((mouseX+1)*683,(1-mouseY)*372);return 0;}
         if(previewDrag){
             if(rotatingECC){previewYaw+=(mx-dragX)*.009f;previewPitch=std::clamp(previewPitch+(my-dragY)*.006f,-1.45f,1.45f);}
@@ -1635,11 +1651,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             float u=(x+2.5f)/rad,w=(y+2.5f)/rad;if(u*u+w*w>1)continue;
             auto c=colorwheel::sample(u,-w);fill(cx+x,cy+y,5.1f,5.1f,{c.r,c.g,c.b});
         }
-        for(float y=-rad;y<rad;y+=8)for(float x=-rad;x<rad;x+=8){
-            float u=(x+4)/rad,w=(y+4)/rad;if(u*u+w*w>1)continue;
-            int c=int(colorwheel::packed(colorwheel::sample(u,-w)));
-            hits.push_back({X(cx+x),Y(cy+y),8/683.f,8/372.f,[apply,c](HWND){apply(c);},current,true});
-        }
+        hits.push_back({X(cx-rad),Y(cy-rad),2*rad/683.f,2*rad/372.f,{},current,std::move(apply)});
     };
     auto drawContent=[&](int id){
     if(id==dock::Parts){
@@ -1700,18 +1712,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             auto c=creator::rgb(tones[i]);fill(x,y,51,21,material(c));
             hits.push_back({X(x),Y(y),51/683.f,21/372.f,[i](HWND){remember();modelExtra.rgb=tones[i];},current});
         }
-        constexpr float cx=1176,cy=447,rad=112,cell=5;
-        for(float yy=-rad;yy<rad;yy+=cell)for(float xx=-rad;xx<rad;xx+=cell){
-            float u=(xx+cell*.5f)/rad,w=(yy+cell*.5f)/rad;
-            if(u*u+w*w>1)continue;
-            auto c=colorwheel::sample(u,-w);
-            fill(cx+xx,cy+yy,cell+.1f,cell+.1f,{c.r,c.g,c.b});
-        }
-        for(float yy=-rad;yy<rad;yy+=8)for(float xx=-rad;xx<rad;xx+=8){
-            float u=(xx+4)/rad,w=(yy+4)/rad;if(u*u+w*w>1)continue;
-            auto c=colorwheel::packed(colorwheel::sample(u,-w));
-            hits.push_back({X(cx+xx),Y(cy+yy),8/683.f,8/372.f,[c](HWND){modelExtra.rgb=int(c);},current,true});
-        }
+        wheel(1176,447,112,[](int c){modelExtra.rgb=c;});
         label(1008,562,338,25,"SELECCIONA UN COLOR",muted);return;
     }
     if(section==EC::Rig||section==EC::Head||section==EC::Body||section==EC::Legs){
@@ -1795,10 +1796,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         }
         if(hair){
             static const char* colors[]={"NEGRO","CAFE OSCURO","CASTANO","CAFE CLARO","RUBIO","RUBIO CLARO","ROJO","COBRIZO","BLANCO","GRIS","MORADO","AZUL"};
-            step(260,"COLOR",modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
+            step(260,"COLOR",modelExtra.hairRGB>=0?"RGB":modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
             fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
             button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});});
             wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
+            if(modelExtra.hairRGB>=0){
+                char hex[16];std::snprintf(hex,sizeof hex,"#%06X",unsigned(modelExtra.hairRGB));
+                label(1006,563,340,23,hex,cyan,true);
+            }
         }
         if(!hair&&!voice){
             const auto& motions=identityCatalog->motions;
