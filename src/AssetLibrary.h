@@ -258,7 +258,7 @@ public:
                     model.getline(header,sizeof header);
                     std::istringstream info(header);std::string tag,race;
                     auto& group=entries.back().group;group="PERSONAJE / MODELO";
-                    if(info>>tag>>std::quoted(race)&&(tag=="EDW_MODEL_1"||tag=="EDW_MODEL_2")&&!race.empty())group="RAZA / "+race;
+                    if(info>>tag>>std::quoted(race)&&(tag=="EDW_MODEL_1"||tag=="EDW_MODEL_2"||tag=="EDW_MODEL_3")&&!race.empty())group="RAZA / "+race;
                 }
                 if(entries.size()>before&&rel.extension()==".edscene")entries.back().group="ESCENARIO";
                 if(entries.size()>before&&rel.extension()==".edwlink"&&entries.back().bytes<2048){
