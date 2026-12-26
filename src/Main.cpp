@@ -39,6 +39,7 @@
 #include "BaseBlank.h"
 #include "LowPoly.h"
 #include "Appearance.h"
+#include "SecondaryMotion.h"
 #include "ProceduralMotion.h"
 #include "Identity.h"
 #include "OriginalParts.h"
@@ -343,7 +344,7 @@ static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
 struct LayerCache{creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
-struct AvatarCache{std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
+struct AvatarCache{secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
  std::array<size_t,identity::partSlots> fittedChoice{};std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
  std::array<size_t,identity::faceSlots> cached{};std::array<std::vector<identity::Triangle>,identity::faceSlots> decals;
@@ -380,6 +381,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             creator::applyRig(matrices,*extra,look);
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
         }
+        auto& dynamics=cache.dynamics;
+        dynamics.update(secondary::capture(matrices,look,p,yaw,footCorrection,preview?identityLook.motion:0,preview),identityClock);
+        auto deformPart=[&](int bone,Vec point,bool hair,bool torso){
+            if(hair&&bone==10)return dynamics.hair(point);
+            if(torso&&bone==4)return dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice));
+            return point;
+        };
         Vec skin=extra?creator::skinColor(*extra,look):appearance::skinPalette[look.skin];
         auto layered=[&](bool face,size_t slot){return extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[&](const auto& l){return l.face==face&&l.slot==slot;});};
         const float cy=cosf(yaw),sy=sinf(yaw);
@@ -388,15 +396,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(!extra||!extra->legs)return false;
             return (bone>=36&&bone<=38&&extra->legs!=1)||(bone>=39&&bone<=41&&extra->legs!=2);
         };
-        auto drawMesh=[&](const lowpoly::Mesh& mesh,Color color){
+        auto drawMesh=[&](const lowpoly::Mesh& mesh,Color color,bool hair=false){
             for(auto& t:mesh)for(size_t i=0;i<3;++i){
                 if(first&&!procedural::armBone(t.bone))continue;
                 if(hiddenLeg(t.bone))continue;
                 Vec local=t.points[i];if(t.bone==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
-                if(extra&&extra->chest&&t.bone==4&&local.z<0){
-                    float weight=appearance::region(local.y,.065f,.165f)*appearance::region(std::abs(local.x),.1f,.17f);
-                    local.z-=weight*.025f*extra->chest;
-                }
+                local=deformPart(t.bone,local,hair,!hair);
                 Vec posed=appearance::surfacePoint(matrices,t.bone,local,look);
                 Vec q=worldPoint(posed);
                 Vec n=(preview||detail)?appearance::surfaceNormal(matrices,t.bone,local,t.normals[i],look,posed):lowpoly::normal(matrices,t.bone,t.normals[i]);
@@ -409,7 +414,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         drawMesh(body,material(skin));
         if(clothChoice&&!layered(false,0)&&!layered(false,1)&&!layered(false,2)&&!layered(false,3)&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(extra&&extra->clothRGB>=0?creator::rgb(extra->clothRGB):appearance::clothPalette[look.clothColor]));}
         const bool layeredHair=extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[](const auto& layer){return !layer.face&&layer.slot==4;});
-        if(hairChoice&&!identityLook.part[4]&&!layeredHair)drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
+        if(hairChoice&&!identityLook.part[4]&&!layeredHair)drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]),true);
         if(identityCatalog){
             auto& fitBody=cache.fitBody;auto& fittedChoice=cache.fittedChoice;auto& fittedMeshes=cache.fittedMeshes;
             if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
@@ -421,7 +426,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 const auto& triangles=part.fittedSlot>=0?fittedMeshes[i]:part.triangles;
                 for(auto& t:triangles){
                     if(first&&!procedural::armBone(t.bone))continue;
-                    auto pointOnGarment=[&](Vec local){return worldPoint((i<4?appearance::surfacePoint:appearance::point)(matrices,t.bone,local,look));};
+                    auto pointOnGarment=[&](Vec local){local=deformPart(t.bone,local,i==4,i==0);return worldPoint((i<4?appearance::surfacePoint:appearance::point)(matrices,t.bone,local,look));};
                     auto a=pointOnGarment(t.points[0]),b=pointOnGarment(t.points[1]),c=pointOnGarment(t.points[2]);
                     auto n=lowpoly::unit(lowpoly::cross(blank::sub(b,a),blank::sub(c,a)));float light=.50f+.50f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
                     tri(v,a,b,c,material(blank::mul(original::tint(t.color,identityLook.partColor[i]),light)));
@@ -458,6 +463,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
                             Vec point=t.points[q];
+                            if(!l.face&&!l.anchor)point=deformPart(t.bone,point,l.slot==4,l.slot==0);
                             if(l.face&&l.slot<2){
                                 point.x+=(point.x<l.x?-1.f:1.f)*extra->eyeGap*.008f;
                                 float blink=std::fmod(clock,4.7f);
@@ -2066,7 +2072,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.38 YSM Hair",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.39 Secondary Motion",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2386,7 +2392,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.38",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.39",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
