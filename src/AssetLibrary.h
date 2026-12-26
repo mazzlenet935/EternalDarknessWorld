@@ -215,6 +215,8 @@ public:
         };
         auto low=game/"assets"/"lowpoly",bank=game/"assets"/"identity";
         for(size_t i=0;i<lowpoly::bodyCount;++i)add(Bodies,lowpoly::bodyLabels[i],"BASE BLANK","ARCHIVO",low/(std::string(lowpoly::bodyFiles[i])+".bin"),true,Preview::Body,0,i);
+        for(size_t i=8;i<lowpoly::hairCount;++i)
+            add(Hair,lowpoly::hairLabels[i],i<12?"MOREPLAYERMODELS":i<48?"JRHC 1.4.1":"CUSTOMNPCS","NATIVO",{},false,Preview::Hair,0,i+1);
         for(int i=1;i<=8;++i)add(Hair,"PEINADO "+std::to_string(i),"BASE BLANK","ARCHIVO",low/("hair"+std::to_string(i)+".bin"),true,Preview::Hair,0,size_t(i));
         for(auto sex:{"male","female"})for(int i=1;i<=3;++i){
             auto n=std::string("cloth_")+sex+std::to_string(i);add(Clothes,n,"CONJUNTO BASE","ARCHIVO",low/(n+".bin"),true,Preview::Cloth,std::string(sex)=="female"?1u:0u,size_t(i));

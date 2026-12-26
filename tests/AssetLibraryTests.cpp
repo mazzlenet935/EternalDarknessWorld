@@ -17,9 +17,13 @@ int main(int argc,char** argv){
         if(std::string(argv[2])=="--local")return c.fxReady==c.package.size()?0:22;
         return c.fxReady==979&&c.package.size()==979&&count(library::Particles)==331&&count(library::Sounds)==592&&count(library::Textures)==56?0:21;
     }
+    std::set<size_t> styles;
+    for(auto& e:c.entries)if(e.preview==library::Preview::Hair)styles.insert(e.index);
+    if(styles.size()!=lowpoly::hairCount||*styles.begin()!=1||*styles.rbegin()!=lowpoly::hairCount)return 48;
     creator::Snapshot model,loaded;
     model.extra.race="Orco verde";model.extra.skin=1;
     model.extra.layers={{true,0,1,0,.025f,.03f,0,.8f,15},{true,0,1,0,-.025f,.03f,0,.8f,-15},{true,3,1,0,0,.04f},{false,7,1,0}};
+    model.look.hair=lowpoly::hairCount;
     model.extra.hairTone=11;model.extra.legs=1;model.extra.eyeTint=true;
     model.extra.hairRGB=0x123456;model.extra.eyeRGB=0xabcdef;model.extra.clothRGB=0x000000;model.extra.layers[0].customRGB=0xffffff;
     model.extra.rgb=0xf3d7bb;model.extra.body[3].values[6]=1.3f;

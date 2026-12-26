@@ -402,12 +402,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 Vec n=(preview||detail)?appearance::surfaceNormal(matrices,t.bone,local,t.normals[i],look,posed):lowpoly::normal(matrices,t.bone,t.normals[i]);
                 n={n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy};
                 float light=.48f+.52f*std::max(0.f,n.x*.35f+n.y*.84f+n.z*.41f);
+                light*=t.shade;
                 v.push_back({q.x,q.y,q.z,color.r*light,color.g*light,color.b*light,0});
             }
         };
         drawMesh(body,material(skin));
         if(clothChoice&&!layered(false,0)&&!layered(false,1)&&!layered(false,2)&&!layered(false,3)&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(extra&&extra->clothRGB>=0?creator::rgb(extra->clothRGB):appearance::clothPalette[look.clothColor]));}
-        if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hair[hairChoice-1],material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
+        if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
         if(identityCatalog){
             auto& fitBody=cache.fitBody;auto& fittedChoice=cache.fittedChoice;auto& fittedMeshes=cache.fittedMeshes;
             if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
@@ -2022,7 +2023,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.36 Eternal Character Creator",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.37 Extended Character Library",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2342,7 +2343,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.36",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.37",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

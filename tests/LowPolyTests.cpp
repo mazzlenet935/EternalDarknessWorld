@@ -15,8 +15,27 @@ int main(int argc,char** argv){
         check(high-low>1.6f&&high-low<2.0f,"body scale");
         float z;check(edw::lowpoly::faceDepth(b,.067f,.225f,z),"face attachment");
     }
-    for(auto& h:c.hair)check(!h.empty(),"hair mesh");
+    using namespace edw;
+    static_assert(lowpoly::hairCount==54);
+    auto legacy=jrhc::decode(jrhc::codes[2]);
+    check(legacy.strands[0].length==1&&legacy.strands[0].raw[1]==80&&legacy.trailer==20,"legacy conversion");
+    check(jrhc::root(4).x<0&&jrhc::root(14).x>0&&jrhc::root(24).z>4&&jrhc::root(55).y==-7.5f,"root groups");
+    for(auto bad:{std::string("bad"),std::string(392,'a'),std::string(786,'-')}){
+        try{jrhc::decode(bad);check(false,"bad code accepted");}catch(const std::invalid_argument&){}
+    }
+    for(size_t body=0;body<2;body++)for(size_t i=0;i<c.hair.size();i++){
+        auto& mesh=c.hairstyle(body,i);
+        check(mesh.empty()==(i==12),"only JRHC 01 is bald");
+        if(i>=8)for(auto& t:mesh){
+            check(t.bone==10&&t.shade>0&&t.shade<=1,"head attachment and tint");
+            for(auto p:t.points){
+                auto q=lowpoly::point(m,10,p);
+                check(std::isfinite(q.x+q.y+q.z)&&lowpoly::dot(p,p)<2.f,"valid mesh");
+            }
+        }
+    }
+    check(c.hair[13].size()==1020&&c.hair[14].size()==708&&c.hair[37].size()==2688,"JRHC lengths");
     for(auto& h:c.maleClothes)check(!h.empty(),"male clothing");
     for(auto& h:c.femaleClothes)check(!h.empty(),"female clothing");
-    std::cout<<"All 16 active ECC meshes decoded and validated\n";
+    std::cout<<"54 hairstyles validated on both bodies\n";
 }

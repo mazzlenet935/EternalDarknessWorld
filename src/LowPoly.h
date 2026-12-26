@@ -1,101 +1,85 @@
 #pragma once
-#include "BaseBlank.h"
-#include <bit>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <limits>
-#include <string>
-#include <array>
-#include <map>
-#include <tuple>
-
+#include "JRHCAdapter.h"
+#include "HairTextures.h"
 namespace edw::lowpoly {
-inline constexpr const char* bodyFiles[]={"male","female"};
-inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE"};
-inline constexpr size_t bodyCount=std::size(bodyFiles);
-inline bool femaleBody(size_t index){return index==1||(index>=5&&index<=7);}
-struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals;};
-inline Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-inline Vec unit(Vec v){float n=std::sqrt(dot(v,v));return n>1e-8f?blank::mul(v,1/n):Vec{0,1,0};}
-using Mesh=std::vector<Triangle>;
-inline uint32_t readU32(std::istream& f){
-    unsigned char b[4];if(!f.read(reinterpret_cast<char*>(b),4))throw std::runtime_error("Truncated ECC mesh");
-    return (uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|uint32_t(b[3]);
-}
-inline float readF32(std::istream& f){
-    float v=std::bit_cast<float>(readU32(f));if(!std::isfinite(v)||std::abs(v)>10.f)throw std::runtime_error("Invalid ECC vertex");return v;
-}
-inline Mesh load(const std::filesystem::path& file){
-    std::ifstream f(file,std::ios::binary);
-    if(!f)throw std::runtime_error("Missing mesh: "+file.string());
-    if(readU32(f)!=0x45434314u)throw std::runtime_error("Unsupported ECC mesh format");
-    auto groups=readU32(f);if(groups>128)throw std::runtime_error("Too many ECC groups");
-    Mesh result;
-    using Key=std::tuple<int,int,int,int>;
-    auto key=[](int bone,Vec p){return Key{bone,int(std::lround(p.x*100000)),int(std::lround(p.y*100000)),int(std::lround(p.z*100000))};};
-    std::map<Key,Vec> normals;
-    for(uint32_t group=0;group<groups;++group){
-        auto bone=readU32(f),count=readU32(f);if(bone>=blank::boneCount||count>100000||result.size()+count>100000)throw std::runtime_error("Invalid ECC group");
-        for(uint32_t i=0;i<count;++i){
-            Triangle t{};t.bone=int(bone);t.region=readU32(f);
-            for(Vec& p:t.points)p={readF32(f),readF32(f),readF32(f)};
-            Vec n=cross(blank::sub(t.points[1],t.points[0]),blank::sub(t.points[2],t.points[0]));
-            for(Vec p:t.points){auto& dst=normals[key(t.bone,p)];dst=blank::add(dst,n);}
-            result.push_back(t);
-        }
-    }
-    if(f.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected ECC mesh data");
-    for(auto& t:result)for(size_t i=0;i<3;++i)t.normals[i]=unit(normals[key(t.bone,t.points[i])]);
-    return result;
-}
-using Matrices=std::array<blank::Affine,blank::boneCount>;
-inline Vec point(const Matrices& matrices,int bone,Vec local){
-    // ECC vertices use 1/16 of the rig's authored coordinates and are bone-local.
-    Vec q=blank::point(matrices[bone],blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)));
-    return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
-}
-inline Vec normal(const Matrices& matrices,int bone,Vec n){
-    Vec q=blank::vector(matrices[bone],n);return unit({-q.x,q.y,-q.z});
-}
-inline float footHeight(const Mesh& mesh,const Matrices& matrices){
-    float low=100.f;
-    for(auto& t:mesh)if(t.bone==38||t.bone==41)for(Vec p:t.points)low=std::min(low,point(matrices,t.bone,p).y);
-    return low<99?low:0.f;
-}
-// MorePlayerModels V68 hair alpha silhouettes (texture rect 56,20,8,12).
-// Native double-sided cards, adapted to the ECC head pivot.
-inline constexpr const char* hairLabels[]={"PEINADO 1","PEINADO 2","PEINADO 3","PEINADO 4","PEINADO 5","PEINADO 6","PEINADO 7","PEINADO 8","MPM LONG","MPM THIN","MPM STYLED","MPM PONYTAIL"};
+inline constexpr const char* hairLabels[]={"PEINADO 1","PEINADO 2","PEINADO 3","PEINADO 4","PEINADO 5","PEINADO 6","PEINADO 7","PEINADO 8","MPM LONG","MPM THIN","MPM STYLED","MPM PONYTAIL",
+    "JRHC 01 SIN PELO", "JRHC 02", "JRHC 03", "JRHC 04", "JRHC 05", "JRHC 06", "JRHC 07", "JRHC 08", "JRHC 09", "JRHC 10", "JRHC 11", "JRHC 12", "JRHC 13", "JRHC 14", "JRHC 15", "JRHC 16", "JRHC 17", "JRHC 18", "JRHC 19", "JRHC 20", "JRHC 21", "JRHC 22", "JRHC 23", "JRHC 24", "JRHC 25", "JRHC 26", "JRHC 27", "JRHC 28", "JRHC 29", "JRHC 30", "JRHC 31", "JRHC 32", "JRHC 33", "JRHC 34", "JRHC 35", "JRHC 36",
+    "NPC M1","NPC M2","NPC M3","NPC M4","NPC F1","NPC F2"};
 inline constexpr size_t hairCount=std::size(hairLabels);
+static_assert(hairCount==12+std::size(jrhc::codes)+std::size(hairdata::skin));
+// Render both sides of the original MPM 8x12 simple part. Keep the
+// authored 0.748/0.75 pixel scale and the back-of-head pivot.
 inline Mesh mpmHair(size_t style){
-    static constexpr const char* masks[4][12]={
-        {"########","########","########","########","########","########","########","########",".######.","...##...","........","........"},
-        {"...##...","...##...","...##...","...##...","...##...","...##...","...#....","........","........","........","........","........"},
-        {".######.","..####..","..####..","...###..","...###..","...##...","...#....","........","........","........","........","........"},
-        {"...##...","..####..",".######.",".######.",".######.",".######.",".######.","...###..","...###..","........","........","........"}
-    };
     Mesh mesh;
-    auto add=[&](Vec a,Vec b,Vec c){
-        Vec n=unit(cross(blank::sub(b,a),blank::sub(c,a)));
-        mesh.push_back({10,0,{a,b,c},{n,n,n}});
-        n=blank::mul(n,-1.f);mesh.push_back({10,0,{a,c,b},{n,n,n}});
-    };
-    auto p=[](float x,float y){return Vec{(x-4.f)*.748f/16.f,(4.f-y*.75f)/16.f,(3.4f+y*.12f)/16.f};};
-    for(int y=0;y<12;++y)for(int x=0;x<8;++x)if(masks[style][y][x]=='#'){
+    auto p=[](float x,float y){return Vec{(x-4.f)*.748f/16.f,(4.f-y*.75f)/16.f,3.f/16.f};};
+    for(int y=0;y<12;++y)for(int x=0;x<8;++x){
+        int pixel=hairdata::mpm[style][8*y+x];
+        if(!pixel)continue;
+        auto add=[&](Vec a,Vec b,Vec c){
+            Vec n=unit(cross(blank::sub(b,a),blank::sub(c,a)));
+            mesh.push_back({10,0,{a,b,c},{n,n,n},pixel/255.f});
+            n=blank::mul(n,-1.f);
+            mesh.push_back({10,0,{a,c,b},{n,n,n},pixel/255.f});
+        };
         Vec a=p(float(x),float(y)),b=p(float(x+1),float(y)),c=p(float(x+1),float(y+1)),d=p(float(x),float(y+1));
         add(a,b,c);add(a,c,d);
     }
     return mesh;
 }
+// Sample the two Minecraft head UV layers on the actual Base Blank surface.
+// Subdivide before sampling so the original hairline survives large triangles.
+inline Mesh skinHair(const Mesh& body,size_t style){
+    Mesh mesh;
+    auto emit=[&](auto& self,Vec a,Vec b,Vec c,int depth)->void{
+        if(depth){
+            auto ab=blank::mix(a,b,.5f),bc=blank::mix(b,c,.5f),ca=blank::mix(c,a,.5f);
+            self(self,a,ab,ca,depth-1);self(self,ab,b,bc,depth-1);
+            self(self,ca,bc,c,depth-1);self(self,ab,bc,ca,depth-1);return;
+        }
+        Vec mid=blank::mul(blank::add(a,blank::add(b,c)),1.f/3.f);
+        float x=mid.x/.169f,y=(mid.y-.208f)/.196f,z=(mid.z+.0375f)/.182f;
+        float d=std::max({std::abs(x),std::abs(y),std::abs(z),.001f});
+        int u=8,v=8;float s=x,t=-y;
+        if(std::abs(y)==d){u=y>0?8:16;v=0;t=-z;}
+        else if(std::abs(x)==d){u=x>0?16:0;s=x>0?z:-z;}
+        else if(z>0){u=24;s=-x;}
+        auto pixel=[&](float q){return std::clamp(int(4+4*q/d),0,7);};
+        int k=(v+pixel(t))*64+u+pixel(s);
+        auto& tex=hairdata::skin[style];
+        int value=tex[k+32]?tex[k+32]:tex[k];if(!value)return;
+        Vec center{0,.208f,-.0375f};
+        auto lift=[&](Vec p){return blank::mix(center,p,1.035f);};
+        Vec n=unit(cross(blank::sub(b,a),blank::sub(c,a)));
+        mesh.push_back({10,0,{lift(a),lift(b),lift(c)},{n,n,n},value/255.f});
+    };
+    for(auto& t:body)if(t.bone==10)emit(emit,t.points[0],t.points[1],t.points[2],2);
+    return mesh;
+}
 struct Catalog {
     std::array<Mesh,bodyCount> bodies;
     std::array<Mesh,hairCount> hair;
+    std::array<Mesh,hairCount-8> fittedFemale;
+    const Mesh& hairstyle(size_t body,size_t index)const{
+        return body==1&&index>=8?fittedFemale.at(index-8):hair.at(index);
+    }
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
         for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
-        for(size_t i=8;i<hair.size();++i)hair[i]=mpmHair(i-8);
+        for(size_t i=8;i<hair.size();++i){
+            if(i>=48){
+                hair[i]=skinHair(bodies[0],i-48);
+                fittedFemale[i-8]=skinHair(bodies[1],i-48);
+            }else{
+                hair[i]=i<12?mpmHair(i-8):jrhc::generate(jrhc::codes[i-12]);
+                auto& fitted=fittedFemale[i-8];fitted=hair[i];
+                // The female head has the same height/depth but is 3% narrower.
+                for(auto& t:fitted){
+                    for(auto& p:t.points)p.x*=.164f/.1691f;
+                    for(auto& n:t.normals)n=unit({n.x*.1691f/.164f,n.y,n.z});
+                }
+            }
+        }
         for(size_t i=0;i<3;++i){
             maleClothes[i]=load(base/("cloth_male"+std::to_string(i+1)+".bin"));
             femaleClothes[i]=load(base/("cloth_female"+std::to_string(i+1)+".bin"));
