@@ -18,5 +18,5 @@ int main(int argc,char** argv){
     for(auto& h:c.hair)check(!h.empty(),"hair mesh");
     for(auto& h:c.maleClothes)check(!h.empty(),"male clothing");
     for(auto& h:c.femaleClothes)check(!h.empty(),"female clothing");
-    std::cout<<"All 24 original ECC meshes decoded and validated\n";
+    std::cout<<"All 16 active ECC meshes decoded and validated\n";
 }

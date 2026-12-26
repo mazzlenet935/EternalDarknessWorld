@@ -14,5 +14,19 @@ int main(){
     auto taller=appearance::transforms(p,a);auto head=appearance::point(taller,10,{0,.40f,0},a);
     auto before=appearance::point(m,10,{0,.40f,0},neutral);if(head.y<before.y*1.08f)return 4;
     std::mt19937 rng(42);for(int i=0;i<100;++i){appearance::randomize(a,rng);if(!appearance::valid(a))return 5;}
+    for(int i=0;i<10;++i){
+        std::stringstream legacy;legacy<<"EDW_APPEARANCE_1 "<<i<<" 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1";
+        if(!appearance::read(legacy,b)||b.body!=(i==1||(i>=5&&i<=7)))return 6;
+    }
+    for(float angle:{-120.f,-70.f,0.f,70.f,120.f}){
+        blank::Pose pose{};for(int i:{36,37,40,16,22,4})pose[i].rotation.x=angle;
+        auto matrices=appearance::transforms(pose,neutral);
+        auto seam=[&](int upper,int lower,Vec rest){
+            auto map=[&](int i){return appearance::surfacePoint(matrices,i,blank::mul(blank::sub(rest,blank::bones[i].pivot),1.f/16),neutral);};
+            auto d=blank::sub(map(upper),map(lower));return lowpoly::dot(d,d)<1.e-8f;
+        };
+        if(!seam(36,37,{1.8f,10,1})||!seam(39,40,{-1.8f,10,-1})||
+           !seam(33,36,{1.8f,15.6f,1})||!seam(4,33,{2,20,1})||!seam(15,16,{4,23,1}))return 7;
+    }
     std::cout<<"Appearance persistence, morphs and randomization passed\n";
 }

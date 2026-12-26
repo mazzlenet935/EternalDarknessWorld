@@ -5,7 +5,7 @@ namespace edw::npc {
 struct Profile {appearance::Appearance look;identity::Selection identity;std::string name;};
 inline Profile generate(uint32_t seed,size_t id,const identity::Catalog* bank=nullptr){
  std::mt19937 rng(seed^uint32_t(0x9e3779b9u*(id+1)));Profile p;appearance::randomize(p.look,rng);
- bool female=(id%2)==0;constexpr size_t m[]={0,2,3,4},f[]={1,5,6,7};p.look.body=female?f[(id/2)%4]:m[(id/2)%4];
+ bool female=(id%2)==0;p.look.body=female?1:0;
  p.look.hair=1+(id*3)%8;p.look.cloth=1+(id/2)%3;p.look.skin=1+(id*5)%7;p.look.eyeColor=id%8;
  p.look.hairColor=(id*5+id/2)%8;p.look.clothColor=(id*3)%8;p.look.eyes=true;
  constexpr const char* femaleNames[]={"AKARI","YUNA","MEI","RIN","SORA","HIKARI"};

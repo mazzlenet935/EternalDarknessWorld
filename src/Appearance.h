@@ -25,6 +25,8 @@ inline bool valid(const Appearance& a){
 inline bool read(std::istream& f,Appearance& a){
     std::string tag;Appearance p;int eyes;
     if(!(f>>tag>>p.body>>p.hair>>p.cloth>>p.skin>>p.hairColor>>p.clothColor>>p.eyeColor>>eyes)||tag!="EDW_APPEARANCE_1"||(eyes!=0&&eyes!=1))return false;
+    if(p.body>=10)return false;
+    p.body=lowpoly::femaleBody(p.body)?1:0;
     p.eyes=eyes==1;for(float& v:p.morph)if(!(f>>v))return false;
     if(!valid(p))return false;
     a=p;return true;
@@ -61,12 +63,41 @@ inline Vec point(const lowpoly::Matrices& matrices,int bone,Vec local,const Appe
     Vec q=blank::point(matrices[bone],deform(blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)),a));
     return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
 }
+// Both halves of a joint use the same rest-space weights, including fitted clothes.
+inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appearance& a){
+    Vec rest=blank::add(blank::bones[bone].pivot,blank::mul(local,16.f));
+    auto blend=[&](int upper,int lower,float t){
+        t=std::clamp(t,0.f,1.f);t=t*t*(3-2*t);
+        auto p=deform(rest,a);
+        Vec q=blank::mix(blank::point(m[upper],p),blank::point(m[lower],p),t);
+        return Vec{-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
+    };
+    if(bone>=36&&bone<=41){
+        int thigh=bone<39?36:39;
+        if(bone==thigh&&rest.y>13.f)return blend(33,thigh,(15.55f-rest.y)/2.55f);
+        if(bone!=thigh+2&&std::abs(rest.y-10.f)<2.3f)return blend(thigh,thigh+1,(12.3f-rest.y)/4.6f);
+        if(bone!=thigh&&rest.y<3.55f)return blend(thigh+1,thigh+2,(3.55f-rest.y)/2.9f);
+    }
+    if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
+    if(bone==7){
+        float t=std::clamp((rest.y-29.f)/1.8f,0.f,1.f);
+        rest.y=28.7f+t*3.15f;
+        return blend(10,4,1-t);
+    }
+    if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
+        int arm=bone<21?15:21;
+        if(bone==arm&&rest.y>26.5f)return blend(4,arm,(29.4f-rest.y)/2.9f);
+        if(bone!=arm+2&&std::abs(rest.y-23.f)<1.8f)return blend(arm,arm+1,(24.8f-rest.y)/3.6f);
+        if(bone!=arm&&rest.y<19.1f)return blend(arm+1,arm+2,(19.1f-rest.y)/2.6f);
+    }
+    return point(m,bone,local,a);
+}
 inline float footHeight(const lowpoly::Mesh& mesh,const lowpoly::Matrices& matrices,const Appearance& a){
     float y=100;for(auto& t:mesh)if(t.bone==38||t.bone==41)for(auto p:t.points)y=std::min(y,point(matrices,t.bone,p,a).y);return y<99?y:0;
 }
 template<class RNG> void randomize(Appearance& a,RNG& rng){
     auto index=[&](int max){return size_t(std::uniform_int_distribution<int>(0,max)(rng));};
-    a.body=index(9);a.hair=index(8);a.cloth=1+index(2);a.skin=1+index(6);a.hairColor=index(7);a.clothColor=index(7);a.eyeColor=index(7);a.eyes=true;
+    a.body=index(1);a.hair=index(8);a.cloth=1+index(2);a.skin=1+index(6);a.hairColor=index(7);a.clothColor=index(7);a.eyeColor=index(7);a.eyes=true;
     for(size_t i=0;i<MorphCount;++i)a.morph[i]=std::uniform_real_distribution<float>(1+(low[i]-1)*.6f,1+(high[i]-1)*.6f)(rng);
 }
 }

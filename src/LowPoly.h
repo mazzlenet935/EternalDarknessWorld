@@ -11,8 +11,8 @@
 #include <tuple>
 
 namespace edw::lowpoly {
-inline constexpr const char* bodyFiles[]={"male","female","masculino_suave","masculino_marcado","masculino_rudo","femenino_fino","femenino_suave","femenino_marcado","androgino","anime"};
-inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE","MASCULINO SUAVE","MASCULINO MARCADO","MASCULINO RUDO","FEMENINO FINO","FEMENINO SUAVE","FEMENINO MARCADO","ANDROGINO","ANIME"};
+inline constexpr const char* bodyFiles[]={"male","female"};
+inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE"};
 inline constexpr size_t bodyCount=std::size(bodyFiles);
 inline bool femaleBody(size_t index){return index==1||(index>=5&&index<=7);}
 struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals;};

@@ -38,10 +38,10 @@ int main(int argc,char** argv){
     if(!edits.undo(loaded)||loaded.extra.layers.size()!=4||!edits.redo(loaded)||loaded.extra.layers.size()!=3)return 32;
     std::stringstream badModel;model.extra.layers[0].choice=999999;
     if(!creator::writeModel(badModel,model)||creator::readModel(badModel,loaded,identity))return 33;
-    if(c.filter(library::Bodies,"").size()!=10||c.filter(library::Sounds,"").size()!=27)return 2;
+    if(c.filter(library::Bodies,"").size()!=2||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
     if(original!=44)return 3;
-    if(c.filter(library::All,"mochila").empty()||c.filter(library::Bodies,"MASCULINO").size()!=4)return 4;
+    if(c.filter(library::All,"mochila").empty()||c.filter(library::Bodies,"MASCULINO").size()!=1)return 4;
     auto tmp=fs::temp_directory_path()/("edw-library-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{tmp};
     fs::create_directories(tmp/"assets"/"lowpoly");
