@@ -163,10 +163,11 @@ public:
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
     void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
-    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio){
+    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio,UINT backgroundCount=0,XMMATRIX backgroundVP=XMMatrixIdentity(),Vec backgroundEye={}){
         if(v.size()>capacity)throw std::runtime_error("Vertex capacity exceeded");
-        static std::vector<std::pair<float,UINT>> translucent;translucent.clear();UINT opaque=0,runBegin=0;
-        for(UINT j=0;j+2<worldCount;j+=3){int id=v[j].material>0?int(v[j].material-1)/8:0;
+        static std::vector<std::pair<float,UINT>> translucent;translucent.clear();UINT opaque=backgroundCount,runBegin=backgroundCount;
+        if(backgroundCount)memcpy(mapped,v.data(),backgroundCount*sizeof(Vertex));
+        for(UINT j=backgroundCount;j+2<worldCount;j+=3){int id=v[j].material>0?int(v[j].material-1)/8:0;
             if(id==voxel::Glass||id==voxel::Water||id==voxel::Acid){
                 if(j>runBegin){memcpy(mapped+opaque,v.data()+runBegin,(j-runBegin)*sizeof(Vertex));opaque+=j-runBegin;}runBegin=j+3;
                 float x=(v[j].x+v[j+1].x+v[j+2].x)/3-eye.x,y=(v[j].y+v[j+1].y+v[j+2].y)/3-eye.y,z=(v[j].z+v[j+1].z+v[j+2].z)/3-eye.z;translucent.push_back({x*x+y*y+z*z,j});
@@ -178,16 +179,21 @@ public:
         memcpy(mapped+worldCount,v.data()+worldCount,(v.size()-worldCount)*sizeof(Vertex));ck(allocator->Reset());ck(list->Reset(allocator.Get(),pso.Get()));
         UINT i=swap->GetCurrentBackBufferIndex();auto b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET);list->ResourceBarrier(1,&b);
         auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
-        const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,studio?backdrop:sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
+        const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
         struct Constants{XMFLOAT4X4 vp;float eye[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;
         list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,20,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
-        D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);if(studio){
+        D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);if(backgroundCount){
+            Constants bg{};XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
+            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,20,&c,0);
+        }
+        if(studio){
             auto r=dock::layout.get(dock::Viewport);
             D3D12_RECT area{LONG(w*r.x/1366),LONG(h*(r.y+26)/744),LONG(w*(r.x+r.w)/1366),LONG(h*(r.y+r.h-32)/744)};
             list->RSSetScissorRects(1,&area);
         }
-        list->DrawInstanced(opaque,1,0,0);if(worldCount>opaque){list->SetPipelineState(transparentPso.Get());list->DrawInstanced(worldCount-opaque,1,opaque,0);}
+        list->DrawInstanced(opaque-backgroundCount,1,backgroundCount,0);if(worldCount>opaque){list->SetPipelineState(transparentPso.Get());list->DrawInstanced(worldCount-opaque,1,opaque,0);}
         if(studio)list->RSSetScissorRects(1,&scissor);
         list->SetPipelineState(uiPso.Get());list->DrawInstanced(UINT(v.size())-worldCount,1,worldCount,0);
         b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);ck(swap->Present(1,0));wait();
@@ -2287,16 +2293,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(playerRpg.level!=oldLevel||(!oldGate&&playerRpg.gateReady())){applyRpg();saveWorld();worldNotice=playerRpg.gateReady()?"CHENG LISTO: K PARA CULTIVAR":"NIVEL "+std::to_string(playerRpg.level)+" / CHI POINTS +";noticeTime=3;}
             updateGameCamera(world,std::min(elapsed,.1f));
             bool creating=mode==Mode::Creator;
+            UINT backgroundCount=0;XMMATRIX backgroundVP=XMMatrixIdentity();Vec backgroundEye{};
             if(mode==Mode::Library){v.clear();}
             else if(creating){
                 v.clear();
-                // Original dark-fantasy pedestal; no editor/world clutter in the fitting room.
-                for(int i=0;i<64;++i){float a=i*XM_2PI/64,b=(i+1)*XM_2PI/64;
-                    Vec q{.83f*cosf(a),-.012f,.83f*sinf(a)},r{.83f*cosf(b),-.012f,.83f*sinf(b)};
-                    tri(v,{0,-.012f,0},q,r,{.07f,.13f,.14f});quad(v,q,r,{r.x,-.12f,r.z},{q.x,-.12f,q.z},{.32f,.26f,.16f});
-                    Vec u{.77f*cosf(a),-.009f,.77f*sinf(a)},t{.77f*cosf(b),-.009f,.77f*sinf(b)};
-                    quad(v,u,t,{r.x,-.009f,r.z},{q.x,-.009f,q.z},{.57f,.43f,.20f});
-                }
+                auto bg=gameCamera(world);backgroundEye=bg.eye;
+                float ar=float(width)/std::max(1u,height);
+                voxelScene(v,world,bg.eye,procedural::unit(blank::sub(bg.target,bg.eye)),ar);
+                drawPortals(v);drawCamp(v,identityClock);
+                backgroundCount=UINT(v.size());
+                backgroundVP=XMMatrixLookAtLH(XMVectorSet(bg.eye.x,bg.eye.y,bg.eye.z,1),XMVectorSet(bg.target.x,bg.target.y,bg.target.z,1),XMVectorSet(0,1,0,0))*XMMatrixPerspectiveFovLH(XMConvertToRadians(65),ar,.06f,110);
                 static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(animalPreview<0)avatar(v,mannequin,false,catalog,true);else voxelAnimals::visit(animalPreview==0?voxelAnimals::Species::Wolf:voxelAnimals::Species::Pig,[&](const voxelAnimals::Part& p){
                     using voxelAnimals::meters;Color c=animalPreview==0?Color{.62f,.64f,.66f}:Color{.91f,.58f,.65f};
                     if(animalPreview==0&&p.tile==124)c={.78f,.78f,.76f};
@@ -2415,7 +2421,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode==Mode::Build&&noticeTime>0){centered(v,worldNotice.c_str(),.68f,.009f,aspect,white);noticeTime=std::max(0.f,noticeTime-elapsed);}if((mode==Mode::Playing&&!inventoryOpen)||mode==Mode::Build)overlayHud(v,aspect);
             fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
             if(debug&&!creating&&mode!=Mode::Library){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  36 COL  XYZ %zu",fps,worldCount/3,terrain.chunks.size());text(v,buf,-.96f,.96f,.009f,aspect,white);}
-            renderer.draw(v,worldCount,view*projection,eye,creating);
+            renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
         }
         saveWorld();PlaySoundA(nullptr,nullptr,0);return 0;
     }catch(const std::exception& e){ClipCursor(nullptr);MessageBoxA(nullptr,e.what(),"Eternal Darkness World - Error",MB_OK|MB_ICONERROR);return 1;}
