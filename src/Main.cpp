@@ -1778,19 +1778,19 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }
     if(section==EC::Styles||section==EC::Motion||section==EC::Voice){
         bool hair=section==EC::Styles,voice=section==EC::Voice;
-        size_t count=hair?9:1+(voice?identityCatalog->voices.size():identityCatalog->motions.size());
+        size_t count=hair?lowpoly::hairCount+1:1+(voice?identityCatalog->voices.size():identityCatalog->motions.size());
         pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
-            std::string name=i?(hair?"PEINADO "+std::to_string(i):voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
+            std::string name=i?(hair?std::string(lowpoly::hairLabels[i-1]):voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
             pick(86,i%8,name,[=](HWND){remember();if(hair){
-                look.hair=i;
+                look.hair=i;identityLook.part[4]=0;
             }else if(voice){identityLook.voice=i;if(i)voiceSound(2);}else identityLook.motion=i;},i==(hair?look.hair:voice?identityLook.voice:identityLook.motion));
         }
         if(hair){
             static const char* colors[]={"NEGRO","CAFE OSCURO","CASTANO","CAFE CLARO","RUBIO","RUBIO CLARO","ROJO","COBRIZO","BLANCO","GRIS","MORADO","AZUL"};
             step(260,"COLOR",modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
             fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
-            button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;});
+            button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;identityLook.part[4]=0;});
             wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
         }
         if(voice&&identityLook.voice)for(size_t i=0;i<3;++i)pick(260,i,i==0?"MAGIA":i==1?"ATAQUE":"PROBAR VOZ",[i](HWND){voiceSound(i);});
