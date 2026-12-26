@@ -69,14 +69,26 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     auto blend=[&](int upper,int lower,float t){
         t=std::clamp(t,0.f,1.f);t=t*t*(3-2*t);
         auto p=deform(rest,a);
-        Vec q=blank::mix(blank::point(m[upper],p),blank::point(m[lower],p),t);
+        // Preserve the radius of the joint instead of collapsing it under
+        // linear matrix blending. Interpolate the pivot separately so authored
+        // translations and custom rig adjustments remain supported.
+        Vec pivot=deform(blank::bones[lower].pivot,a);
+        if(lower==33)pivot=deform(blank::bones[33].pivot,a);
+        Vec centerA=blank::point(m[upper],pivot),centerB=blank::point(m[lower],pivot);
+        Vec da=blank::vector(m[upper],blank::sub(p,pivot));
+        Vec db=blank::vector(m[lower],blank::sub(p,pivot));
+        Vec d=blank::mix(da,db,t);
+        float la=std::sqrt(lowpoly::dot(da,da)),lb=std::sqrt(lowpoly::dot(db,db));
+        float len=std::sqrt(lowpoly::dot(d,d)),wanted=la+(lb-la)*t;
+        if(len>1e-5f)d=blank::mul(d,std::min(1.65f,wanted/len));
+        Vec q=blank::add(blank::mix(centerA,centerB,t),d);
         return Vec{-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
     };
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
-        if(bone==thigh&&rest.y>13.f)return blend(33,thigh,(15.55f-rest.y)/2.55f);
-        if(bone!=thigh+2&&std::abs(rest.y-10.f)<2.3f)return blend(thigh,thigh+1,(12.3f-rest.y)/4.6f);
-        if(bone!=thigh&&rest.y<3.55f)return blend(thigh+1,thigh+2,(3.55f-rest.y)/2.9f);
+        if(bone==thigh&&rest.y>14.f)return blend(33,thigh,(18.f-rest.y)/4.f);
+        if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return blend(thigh,thigh+1,(13.f-rest.y)/6.f);
+        if(bone!=thigh&&rest.y<4.f)return blend(thigh+1,thigh+2,(4.f-rest.y)/3.5f);
     }
     if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
     // Extend the neck into both adjoining meshes. Keep the ends rigidly
@@ -88,8 +100,8 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
-        if(bone==arm&&rest.y>26.5f)return blend(4,arm,(29.4f-rest.y)/2.9f);
-        if(bone!=arm+2&&std::abs(rest.y-23.f)<1.8f)return blend(arm,arm+1,(24.8f-rest.y)/3.6f);
+        if(bone==arm&&rest.y>25.5f)return blend(4,arm,(29.4f-rest.y)/3.9f);
+        if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return blend(arm,arm+1,(25.5f-rest.y)/5.f);
         if(bone!=arm&&rest.y<19.1f)return blend(arm+1,arm+2,(19.1f-rest.y)/2.6f);
     }
     return point(m,bone,local,a);
