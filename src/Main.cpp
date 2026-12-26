@@ -1580,7 +1580,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(wp==VK_RETURN&&mode==Mode::Creator)finishCreator(hwnd,true);
             else if(wp==VK_RETURN&&mode==Mode::Paused){mode=Mode::Playing;capture(hwnd,true);}
             else if(wp==VK_INSERT&&mode!=Mode::Creator)openCreator(hwnd);
-            else if(wp==VK_ESCAPE){if(mode==Mode::Playing&&inventoryOpen){inventoryOpen=false;bag.pending=0;capture(hwnd,true);}else if(mode==Mode::Creator&&layerPanel)layerPanel=false;else if(mode==Mode::Creator)finishCreator(hwnd,false);else if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mineHeld=placeHeld=placeRequest=false;mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
+            else if(wp==VK_ESCAPE){if(mode==Mode::Playing&&inventoryOpen){inventoryOpen=false;bag.pending=0;capture(hwnd,true);}else if(mode==Mode::Creator&&layerPanel)layerPanel=false;else if(mode==Mode::Creator&&section==EC::Iris)switchECC(EC::Eyes);else if(mode==Mode::Creator)finishCreator(hwnd,false);else if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mineHeld=placeHeld=placeRequest=false;mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
             else if(mode==Mode::Creator&&wp==VK_TAB)switchECC(EC((int(section)+(keys[VK_SHIFT]?23:1))%24));
             else if(mode==Mode::Creator&&wp=='Z'&&keys[VK_CONTROL]){restoreHistory(false);hits.clear();}
             else if(mode==Mode::Creator&&wp=='Y'&&keys[VK_CONTROL]){restoreHistory(true);hits.clear();}
@@ -2026,7 +2026,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(1006,349,340,27,std::string("ANCLA / ")+(l.anchor?creator::anatomy[l.anchor]:"ORIGINAL"),[index](HWND){remember();auto& p=modelExtra.layers[index];p.anchor=(p.anchor+1)%7;});
         pick(381,0,l.skin?"SKIN / SI":"SKIN / NO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.skin=!p.skin;},l.skin);
         pick(381,1,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
-        pick(413,0,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
+        pick(413,0,eyes?"QUITAR OJO":"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
         pick(413,1,"< VOLVER",[](HWND){layerPanel=false;},true);
         static constexpr int colors[]={0xffffff,0x202028,0xb92b38,0xff9536,0xffd452,0x42cd84,0x409bff,0x9856d8};
         for(int k=0;k<8;++k){
@@ -2115,9 +2115,15 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             wheel(1176,501,55,[index](int c){auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;});
             label(1007,558,338,23,layer.customRGB>=0?"COLOR RGB":layer.tint?"PALETA":"SIN TINTE",cyan,true);
         }else if(eyes&&!slot){
-            button(1006,414,340,26,linked?"< VOLVER A OJOS":"ELEGIR IRIS >",[linked](HWND){section=linked?EC::Eyes:EC::Iris;eccPage=0;});
+            if(layer.side){
+                button(1006,414,162,26,layer.side<0?"MITAD 1 / 2":"MITAD 2 / 2",[index](HWND){
+                    remember();auto& p=modelExtra.layers[index];p.side=-p.side;
+                });
+            }else label(1006,414,162,26,"PAR ORIGINAL",muted,true);
+            button(1173,414,173,26,linked?"< VOLVER A OJOS":"ELEGIR IRIS >",[linked](HWND){section=linked?EC::Eyes:EC::Iris;eccPage=0;});
             if(layer.iris){
-                label(1006,447,190,25,identityCatalog->faces[1][layer.iris-1].name,cyan);
+                bool closed=identity::closedLid(layer.choice,layer.side);
+                label(1006,447,190,25,closed?"PARPADO CERRADO":identityCatalog->faces[1][layer.iris-1].name,closed?gold:cyan);
                 button(1006,477,190,26,"COLOR ORIGINAL",[index](HWND){remember();modelExtra.layers[index].irisRGB=-1;});
                 wheel(1274,510,62,[index](int c){modelExtra.layers[index].irisRGB=c;});
             }

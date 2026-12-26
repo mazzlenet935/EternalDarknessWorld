@@ -198,6 +198,10 @@ inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,
     }return result;
 }
 
+// One-based IDs in the original face bank. The side is the source half, before reflection.
+inline bool closedLid(size_t design,int side){
+    return design==7||(design==8&&side<0)||((design==9||design==11)&&side>0);
+}
 inline int oppositeBone(int b){
     if(b>=15&&b<=18)return b+6;
     if(b>=21&&b<=24)return b-6;

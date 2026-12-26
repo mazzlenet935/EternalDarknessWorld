@@ -45,6 +45,18 @@ int main(int argc,char** argv){
     old<<"-1 0 0 0 0 1 1 -1 0 0 -1 -1 -1\n";
     for(int i=0;i<7;++i)old<<"0 0 0 0 0 0 1 1 1\n";
     if(!creator::readModel(old,alien,bank)||alien.extra.glutes||alien.extra.actions[0])return 16;
+    std::stringstream v4;
+    v4<<"EDW_MODEL_4 \"Alien\" -1 1\n";
+    appearance::write(v4,alien.look);identity::write(v4,alien.identity);
+    v4<<"-1 0 -2 1 3 0 1 -1 0 1 -1 -1 -1 2";
+    for(size_t i=0;i<states::Count;++i)v4<<" 0";
+    v4<<'\n';
+    for(int i=0;i<7;++i)v4<<"0 0 0 0 0 0 1 1 1\n";
+    v4<<"1 0 3 0 0 0 0 1 0 0 0 0 0 -1\n";
+    creator::Snapshot legacy;
+    if(!creator::readModel(v4,legacy,bank)||legacy.extra.layers.size()!=1||
+        legacy.extra.layers[0].side||legacy.extra.layers[0].iris||legacy.extra.layers[0].blink||
+        legacy.extra.eyeGap!=1||legacy.extra.glutes!=2)return 24;
     creator::Layer eye{true,0,3};
     eye.side=-1;eye.iris=1;eye.irisRGB=0x81e6ff;
     auto second=eye;second.mirror=true;second.iris=22;second.y=.032f;second.irisRGB=0xff2345;
@@ -57,6 +69,7 @@ int main(int argc,char** argv){
     for(int i=0;i<42;++i)if(identity::oppositeBone(identity::oppositeBone(i))!=i)return 19;
     for(auto name:{"male.bin","female.bin"}){
         auto mesh=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/name);
+        std::erase_if(mesh,[](const auto& t){return t.bone!=10;});
         for(auto& design:bank.faces[0]){
             auto left=identity::project(mesh,design,0,0,0,0,1,0,-1);
             auto right=identity::project(mesh,design,0,0,0,0,1,0,1);
@@ -66,10 +79,10 @@ int main(int argc,char** argv){
                 for(auto p:tri.points)if(p.x<-.0001f)return 21;
             }
         }
-        for(auto& iris:bank.faces[1]){
-            auto pupil=identity::project(mesh,iris,1,0,0,.002f,1,0,-1,0,&bank.faces[0][2]);
-            if(pupil.empty())return 22;
-            for(auto& tri:pupil)for(auto p:tri.points)if(p.x>=0)return 23;
+        for(size_t i=0;i<bank.faces[0].size();++i)for(auto& iris:bank.faces[1])for(int side:{-1,1}){
+            auto pupil=identity::project(mesh,iris,1,0,0,.002f,1,0,side,0,&bank.faces[0][i]);
+            if(pupil.empty()!=identity::closedLid(i+1,side))return 22;
+            for(auto& tri:pupil)for(auto p:tri.points)if(p.x*side<=0)return 23;
         }
     }
     std::cout<<"Eye isolation, iris masks, reflection and model persistence passed\n";
