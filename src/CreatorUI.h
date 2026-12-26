@@ -24,6 +24,7 @@ struct Layer {
     float rx=0,ry=0;
     int anchor=0;
     bool skin=false;
+    int customRGB=-1;
     void reset(){x=y=z=angle=rx=ry=0;scale=1;}
     bool operator==(const Layer&)const=default;
 };
@@ -42,6 +43,7 @@ struct Extras {
     bool blink=true,glint=true;
     int hairTone=-1,legs=0;
     bool eyeTint=false;
+    int hairRGB=-1,eyeRGB=-1,clothRGB=-1;
     bool operator==(const Extras&)const=default;
 };
 inline constexpr Vec fantasy[]={{.77f,.08f,.09f},{.24f,.51f,.17f},{.43f,.47f,.5f},{.17f,.39f,.74f},{.48f,.19f,.63f},{.1f,.11f,.16f},{.12f,.72f,.65f},{.8f,.48f,.12f}};
@@ -84,24 +86,25 @@ inline bool same(const Snapshot& a,const Snapshot& b){
 inline bool writeModel(std::ostream& out,const Snapshot& m){
     auto& e=m.extra;
     if(e.race.size()>256||e.layers.size()>256)return false;
-    out<<"EDW_MODEL_2 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
+    out<<"EDW_MODEL_3 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
     if(!appearance::write(out,m.look))return false;
     identity::write(out,m.identity);
-    out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<'\n';
+    out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
-    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<'\n';
+    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<'\n';
     return bool(out);
 }
 inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& bank){
     Snapshot m;std::string tag;size_t n;auto& e=m.extra;
-    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2")||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
+    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2"&&tag!="EDW_MODEL_3")||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
     if(!appearance::read(in,m.look)||!identity::read(in,m.identity,bank))return false;
-    if(tag=="EDW_MODEL_2"){
+    if(tag!="EDW_MODEL_1"){
         if(!(in>>e.rgb>>e.chest>>e.eyeY>>e.eyeGap>>e.eyeSize>>e.blink>>e.glint)||e.rgb< -1||e.rgb>0xffffff||e.chest<0||e.chest>3)return false;
         std::string options;std::getline(in,options);std::istringstream more(options);
         if(more>>std::ws&&!more.eof()){
             if(!(more>>e.hairTone>>e.legs>>e.eyeTint)||e.hairTone< -1||e.hairTone>11||e.legs<0||e.legs>3)return false;
         }
+        if(tag=="EDW_MODEL_3"&&(!(more>>e.hairRGB>>e.eyeRGB>>e.clothRGB)||e.hairRGB< -1||e.hairRGB>0xffffff||e.eyeRGB< -1||e.eyeRGB>0xffffff||e.clothRGB< -1||e.clothRGB>0xffffff))return false;
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
             float& v=b.values[j];
@@ -112,7 +115,8 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         Layer l;
         if(!(in>>l.face>>l.slot>>l.choice>>l.tint>>l.x>>l.y>>l.z>>l.scale>>l.angle)||!l.choice||l.tint>8)return false;
         if(l.face?(l.slot>=identity::faceSlots||l.choice>bank.faces[l.slot].size()):(l.slot>=identity::partSlots||l.choice>bank.parts[l.slot].size()))return false;
-        if(tag=="EDW_MODEL_2"&&(!(in>>l.rx>>l.ry>>l.anchor>>l.skin)||l.anchor<0||l.anchor>6))return false;
+        if(tag!="EDW_MODEL_1"&&(!(in>>l.rx>>l.ry>>l.anchor>>l.skin)||l.anchor<0||l.anchor>6))return false;
+        if(tag=="EDW_MODEL_3"&&(!(in>>l.customRGB)||l.customRGB< -1||l.customRGB>0xffffff))return false;
         for(float v:{l.x,l.y,l.z,l.scale,l.angle,l.rx,l.ry})if(!std::isfinite(v)||std::abs(v)>360)return false;
         if(l.scale<.05f||l.scale>5||std::max({std::abs(l.x),std::abs(l.y),std::abs(l.z)})>4)return false;
         e.layers.push_back(l);
