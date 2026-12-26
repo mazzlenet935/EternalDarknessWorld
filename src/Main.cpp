@@ -399,8 +399,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
         };
         drawMesh(body,material(skin));
-        if(clothChoice&&!layered(false,0)&&!layered(false,1)&&!layered(false,2)&&!layered(false,3)&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(appearance::clothPalette[look.clothColor]));}
-        if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hair[hairChoice-1],material(extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
+        if(clothChoice&&!layered(false,0)&&!layered(false,1)&&!layered(false,2)&&!layered(false,3)&&!identityLook.part[0]&&!identityLook.part[1]&&!identityLook.part[2]&&!identityLook.part[3]){const auto& cloth=lowpoly::femaleBody(bodyChoice)?catalog.femaleClothes:catalog.maleClothes;drawMesh(cloth[clothChoice-1],material(extra&&extra->clothRGB>=0?creator::rgb(extra->clothRGB):appearance::clothPalette[look.clothColor]));}
+        if(hairChoice&&!identityLook.part[4])drawMesh(catalog.hair[hairChoice-1],material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]));
         if(identityCatalog){
             auto& fitBody=cache.fitBody;auto& fittedChoice=cache.fittedChoice;auto& fittedMeshes=cache.fittedMeshes;
             if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
@@ -459,10 +459,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         }
                         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
                         float light=l.face?1.f:.5f+.5f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
-                        Vec color=original::tint(t.color,l.tint);
-                        if(extra->eyeTint&&l.face&&l.slot<2&&!l.tint){
+                        Vec color=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({t.color.x,t.color.y,t.color.z})):original::tint(t.color,l.tint);
+                        if(extra->eyeTint&&l.face&&l.slot<2&&!l.tint&&l.customRGB<0){
                             float value=std::max({t.color.x,t.color.y,t.color.z});
-                            if(value>.1f&&(l.slot==1||value<.91f))color=blank::mul(creator::rgb(creator::eyeColors[look.eyeColor]),value);
+                            if(value>.1f&&(l.slot==1||value<.91f))color=blank::mul(creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]),value);
                         }
                         tri(v,p[0],p[1],p[2],material(blank::mul(l.skin?skin:color,light)));
                     }
@@ -488,7 +488,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 Vec mid;if(!at(center,y,mid))return;
                 for(int i=0;i<16;++i){float a=i*XM_2PI/16,b=(i+1)*XM_2PI/16;Vec q,r;if(at(center+rx*cosf(a),y+ry*sinf(a),q)&&at(center+rx*cosf(b),y+ry*sinf(b),r))tri(v,mid,q,r,co);}
             };
-            for(float side:{-1.f,1.f}){float x=side*.067f*look.morph[appearance::EyeSpacing],k=look.morph[appearance::EyeSize]*(extra?1+extra->eyeSize*.08f:1);eyeDisc(x,.225f,.042f*k,.021f*k,.004f,{.93f,.93f,.95f});eyeDisc(x,.225f,.015f*k,.018f*k,.007f,material(extra&&extra->eyeTint?creator::rgb(creator::eyeColors[look.eyeColor]):appearance::eyePalette[look.eyeColor]));eyeDisc(x,.225f,.007f*k,.011f*k,.009f,{.03f,.02f,.04f});if(extra&&extra->glint)eyeDisc(x+.005f,.232f,.004f,.004f,.011f,{1,1,1});}
+            for(float side:{-1.f,1.f}){float x=side*.067f*look.morph[appearance::EyeSpacing],k=look.morph[appearance::EyeSize]*(extra?1+extra->eyeSize*.08f:1);eyeDisc(x,.225f,.042f*k,.021f*k,.004f,{.93f,.93f,.95f});eyeDisc(x,.225f,.015f*k,.018f*k,.007f,material(extra&&extra->eyeTint?creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]):appearance::eyePalette[look.eyeColor]));eyeDisc(x,.225f,.007f*k,.011f*k,.009f,{.03f,.02f,.04f});if(extra&&extra->glint)eyeDisc(x+.005f,.232f,.004f,.004f,.011f,{1,1,1});}
         }
 
         if(!preview){
@@ -1619,6 +1619,17 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(1312,y,34,25,"+",[change](HWND){remember();change(1);});
     };
     auto reset=[](HWND){resetCamera();};
+    auto wheel=[&](float cx,float cy,float rad,std::function<void(int)> apply){
+        for(float y=-rad;y<rad;y+=5)for(float x=-rad;x<rad;x+=5){
+            float u=(x+2.5f)/rad,w=(y+2.5f)/rad;if(u*u+w*w>1)continue;
+            auto c=colorwheel::sample(u,-w);fill(cx+x,cy+y,5.1f,5.1f,{c.r,c.g,c.b});
+        }
+        for(float y=-rad;y<rad;y+=8)for(float x=-rad;x<rad;x+=8){
+            float u=(x+4)/rad,w=(y+4)/rad;if(u*u+w*w>1)continue;
+            int c=int(colorwheel::packed(colorwheel::sample(u,-w)));
+            hits.push_back({X(cx+x),Y(cy+y),8/683.f,8/372.f,[apply,c](HWND){remember();apply(c);},current});
+        }
+    };
     auto drawContent=[&](int id){
     if(id==dock::Parts){
     label(14,192,173,22,"PARTE SELECCIONADA",muted);
@@ -1768,9 +1779,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         }
         if(hair){
             static const char* colors[]={"NEGRO","CAFE OSCURO","CASTANO","CAFE CLARO","RUBIO","RUBIO CLARO","ROJO","COBRIZO","BLANCO","GRIS","MORADO","AZUL"};
-            step(260,"COLOR",modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
-            fill(1008,301,335,25,material(modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
+            step(260,"COLOR",modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
+            fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
             button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;});
+            wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
         }
         if(voice&&identityLook.voice)for(size_t i=0;i<3;++i)pick(260,i,i==0?"MAGIA":i==1?"ATAQUE":"PROBAR VOZ",[i](HWND){voiceSound(i);});
         return;
@@ -1815,13 +1827,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             float& f=*fields[j];float speed=j<3?(p.face?.005f:.025f):j<6?15.f:.1f;
             f=std::clamp(f+d*speed*(keys[VK_SHIFT]?5.f:1.f),j<3?-4.f:j<6?-360.f:.05f,j<3?4.f:j<6?360.f:5.f);
         });
-        step(353,"COLOR",l.tint?std::to_string(l.tint):"ORIGINAL",[index](int d){auto& p=modelExtra.layers[index];p.tint=(p.tint+9+d)%9;});
+        step(353,"COLOR",l.tint?std::to_string(l.tint):"ORIGINAL",[index](int d){auto& p=modelExtra.layers[index];p.customRGB=-1;p.tint=(p.tint+9+d)%9;});
         button(1006,387,340,28,std::string("ANCLA / ")+(l.anchor?creator::anatomy[l.anchor]:"ORIGINAL"),[index](HWND){remember();auto& p=modelExtra.layers[index];p.anchor=(p.anchor+1)%7;});
         pick(422,0,l.skin?"SKIN / SI":"SKIN / NO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.skin=!p.skin;},l.skin);
         pick(422,1,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
         pick(459,0,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
         pick(459,1,"CATALOGO",[](HWND){layerPanel=false;},true);
-        label(1008,512,334,24,"SHIFT / PASO GRANDE",muted);return;
+        wheel(1176,580,49,[index](int c){modelExtra.layers[index].customRGB=c;});return;
     }
     layerPanel=false;
     if(slots.size()>1)step(79,"SECCION",labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
@@ -1851,7 +1863,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }
     if(section==EC::Eyes){
         static const char* tones[]={"AZUL","VERDE","MORADO","ROJO","DORADO","CIAN","BLANCO","NEGRO"};
-        step(389,"COLOR OJOS",modelExtra.eyeTint?tones[look.eyeColor]:"BASE",[](int d){look.eyes=true;modelExtra.eyeTint=true;look.eyeColor=(look.eyeColor+8+d)%8;});
+        step(389,"COLOR OJOS",modelExtra.eyeTint?tones[look.eyeColor]:"BASE",[](int d){look.eyes=true;modelExtra.eyeTint=true;modelExtra.eyeRGB=-1;look.eyeColor=(look.eyeColor+8+d)%8;});
         for(int j=0;j<3;++j){
             int* fields[]={&modelExtra.eyeY,&modelExtra.eyeGap,&modelExtra.eyeSize};auto p=fields[j];
             step(417+j*27,j==0?"SUBIR":j==1?"SEPARAR":"ESTIRAR",std::to_string(*p),[p](int d){*p=std::clamp(*p+d,-3,3);});
@@ -1859,10 +1871,12 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         pick(503,0,"PARPADEO",[](HWND){remember();modelExtra.blink=!modelExtra.blink;},modelExtra.blink);
         pick(503,1,"BRILLO",[](HWND){remember();modelExtra.glint=!modelExtra.glint;},modelExtra.glint);
         button(1006,537,340,27,"OJOS BASE",[](HWND){remember();look.eyes=!look.eyes;},look.eyes);
+        wheel(1176,615,45,[](int c){modelExtra.eyeRGB=c;modelExtra.eyeTint=true;look.eyes=true;});
     }
     if(section==EC::Clothes){
         step(405,"CONJUNTO",look.cloth?std::to_string(look.cloth):"NINGUNO",[](int d){look.cloth=(look.cloth+4+d)%4;});
-        step(439,"COLOR BASE",std::to_string(look.clothColor+1),[](int d){look.clothColor=(look.clothColor+8+d)%8;});
+        step(439,"COLOR BASE",std::to_string(look.clothColor+1),[](int d){modelExtra.clothRGB=-1;look.clothColor=(look.clothColor+8+d)%8;});
+        wheel(1176,550,76,[](int c){modelExtra.clothRGB=c;});
     }
     };
     for(int id:dock::layout.order){
