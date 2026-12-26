@@ -5,6 +5,7 @@
 #include <system_error>
 #include <set>
 #include <map>
+#include <iomanip>
 #include <chrono>
 #include <sstream>
 #include <fstream>
@@ -252,7 +253,13 @@ public:
                 auto before=entries.size();
                 add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":"PERSONAL",it->path(),true);
                 if(fx&&entries.size()>before)++fxReady;
-                if(entries.size()>before&&rel.extension()==".edmodel")entries.back().group="PERSONAJE / MODELO";
+                if(entries.size()>before&&rel.extension()==".edmodel"){
+                    std::ifstream model(it->path());char header[1024]{};
+                    model.getline(header,sizeof header);
+                    std::istringstream info(header);std::string tag,race;
+                    auto& group=entries.back().group;group="PERSONAJE / MODELO";
+                    if(info>>tag>>std::quoted(race)&&tag=="EDW_MODEL_1"&&!race.empty())group="RAZA / "+race;
+                }
                 if(entries.size()>before&&rel.extension()==".edscene")entries.back().group="ESCENARIO";
                 if(entries.size()>before&&rel.extension()==".edwlink"&&entries.back().bytes<2048){
                     std::ifstream in(it->path());std::string id;

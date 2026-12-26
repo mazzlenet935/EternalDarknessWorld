@@ -663,7 +663,7 @@ static bool buildToolbar(int px,int py){
  float x=2.f*px/std::max(1u,width)-1.f,y=1.f-2.f*py/std::max(1u,height);
  if(y>-.62f)return false;
  for(int i=0;i<architecture::ToolCount;++i)if(hitBox(x,y,-.97f+i*.215f,-.65f,.205f,.10f)){setBuildTool(architecture::Tool(i));return true;}
- for(int i=0;i<6;++i)if(hitBox(x,y,-.97f+i*.158f,-.77f,.148f,.10f)){buildMaterial=buildMaterials[i];return true;}
+ for(int i=0;i<6;++i)if(hitBox(x,y,-.97f+i*.158f,-.77f,.148f,.10f)){buildMaterial=buildMaterials[i];if(stamp)stamp->material=buildMaterial;return true;}
  for(int i=0;i<5;++i)if(hitBox(x,y,.005f+i*.195f,-.77f,.185f,.10f)){
    if(i==0){buildGrid=buildGrid==16?1:buildGrid*2;buildAnchor.reset();}
    if(i==1){buildLevel=(buildLevel+1)%4;buildAnchor.reset();}
@@ -892,7 +892,7 @@ static void modelAction(HWND hwnd,const library::Entry& e,UINT action){
     if(action==24){
         architecture::Piece piece;
         if(!loadScenePiece(e.path,piece)){c.status="PIEZA INVALIDA";return;}
-        setBuildTool(architecture::Select);stamp=std::move(piece);closeLibrary(hwnd);return;
+        setBuildTool(architecture::Select);buildMaterial=piece.material;stamp=std::move(piece);closeLibrary(hwnd);return;
     }
     creator::Snapshot m;
     if(!readTemplate(e.path,m)){c.status="MODELO INVALIDO";return;}
@@ -968,7 +968,12 @@ static void libraryContext(HWND hwnd,int mx,int my){
             add(22,L"Crear NPC neutral",libraryReturn==Mode::Playing);
             add(23,L"Crear NPC hostil",libraryReturn==Mode::Playing);
         }
-        if(item&&e.path.extension()==".edscene")add(24,L"Colocar en modo construccion",libraryReturn==Mode::Build);
+        if(item&&e.path.extension()==".edscene"){
+            add(24,L"Colocar en modo construccion",libraryReturn==Mode::Build);
+            auto materials=CreatePopupMenu();
+            for(size_t i=0;i<6;++i)AppendMenuW(materials,MF_STRING,30+i,Cat::utf(voxel::names[buildMaterials[i]]).c_str());
+            AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(materials),L"Crear variante con material");
+        }
         if(!item&&cat==library::Models&&libraryReturn!=Mode::Creator)add(25,L"Nuevo modelo de personaje");
         if(item&&!e.path.empty())add(2,L"Abrir carpeta del archivo");
         if(!item&&category)add(3,L"Ver en F11");
@@ -994,6 +999,19 @@ static void libraryContext(HWND hwnd,int mx,int my){
         DestroyMenu(menu);
         if(id>=100&&id-100<children.size()){dir=children[id-100];continue;}
         if(!id)return;
+        if(id>=30&&id<36){
+            architecture::Piece piece;
+            if(!loadScenePiece(e.path,piece)){c.status="PIEZA INVALIDA";return;}
+            piece.material=buildMaterials[id-30];
+            auto name=library::nameOf(e.path.stem())+" "+voxel::names[piece.material];
+            if(!libraryPrompt(hwnd,L"Nombre de la variante",name)||!c.validName(name))return;
+            auto dest=e.path.parent_path()/Cat::utf(name+".edscene");
+            if(fs::exists(dest,ec)||ec){c.status="ELIGE OTRO NOMBRE";return;}
+            architecture::Editor scene;scene.pieces.push_back(std::move(piece));
+            auto tmp=dest;tmp+=L".tmp";std::ofstream out(tmp);bool ok=scene.save(out);out.close();
+            if(!ok||!out||!MoveFileW(tmp.c_str(),dest.c_str())){c.status="ERROR DE GUARDADO";return;}
+            revealResource(dest);return;
+        }
         if(id==25){openCreator(hwnd);return;}
         if(id>=20&&id<=24){modelAction(hwnd,e,id);return;}
         if(id==1){if(item){playLibraryEntry();c.status="VISTA PREVIA";}else openFolder(hwnd,dir);return;}
@@ -1079,7 +1097,7 @@ static void restoreHistory(bool redo){
     creator::Snapshot current{look,identityLook,modelExtra};
     if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;modelExtra=current.extra;PlaySoundA(nullptr,nullptr,0);}
 }
-static void openCreator(HWND hwnd){mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra={};modelPath.clear();layerIndex=0;look={};identityLook={};history.clear();creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);selectCategory(creator::Body);resetCamera();saveError.clear();}
+static void openCreator(HWND hwnd){libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra={};modelPath.clear();layerIndex=0;look={};identityLook={};history.clear();creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);selectCategory(creator::Body);resetCamera();saveError.clear();}
 static bool saveLook(){
     auto temp=appearanceFile;temp+=L".tmp";
     {std::ofstream f(temp,std::ios::trunc);if(!appearance::write(f,look))return false;identity::write(f,identityLook);f.close();if(!f)return false;}
@@ -1413,7 +1431,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(wp=='S'&&keys[VK_CONTROL]){exportPiece(hwnd);return 0;}
                 if(wp==VK_ESCAPE&&stamp){stamp.reset();return 0;}
                 if(wp==VK_F4&&(lp&(1LL<<29)))return DefWindowProcW(hwnd,msg,wp,lp);
-                if(wp==VK_F4||(wp==VK_ESCAPE&&!buildAnchor&&!brushAnchor)){mode=Mode::Playing;buildRotating=false;buildAnchor.reset();buildEvents.clear();std::fill(std::begin(keys),std::end(keys),false);ReleaseCapture();capture(hwnd,true);}
+                if(wp==VK_F4||(wp==VK_ESCAPE&&!buildAnchor&&!brushAnchor)){stamp.reset();mode=Mode::Playing;buildRotating=false;buildAnchor.reset();buildEvents.clear();std::fill(std::begin(keys),std::end(keys),false);ReleaseCapture();capture(hwnd,true);}
                 else if(wp==VK_ESCAPE){buildAnchor.reset();brushAnchor.reset();}
                 else if(wp=='Z'&&keys[VK_CONTROL])buildAction=1;
                 else if(wp=='Y'&&keys[VK_CONTROL])buildAction=2;

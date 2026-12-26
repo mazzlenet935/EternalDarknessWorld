@@ -36,6 +36,10 @@ int main(int argc,char** argv){
     auto bodyFile=tmp/"assets"/"lowpoly"/(std::string(lowpoly::bodyFiles[0])+".bin");
     std::ofstream(bodyFile)<<"body";
     c.refresh(tmp,identity);
+    auto templatePath=c.folder(library::Models)/"template.edmodel";
+    {std::ofstream out(templatePath);if(!creator::writeModel(out,loaded))return 34;}
+    c.refresh(tmp,identity);if(c.filter(library::Models,"orco verde").size()!=1)return 35;
+    fs::remove(templatePath);
     auto body=c.entries[c.filter(library::Bodies,"").at(0)];fs::path bodyPath;
     if(!c.renameFile(body,"Nuevo Base",bodyPath)||bodyPath!=bodyFile||!fs::exists(bodyFile))return 29;
     c.refresh(tmp,identity);
