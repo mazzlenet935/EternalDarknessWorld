@@ -96,7 +96,7 @@ jobs:
           if errorlevel 1 exit /b 1
           exit /b 0
       - name: Install verified expanded FX V2 library
-        shell: powershell
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}"
         run: |
           $ErrorActionPreference = 'Stop'
           $dest = 'D:\actions-runner-edw\EternalDarknessWorld'
@@ -123,6 +123,7 @@ jobs:
               if (!(Test-Path -LiteralPath $target)) {
                 New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
                 Copy-Item -LiteralPath $file.FullName -Destination $target
+                if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Copy verification failed: $target" }
               }
             }
             Write-Host 'FX V2: 979 resources verified and installed.'
