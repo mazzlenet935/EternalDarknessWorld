@@ -21,6 +21,7 @@ int main(int argc,char** argv){
     model.extra.race="Orco verde";model.extra.skin=1;
     model.extra.layers={{true,0,1,0,.025f,.03f,0,.8f,15},{true,0,1,0,-.025f,.03f,0,.8f,-15},{true,3,1,0,0,.04f},{false,7,1,0}};
     model.extra.hairTone=11;model.extra.legs=1;model.extra.eyeTint=true;
+    model.extra.hairRGB=0x123456;model.extra.eyeRGB=0xabcdef;model.extra.clothRGB=0x000000;model.extra.layers[0].customRGB=0xffffff;
     model.extra.rgb=0xf3d7bb;model.extra.body[3].values[6]=1.3f;
     model.extra.layers[0].anchor=2;model.extra.layers[0].rx=45;model.extra.layers[0].skin=true;
     auto piece=model.extra.layers[0];creator::replacePiece(piece,2);
@@ -33,7 +34,7 @@ int main(int argc,char** argv){
     creator::applyRig(rig,model.extra,model.look);
     if(rig[21].x.x==before[21].x.x||rig[15].x.x!=before[15].x.x)return 38;
     std::stringstream file;
-    if(!creator::writeModel(file,model)||!creator::readModel(file,loaded,identity)||!creator::same(model,loaded))return 31;
+    if(!creator::writeModel(file,model)||!creator::readModel(file,loaded,identity)||!creator::same(model,loaded)){std::cerr<<"EDW_MODEL_3 RGB roundtrip failed\n";return 31;}
     creator::History edits;edits.record(loaded);loaded.extra.layers.pop_back();
     if(!edits.undo(loaded)||loaded.extra.layers.size()!=4||!edits.redo(loaded)||loaded.extra.layers.size()!=3)return 32;
     std::stringstream badModel;model.extra.layers[0].choice=999999;
@@ -50,7 +51,7 @@ int main(int argc,char** argv){
     c.refresh(tmp,identity);
     auto templatePath=c.folder(library::Models)/"template.edmodel";
     {std::ofstream out(templatePath);if(!creator::writeModel(out,loaded))return 34;}
-    c.refresh(tmp,identity);if(c.filter(library::Models,"orco verde").size()!=1)return 35;
+    c.refresh(tmp,identity);if(c.filter(library::Models,"orco verde").size()!=1){std::cerr<<"EDW_MODEL_3 race indexing failed\n";return 35;}
     fs::remove(templatePath);
     auto body=c.entries[c.filter(library::Bodies,"").at(0)];fs::path bodyPath;
     if(!c.renameFile(body,"Nuevo Base",bodyPath)||bodyPath!=bodyFile||!fs::exists(bodyFile))return 29;
