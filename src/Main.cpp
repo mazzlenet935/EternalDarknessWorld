@@ -44,6 +44,7 @@
 #include "OriginalParts.h"
 #include "CreatorUI.h"
 #include "ECCLayout.h"
+#include "VoxelAnimalModels.h"
 #include "AssetLibrary.h"
 #include "RenderShader.h"
 #include <type_traits>
@@ -855,6 +856,7 @@ static Mode creatorReturn=Mode::Menu;
 static creator::History history;
 static size_t catalogCount=0;
 static float mouseX=-2,mouseY=-2;
+static int animalPreview=-1;
 static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static bool faceFocus=false,previewDrag=false;
 static int dragX=0,dragY=0,dragSlider=-1;
@@ -1141,7 +1143,7 @@ static void restoreHistory(bool redo){
     creator::Snapshot current{look,identityLook,modelExtra};
     if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;modelExtra=current.extra;PlaySoundA(nullptr,nullptr,0);}
 }
-static void openCreator(HWND hwnd){libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra={};modelPath.clear();layerIndex=0;look={};identityLook={};history.clear();creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);switchECC(EC::Skin);regionIndex=2;resetCamera();saveError.clear();}
+static void openCreator(HWND hwnd){animalPreview=-1;libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra={};modelPath.clear();layerIndex=0;look={};identityLook={};history.clear();creatorReturn=mode;mode=Mode::Creator;capture(hwnd,false);switchECC(EC::Skin);regionIndex=2;resetCamera();saveError.clear();}
 static bool saveLook(){
     auto temp=appearanceFile;temp+=L".tmp";
     {std::ofstream f(temp,std::ios::trunc);if(!appearance::write(f,look))return false;identity::write(f,identityLook);f.close();if(!f)return false;}
@@ -1343,6 +1345,7 @@ static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Cat
     for(auto& hit:bagHits){hit.x*=rpg::FloatingBag::Scale;hit.y*=rpg::FloatingBag::Scale;hit.w*=rpg::FloatingBag::Scale;hit.h*=rpg::FloatingBag::Scale;}
 }
 static void finishCreator(HWND hwnd,bool save,bool variant=false){
+    if(save&&animalPreview>=0){saveError="MODELO ANIMAL BASE / SOLO VISTA";return;}
     auto dest=modelPath;
     if(save){
         bool fresh=dest.empty()||variant;
@@ -1542,7 +1545,7 @@ static void loadECC(HWND hwnd){
         if(!GetOpenFileNameW(&of))return;
         creator::Snapshot m;if(!readTemplate(file,m)){saveError="MODELO INVALIDO";return;}
         if(MessageBoxW(hwnd,L"Cargar este modelo y descartar los cambios actuales?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
-        modelPath=file;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();
+        animalPreview=-1;modelPath=file;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();
         history.clear();switchECC(EC::Skin);resetCamera();
     }
 static void eccMenu(HWND hwnd,int which){
@@ -1564,7 +1567,7 @@ static void eccMenu(HWND hwnd,int which){
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,hwnd,nullptr);DestroyMenu(menu);
     switch(id){
         case 1:if(MessageBoxW(hwnd,L"Descartar el borrador y crear otro modelo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)==IDYES){
-            modelPath.clear();look={};identityLook={};modelExtra={};history.clear();switchECC(EC::Skin);resetCamera();}break;
+            animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};history.clear();switchECC(EC::Skin);resetCamera();}break;
         case 2:loadECC(hwnd);break;
         case 3:case 4:finishCreator(hwnd,true,id==4);break;
         case 5:finishCreator(hwnd,false);break;
@@ -1702,20 +1705,26 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     if(section==EC::Base){
         std::vector<std::filesystem::path> models;
         for(const auto& e:assetLibrary.entries)if(e.path.extension()==".edmodel"&&std::find(models.begin(),models.end(),e.path)==models.end())models.push_back(e.path);
-        const size_t count=lowpoly::bodyCount+models.size();
+        const size_t count=lowpoly::bodyCount+2+models.size();
         pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
             if(i<lowpoly::bodyCount){
                 pick(89,i%8,lowpoly::bodyLabels[i],[i](HWND hwnd){
                     if(MessageBoxW(hwnd,L"Cambiar a un modelo base nuevo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
-                    modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;history.clear();saveError.clear();resetCamera();
-                },modelPath.empty()&&look.body==i);
+                    animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;history.clear();saveError.clear();resetCamera();
+                },animalPreview<0&&modelPath.empty()&&look.body==i);
+            }else if(i<lowpoly::bodyCount+2){
+                int animal=int(i-lowpoly::bodyCount);
+                pick(89,i%8,animal==0?"LOBO":"CERDO",[animal](HWND hwnd){
+                    if(MessageBoxW(hwnd,L"Ver modelo animal y descartar el borrador?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+                    animalPreview=animal;modelPath.clear();history.clear();saveError.clear();resetCamera();
+                },animalPreview==animal);
             }else{
-                auto path=models[i-lowpoly::bodyCount];
+                auto path=models[i-lowpoly::bodyCount-2];
                 pick(89,i%8,library::nameOf(path.stem()),[path](HWND hwnd){
                     creator::Snapshot m;if(!readTemplate(path,m)){saveError="MODELO INVALIDO";return;}
                     if(MessageBoxW(hwnd,L"Cargar este modelo y descartar los cambios actuales?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
-                    modelPath=path;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();history.clear();saveError.clear();resetCamera();
+                    animalPreview=-1;modelPath=path;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();history.clear();saveError.clear();resetCamera();
                 },modelPath==path);
             }
         }
@@ -2256,7 +2265,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     Vec u{.77f*cosf(a),-.009f,.77f*sinf(a)},t{.77f*cosf(b),-.009f,.77f*sinf(b)};
                     quad(v,u,t,{r.x,-.009f,r.z},{q.x,-.009f,q.z},{.57f,.43f,.20f});
                 }
-                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded)avatar(v,mannequin,false,catalog,true);
+                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(animalPreview<0)avatar(v,mannequin,false,catalog,true);else voxelAnimals::visit(animalPreview==0?voxelAnimals::Species::Wolf:voxelAnimals::Species::Pig,[&](const voxelAnimals::Part& p){
+                    using voxelAnimals::meters;Color c=animalPreview==0?Color{.62f,.64f,.66f}:Color{.91f,.58f,.65f};
+                    if(animalPreview==0&&p.tile==124)c={.78f,.78f,.76f};
+                    box(v,{meters(p.x+p.w*.5f),meters(p.y),meters(p.z+p.l*.5f)+voxelAnimals::gaitOffset(p,identityClock,0,.65f)},{meters(p.w),meters(p.h),meters(p.l)},c);
+                });}
             }else if(mode==Mode::Library){v.clear();}else{v.clear();auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);voxelScene(v,world,sceneCam.eye,sceneForward,sceneAspect);drawPortals(v);drawCamp(v,identityClock);for(const auto& p:terrain.transfers){float t=std::clamp(p.age/p.duration,0.f,1.f),k=t*t*(3-2*t);Vec a{p.position[0],p.position[1],p.position[2]},b{world.player.x,world.player.y+world.bodyHeight()*.7f,world.player.z};if(p.outgoing)std::swap(a,b);Vec q{a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k+.25f*std::sin(t*3.14159265f),a.z+(b.z-a.z)*k};box(v,q,{.0625f,.0625f,.0625f},voxelColor(p.type),t*2.f);}for(const auto& a:terrain.acidDrops){Vec p{(a.micro.x+.5f)/16.f,a.micro.y/16.f,(a.micro.z+.5f)/16.f};if(visibleSphere(p,sceneCam.eye,sceneForward,.1f,sceneAspect,35))box(v,p,{.048f,.082f,.048f},voxelColor(a.type));}for(const auto& f:terrain.fragments)if(visibleSphere({f.x,f.y,f.z},sceneCam.eye,sceneForward,.2f,sceneAspect,35))box(v,{f.x,f.y,f.z},{f.scale,f.scale,f.scale},voxelColor(f.type),f.age*4);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,35))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain));
                 if(!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
@@ -2273,7 +2286,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             UINT worldCount=UINT(v.size());
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
             if(creating){
-                target={0,(faceFocus?1.59f:.92f)*look.morph[appearance::Height],0};
+                target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):(faceFocus?1.59f:.92f)*look.morph[appearance::Height],0};
                 auto frame=dock::layout.get(dock::Viewport);
                 float fit=std::min((frame.h-58)/484.f,frame.w/785.f*float(width)/std::max(1u,height)/(16.f/9.f));
                 float distance=(faceFocus?previewZoom*.38f:previewZoom)/std::max(.18f,fit);
