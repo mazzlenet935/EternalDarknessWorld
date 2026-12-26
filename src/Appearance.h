@@ -115,6 +115,21 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     }
     return point(m,bone,local,a);
 }
+// Transport the smooth bind normal through the same nonlinear surface
+// deformation as the vertex, using two local tangent derivatives.
+inline Vec surfaceNormal(const lowpoly::Matrices& m,int bone,Vec local,Vec normal,const Appearance& a,Vec center){
+    Vec n=lowpoly::unit(normal);
+    Vec axis=std::abs(n.y)<.9f?Vec{0,1,0}:Vec{1,0,0};
+    Vec u=lowpoly::unit(lowpoly::cross(axis,n));
+    Vec v=lowpoly::cross(n,u);
+    constexpr float eps=.001f;
+    Vec du=blank::sub(surfacePoint(m,bone,blank::add(local,blank::mul(u,eps)),a),center);
+    Vec dv=blank::sub(surfacePoint(m,bone,blank::add(local,blank::mul(v,eps)),a),center);
+    Vec cross=lowpoly::cross(du,dv);
+    float length=std::sqrt(lowpoly::dot(cross,cross));
+    if(length<1e-10f)return lowpoly::normal(m,bone,normal);
+    return blank::mul(cross,1.f/length);
+}
 inline float footHeight(const lowpoly::Mesh& mesh,const lowpoly::Matrices& matrices,const Appearance& a){
     float y=100;for(auto& t:mesh)if(t.bone==38||t.bone==41)for(auto p:t.points)y=std::min(y,point(matrices,t.bone,p,a).y);return y<99?y:0;
 }
