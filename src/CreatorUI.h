@@ -2,6 +2,7 @@
 #include "Identity.h"
 #include <map>
 #include <iomanip>
+#include <sstream>
 namespace edw::creator {
 inline constexpr float railRight=-.70f, panelLeft=.45f, headerBottom=.84f, footerTop=-.57f;
 inline constexpr float sliderX=.30f, sliderW=.61f;
@@ -39,9 +40,14 @@ struct Extras {
     int rgb=-1,chest=0,eyeY=0,eyeGap=0,eyeSize=0;
     std::array<Transform,7> body{};
     bool blink=true,glint=true;
+    int hairTone=-1,legs=0;
+    bool eyeTint=false;
     bool operator==(const Extras&)const=default;
 };
 inline constexpr Vec fantasy[]={{.77f,.08f,.09f},{.24f,.51f,.17f},{.43f,.47f,.5f},{.17f,.39f,.74f},{.48f,.19f,.63f},{.1f,.11f,.16f},{.12f,.72f,.65f},{.8f,.48f,.12f}};
+inline constexpr int hairColors[]={0x171311,0x3a2418,0x6a4328,0xa56a38,0xd6b56d,0xe5d7b4,0x8c2f24,0xd75b3d,0xefefef,0x9b9b9b,0x56307c,0x314c9e};
+inline constexpr int eyeColors[]={0x3c9dff,0x44cc66,0xa442ff,0xff4545,0xe8c547,0x6be8e8,0xf0f0f0,0x262626};
+inline Vec rgb(int c){return {float((c>>16)&255)/255,float((c>>8)&255)/255,float(c&255)/255};}
 inline Vec skinColor(const Extras& e,const appearance::Appearance& a){
     if(e.rgb>=0)return {float((e.rgb>>16)&255)/255,float((e.rgb>>8)&255)/255,float(e.rgb&255)/255};
     return e.skin>=0?fantasy[e.skin]:appearance::skinPalette[a.skin];
@@ -81,7 +87,7 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     out<<"EDW_MODEL_2 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
     if(!appearance::write(out,m.look))return false;
     identity::write(out,m.identity);
-    out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<'\n';
+    out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
     for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<'\n';
     return bool(out);
@@ -92,6 +98,10 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
     if(!appearance::read(in,m.look)||!identity::read(in,m.identity,bank))return false;
     if(tag=="EDW_MODEL_2"){
         if(!(in>>e.rgb>>e.chest>>e.eyeY>>e.eyeGap>>e.eyeSize>>e.blink>>e.glint)||e.rgb< -1||e.rgb>0xffffff||e.chest<0||e.chest>3)return false;
+        std::string options;std::getline(in,options);std::istringstream more(options);
+        if(more>>std::ws&&!more.eof()){
+            if(!(more>>e.hairTone>>e.legs>>e.eyeTint)||e.hairTone< -1||e.hairTone>11||e.legs<0||e.legs>3)return false;
+        }
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
             float& v=b.values[j];

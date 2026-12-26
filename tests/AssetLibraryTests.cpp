@@ -20,6 +20,7 @@ int main(int argc,char** argv){
     creator::Snapshot model,loaded;
     model.extra.race="Orco verde";model.extra.skin=1;
     model.extra.layers={{true,0,1,0,.025f,.03f,0,.8f,15},{true,0,1,0,-.025f,.03f,0,.8f,-15},{true,3,1,0,0,.04f},{false,7,1,0}};
+    model.extra.hairTone=11;model.extra.legs=1;model.extra.eyeTint=true;
     model.extra.rgb=0xf3d7bb;model.extra.body[3].values[6]=1.3f;
     model.extra.layers[0].anchor=2;model.extra.layers[0].rx=45;model.extra.layers[0].skin=true;
     auto piece=model.extra.layers[0];creator::replacePiece(piece,2);
@@ -27,6 +28,10 @@ int main(int argc,char** argv){
     std::stringstream legacy;
     legacy<<"EDW_MODEL_1 \"Orco verde\" 1 0\n";appearance::write(legacy,model.look);identity::write(legacy,model.identity);
     if(!creator::readModel(legacy,loaded,identity)||loaded.extra.rgb!=-1)return 37;
+    auto rig=appearance::transforms(blank::Pose{},model.look);
+    auto before=rig;
+    creator::applyRig(rig,model.extra,model.look);
+    if(rig[21].x.x==before[21].x.x||rig[15].x.x!=before[15].x.x)return 38;
     std::stringstream file;
     if(!creator::writeModel(file,model)||!creator::readModel(file,loaded,identity)||!creator::same(model,loaded))return 31;
     creator::History edits;edits.record(loaded);loaded.extra.layers.pop_back();
