@@ -22,6 +22,29 @@ inline Vec sampleTrack(const Track& t,float time){
     }
     return k[t.count-1].value;
 }
+// Limits in the original Bedrock local-axis convention. Apply only to
+// sampled humanoid animation, not to authored editor morphs or locators.
+inline void constrainHumanPose(Pose& p){
+    for(int i:{37,40}){
+        auto& r=p[i].rotation;
+        r.x=std::clamp(r.x,0.f,145.f);
+        r.y=std::clamp(r.y,-8.f,8.f);
+        r.z=std::clamp(r.z,-5.f,5.f);
+    }
+    for(int i:{16,22}){
+        auto& r=p[i].rotation;
+        r.x=std::clamp(r.x,-150.f,0.f);
+        r.y=std::clamp(r.y,-25.f,25.f);
+        r.z=std::clamp(r.z,-12.f,12.f);
+    }
+    for(int i:{38,41}){
+        auto& r=p[i].rotation;
+        r.x=std::clamp(r.x,-65.f,65.f);
+        r.y=std::clamp(r.y,-25.f,25.f);
+        r.z=std::clamp(r.z,-25.f,25.f);
+    }
+    // Preserve original hip/shoulder swing and root motion.
+}
 inline Pose sampleClip(int id,float phase){
     Pose p{};const Clip& c=clips[id];
     float t=std::clamp(phase,0.f,1.f)*c.length;
@@ -29,6 +52,7 @@ inline Pose sampleClip(int id,float phase){
         const Track& track=tracks[c.first+i]; auto val=sampleTrack(track,t);auto& b=p[track.bone];
         switch(track.channel){case 0:b.rotation=val;break;case 1:b.position=val;break;case 2:b.scale=val;break;}
     }
+    constrainHumanPose(p);
     return p;
 }
 inline Pose blend(const Pose& a,const Pose& b,float t){
