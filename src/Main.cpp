@@ -841,8 +841,9 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
 }
 static void capture(HWND hwnd,bool on);
 using ECCCommand=std::function<void(HWND)>;
-struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;};
+struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;bool colorDrag=false;};
 static std::vector<Hit> hits;
+static bool wheelDragging=false;
 enum class EC{Race,Sex,Eyes,Hair,Styles,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig};
 static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","PEINADOS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR"};
 static EC section=EC::Skin;
@@ -943,7 +944,7 @@ static void startLibraryRename(HWND hwnd){
 static void closeLibrary(HWND hwnd){libraryAudio.stop();mode=libraryReturn;libraryHits.clear();hits.clear();capture(hwnd,mode==Mode::Playing&&focused&&!inventoryOpen);}
 static void openLibrary(HWND hwnd){
     libraryReturn=mode;
-    previewDrag=false;dragSlider=-1;ReleaseCapture();capture(hwnd,false);
+    previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();capture(hwnd,false);
     jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=mineHeld=placeRequest=false;mode=Mode::Library;refreshLibrary();
 }
 static void openFolder(HWND hwnd,const std::filesystem::path& p){
@@ -1372,7 +1373,7 @@ static void finishCreator(HWND hwnd,bool save,bool variant=false){
     }
     look=previousLook;identityLook=previousIdentity;modelExtra={};modelPath.clear();
     PlaySoundA(nullptr,nullptr,0);
-    previewDrag=false;dragSlider=-1;ReleaseCapture();
+    previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();
     mode=creatorReturn;
     if(save&&mode!=Mode::Library){libraryReturn=mode;mode=Mode::Library;}
     if(mode==Mode::Library){if(save){libraryView.category=library::Models;revealResource(dest);}else refreshLibrary();}
@@ -1405,7 +1406,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
         }
     }
     for(auto it=hits.rbegin();it!=hits.rend();++it)if(it->owner==i&&x>=it->x&&x<=it->x+it->w&&y<=it->y&&y>=it->y-it->h){
-        auto fn=it->run;hits.clear();saveError.clear();fn(hwnd);return;
+        auto fn=it->run;if(it->colorDrag){wheelDragging=true;remember();SetCapture(hwnd);}hits.clear();saveError.clear();fn(hwnd);return;
     }
     if(inECC(x,y)){previewDrag=true;rotatingECC=false;dragX=mx;dragY=my;SetCapture(hwnd);}
 }
@@ -1420,7 +1421,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
     case WM_SETFOCUS:focused=true;return 0;
-    case WM_KILLFOCUS:commandOpen=false;radialPage=campMenu=0;if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;ReleaseCapture();}focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=mineHeld=placeRequest=false;if(mode==Mode::Playing||mode==Mode::Build){inventoryOpen=false;resetRpg();mode=Mode::Paused;buildRotating=false;buildAnchor.reset();buildEvents.clear();ReleaseCapture();}capture(hwnd,false);return 0;
+    case WM_KILLFOCUS:commandOpen=false;radialPage=campMenu=0;if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=mineHeld=placeRequest=false;if(mode==Mode::Playing||mode==Mode::Build){inventoryOpen=false;resetRpg();mode=Mode::Paused;buildRotating=false;buildAnchor.reset();buildEvents.clear();ReleaseCapture();}capture(hwnd,false);return 0;
     case WM_KEYDOWN:case WM_SYSKEYDOWN:{
         bool fresh=(lp&(1LL<<30))==0;if(wp<256)keys[wp]=true;
         if(!fresh&&commandOpen){if(wp==VK_LEFT&&commandCaret){--commandCaret;commandChoice=0;}else if(wp==VK_RIGHT&&commandCaret<commandLine.size()){++commandCaret;commandChoice=0;}else if(wp==VK_DELETE&&commandCaret<commandLine.size()){commandLine.erase(commandCaret,1);chatHistory.edit();commandChoice=0;}return 0;}
@@ -1516,8 +1517,8 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(MessageBoxW(hwnd,L"Se borraran el mundo, personaje, inventario, progreso y C.A.M.P. de esta partida. No se pueden recuperar.\n\nQuieres reiniciar todo?",L"Reiniciar partida",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)resetWorldRequest=true;
       }return 0;}
     if(mode==Mode::Build){buildEvents.push_back({0,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});SetCapture(hwnd);return 0;}if(mode==Mode::Library){libraryClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(inventoryOpen){rpgDown(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));SetCapture(hwnd);}else{if(!captured)capture(hwnd,true);leftAimHeld=true;leftAimPulse=.24f;mouseDownLeft=true;}}return 0;
-    case WM_LBUTTONUP:if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;ReleaseCapture();}return 0;
-    case WM_CAPTURECHANGED:endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;}return 0;
+    case WM_LBUTTONUP:if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
+    case WM_CAPTURECHANGED:endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:if(commandOpen){if(GET_WHEEL_DELTA_WPARAM(wp)>0)chatHistory.scroll=std::min<size_t>(600,chatHistory.scroll+3);else chatHistory.scroll=chatHistory.scroll>3?chatHistory.scroll-3:0;return 0;}if(campMenu||radialPage)return 0;if(mode==Mode::Playing){if(!inventoryOpen)hotDelta+=GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1;else if(floatingBag.open){rpgBag=std::clamp(rpgBag+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),0,bag.backpacks-1);bagHits.clear();}return 0;}if(mode==Mode::Library){libraryAudio.stop();libraryView.move(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);libraryHits.clear();return 0;}if(mode==Mode::Creator){
         POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(hwnd,&pt);
         float x=2.f*pt.x/std::max(1u,width)-1.f;int delta=GET_WHEEL_DELTA_WPARAM(wp);
@@ -1532,6 +1533,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_MOUSEMOVE:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
         mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
+        if(wheelDragging){if(!(wp&MK_LBUTTON)){wheelDragging=false;ReleaseCapture();return 0;}int owner=dock::layout.at((mouseX+1)*683,(1-mouseY)*372);for(auto it=hits.rbegin();it!=hits.rend();++it)if(it->colorDrag&&it->owner==owner&&mouseX>=it->x&&mouseX<=it->x+it->w&&mouseY<=it->y&&mouseY>=it->y-it->h){it->run(hwnd);break;}return 0;}
         if(dock::layout.drag>=0){dock::layout.move((mouseX+1)*683,(1-mouseY)*372);return 0;}
         if(previewDrag){
             if(rotatingECC){previewYaw+=(mx-dragX)*.009f;previewPitch=std::clamp(previewPitch+(my-dragY)*.006f,-1.45f,1.45f);}
@@ -1634,7 +1636,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         for(float y=-rad;y<rad;y+=8)for(float x=-rad;x<rad;x+=8){
             float u=(x+4)/rad,w=(y+4)/rad;if(u*u+w*w>1)continue;
             int c=int(colorwheel::packed(colorwheel::sample(u,-w)));
-            hits.push_back({X(cx+x),Y(cy+y),8/683.f,8/372.f,[apply,c](HWND){remember();apply(c);},current});
+            hits.push_back({X(cx+x),Y(cy+y),8/683.f,8/372.f,[apply,c](HWND){apply(c);},current,true});
         }
     };
     auto drawContent=[&](int id){
@@ -1706,7 +1708,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         for(float yy=-rad;yy<rad;yy+=8)for(float xx=-rad;xx<rad;xx+=8){
             float u=(xx+4)/rad,w=(yy+4)/rad;if(u*u+w*w>1)continue;
             auto c=colorwheel::packed(colorwheel::sample(u,-w));
-            hits.push_back({X(cx+xx),Y(cy+yy),8/683.f,8/372.f,[c](HWND){remember();modelExtra.rgb=int(c);},current});
+            hits.push_back({X(cx+xx),Y(cy+yy),8/683.f,8/372.f,[c](HWND){modelExtra.rgb=int(c);},current,true});
         }
         label(1008,562,338,25,"SELECCIONA UN COLOR",muted);return;
     }
