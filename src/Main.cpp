@@ -1183,7 +1183,7 @@ static void restoreHistory(bool redo){
     creator::Snapshot current{look,identityLook,modelExtra};
     if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;modelExtra=current.extra;PlaySoundA(nullptr,nullptr,0);}
 }
-static void openCreator(HWND hwnd){animalPreview=-1;libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra=playerExtra;modelPath.clear();layerIndex=0;importPrimary();history.clear();creatorReturn=mode;priorLibraryReturn=libraryReturn;mode=Mode::Creator;capture(hwnd,false);switchECC(EC::Skin);regionIndex=2;resetCamera();saveError.clear();}
+static void openCreator(HWND hwnd){if(mode==Mode::Library&&libraryReturn==Mode::Creator){closeLibrary(hwnd);return;}animalPreview=-1;libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra=playerExtra;modelPath.clear();layerIndex=0;importPrimary();history.clear();creatorReturn=mode;priorLibraryReturn=libraryReturn;mode=Mode::Creator;capture(hwnd,false);switchECC(EC::Skin);regionIndex=2;resetCamera();saveError.clear();}
 static bool saveLook(){
     auto temp=appearanceFile;temp+=L".tmp";
     {std::ofstream f(temp,std::ios::trunc);if(!creator::writeModel(f,{look,identityLook,playerExtra}))return false;f.close();if(!f)return false;}
@@ -1547,9 +1547,9 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 return 0;
             }
             if(wp==VK_F4&&mode==Mode::Playing&&!combatMode&&!(lp&(1LL<<29))){brushMode=0;enterBuildRequest=true;return 0;}
-            if(wp==VK_F11){if(mode==Mode::Creator){saveError="GUARDA O CANCELA ANTES DE ABRIR F11";return 0;}if(mode==Mode::Library)closeLibrary(hwnd);else openLibrary(hwnd);}
+            if(wp==VK_F11){if(mode==Mode::Library)closeLibrary(hwnd);else openLibrary(hwnd);}
             else if(mode==Mode::Library){
-                if(wp==VK_ESCAPE)closeLibrary(hwnd);
+                if(wp==VK_ESCAPE||(wp==VK_INSERT&&libraryReturn==Mode::Creator))closeLibrary(hwnd);
                 else if(wp==VK_F2)startLibraryRename(hwnd);
                 else if(wp==VK_RETURN)playLibraryEntry();
                 else if(wp==VK_TAB){libraryAudio.stop();libraryView.category=library::Category((libraryView.category+(keys[VK_SHIFT]?library::Count-1:1))%library::Count);libraryView.update(assetLibrary);libraryHits.clear();}
@@ -1830,6 +1830,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     if(section==EC::Race){
+        if(raceReadOnly)label(1006,460,338,26,"ERROR AL LEER RACES.EDW",gold);
         pages(raceList.size(),222);
         for(size_t i=eccPage*8;i<std::min(raceList.size(),eccPage*8+8);++i){
             auto& entry=raceList[i];
@@ -1931,14 +1932,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                 remember();modelExtra.actions[actionChoice]=identityLook.motion;saveError="ASIGNADA";
             });
             pick(375,1,"POR DEFECTO",[](HWND){remember();modelExtra.actions[actionChoice]=0;identityLook.motion=0;});
-            label(1006,410,340,24,"BIBLIOTECAS",muted);
-            pick(437,0,"INICIO",[](HWND){eccPage=0;});
+            label(1006,406,340,21,"BIBLIOTECAS",muted);
+            pick(428,0,"INICIO",[](HWND){eccPage=0;});
             const char* groups[]={"Studio2","base_blank","default_girl","MPM","kimetsu","epicfight","parcool","YSM"};
             for(size_t k=0;k<std::size(groups);++k){
                 auto it=std::find_if(motions.begin(),motions.end(),[&](const auto& m){return m.name.starts_with(groups[k]);});
                 if(it==motions.end())continue;
                 size_t page=(size_t(it-motions.begin())+1)/8;
-                pick(437,k+1,groups[k],[page](HWND){eccPage=page;});
+                pick(428,k+1,groups[k],[page](HWND){eccPage=page;});
             }
         }
         if(voice&&identityLook.voice)for(size_t i=0;i<3;++i)pick(260,i,i==0?"MAGIA":i==1?"ATAQUE":"PROBAR VOZ",[i](HWND){voiceSound(i);});
@@ -1982,25 +1983,31 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         label(1008,77,335,26,nameAt(l.choice),white);
         const char* names[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ESCALA"};
         float val[]={l.x,l.y,l.z,l.rx,l.ry,l.angle,l.scale};
-        for(int j=0;j<7;++j)step(111+j*34,names[j],num(val[j]),[index,j](int d){
+        for(int j=0;j<7;++j)step(108+j*30,names[j],num(val[j]),[index,j](int d){
             auto& p=modelExtra.layers[index];float* fields[]={&p.x,&p.y,&p.z,&p.rx,&p.ry,&p.angle,&p.scale};
             float& f=*fields[j];float speed=j<3?(p.face?.005f:.025f):j<6?15.f:.1f;
             f=std::clamp(f+d*speed*(keys[VK_SHIFT]?5.f:1.f),j<3?-4.f:j<6?-360.f:.05f,j<3?4.f:j<6?360.f:5.f);
         });
-        step(353,"COLOR",l.customRGB>=0?"RGB":l.tint?std::to_string(l.tint):"ORIGINAL",[index](int d){auto& p=modelExtra.layers[index];p.customRGB=-1;p.skin=false;p.tint=(p.tint+9+d)%9;});
-        button(1006,387,340,28,std::string("ANCLA / ")+(l.anchor?creator::anatomy[l.anchor]:"ORIGINAL"),[index](HWND){remember();auto& p=modelExtra.layers[index];p.anchor=(p.anchor+1)%7;});
-        pick(422,0,l.skin?"SKIN / SI":"SKIN / NO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.skin=!p.skin;},l.skin);
-        pick(422,1,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
-        pick(459,0,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
-        pick(459,1,"CATALOGO",[](HWND){layerPanel=false;},true);
+        step(318,"COLOR",l.customRGB>=0?"RGB":l.tint?std::to_string(l.tint):"ORIGINAL",[index](int d){auto& p=modelExtra.layers[index];p.customRGB=-1;p.skin=false;p.tint=(p.tint+9+d)%9;});
+        button(1006,349,340,27,std::string("ANCLA / ")+(l.anchor?creator::anatomy[l.anchor]:"ORIGINAL"),[index](HWND){remember();auto& p=modelExtra.layers[index];p.anchor=(p.anchor+1)%7;});
+        pick(381,0,l.skin?"SKIN / SI":"SKIN / NO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.skin=!p.skin;},l.skin);
+        pick(381,1,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
+        pick(413,0,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
+        pick(413,1,"CATALOGO",[](HWND){layerPanel=false;},true);
         static constexpr int colors[]={0xffffff,0x202028,0xb92b38,0xff9536,0xffd452,0x42cd84,0x409bff,0x9856d8};
         for(int k=0;k<8;++k){
-            float x=1008+k*42.f;fill(x,497,37,19,material(creator::rgb(colors[k])));
-            hits.push_back({X(x),Y(497),37/683.f,19/372.f,[index,k](HWND){
+            float x=1008+(k%4)*45.f,y=464+(k/4)*32.f;fill(x,y,41,27,material(creator::rgb(colors[k])));
+            hits.push_back({X(x),Y(y),41/683.f,27/372.f,[index,k](HWND){
                 remember();auto& part=modelExtra.layers[index];part.customRGB=colors[k];part.skin=false;
             },current});
         }
-        wheel(1176,570,48,[index](int c){auto& part=modelExtra.layers[index];part.customRGB=c;part.skin=false;});
+        int swatch=l.customRGB;
+        if(swatch>=0){
+            char code[12];std::snprintf(code,sizeof code,"#%06X",unsigned(swatch));
+            fill(1008,536,40,24,material(creator::rgb(swatch)));
+            label(1054,536,133,24,code,white);
+        }
+        wheel(1268,510,62,[index](int c){auto& part=modelExtra.layers[index];part.customRGB=c;part.skin=false;});
         return;
     }
     layerPanel=false;
@@ -2035,28 +2042,28 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             button(1006,393,340,26,"BLANCO / SIN TINTE",[index](HWND){
                 remember();auto& piece=modelExtra.layers[index];piece.customRGB=-1;piece.tint=0;piece.skin=false;
             });
-            wheel(1176,505,78,[index](int c){
+            wheel(1176,491,66,[index](int c){
                 auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;
             });
-            label(1007,588,338,23,layer.customRGB>=0?"COLOR RGB":layer.tint?"PALETA":"SIN TINTE",cyan,true);
+            label(1007,558,338,23,layer.customRGB>=0?"COLOR RGB":layer.tint?"PALETA":"SIN TINTE",cyan,true);
         }
     }
     if(section==EC::Eyes){
         static const char* tones[]={"AZUL","VERDE","MORADO","ROJO","DORADO","CIAN","BLANCO","NEGRO"};
-        step(389,"COLOR OJOS",modelExtra.eyeTint?tones[look.eyeColor]:"BASE",[](int d){look.eyes=true;modelExtra.eyeTint=true;modelExtra.eyeRGB=-1;look.eyeColor=(look.eyeColor+8+d)%8;});
+        step(386,"COLOR OJOS",modelExtra.eyeTint?tones[look.eyeColor]:"BASE",[](int d){look.eyes=true;modelExtra.eyeTint=true;modelExtra.eyeRGB=-1;look.eyeColor=(look.eyeColor+8+d)%8;});
         for(int j=0;j<3;++j){
             int* fields[]={&modelExtra.eyeY,&modelExtra.eyeGap,&modelExtra.eyeSize};auto p=fields[j];
-            step(417+j*27,j==0?"SUBIR":j==1?"SEPARAR":"ESTIRAR",std::to_string(*p),[p](int d){*p=std::clamp(*p+d,-3,3);});
+            step(414+j*27,j==0?"SUBIR":j==1?"SEPARAR":"ESTIRAR",std::to_string(*p),[p](int d){*p=std::clamp(*p+d,-3,3);});
         }
-        pick(503,0,"PARPADEO",[](HWND){remember();modelExtra.blink=!modelExtra.blink;},modelExtra.blink);
-        pick(503,1,"BRILLO",[](HWND){remember();modelExtra.glint=!modelExtra.glint;},modelExtra.glint);
-        button(1006,537,340,27,"OJOS BASE",[](HWND){remember();look.eyes=!look.eyes;},look.eyes);
-        wheel(1176,615,45,[](int c){modelExtra.eyeRGB=c;modelExtra.eyeTint=true;look.eyes=true;});
+        button(1006,496,107,26,"PARPADEO",[](HWND){remember();modelExtra.blink=!modelExtra.blink;},modelExtra.blink);
+        button(1118,496,104,26,"BRILLO",[](HWND){remember();modelExtra.glint=!modelExtra.glint;},modelExtra.glint);
+        button(1006,531,216,27,"OJOS BASE",[](HWND){remember();look.eyes=!look.eyes;},look.eyes);
+        wheel(1288,530,42,[](int c){modelExtra.eyeRGB=c;modelExtra.eyeTint=true;look.eyes=true;});
     }
     if(section==EC::Clothes){
         step(405,"CONJUNTO",look.cloth?std::to_string(look.cloth):"NINGUNO",[](int d){look.cloth=(look.cloth+4+d)%4;});
         step(439,"COLOR BASE",std::to_string(look.clothColor+1),[](int d){modelExtra.clothRGB=-1;look.clothColor=(look.clothColor+8+d)%8;});
-        wheel(1176,550,76,[](int c){modelExtra.clothRGB=c;});
+        wheel(1176,521,51,[](int c){modelExtra.clothRGB=c;});
     }
     };
     for(int id:dock::layout.order){
