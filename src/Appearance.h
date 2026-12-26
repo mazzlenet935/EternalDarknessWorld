@@ -73,7 +73,6 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         // linear matrix blending. Interpolate the pivot separately so authored
         // translations and custom rig adjustments remain supported.
         Vec pivot=deform(blank::bones[lower].pivot,a);
-        if(lower==33)pivot=deform(blank::bones[33].pivot,a);
         Vec centerA=blank::point(m[upper],pivot),centerB=blank::point(m[lower],pivot);
         Vec da=blank::vector(m[upper],blank::sub(p,pivot));
         Vec db=blank::vector(m[lower],blank::sub(p,pivot));
@@ -84,15 +83,25 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         Vec q=blank::add(blank::mix(centerA,centerB,t),d);
         return Vec{-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
     };
+    // Shared continuous weights across both sides of each articulation.
+    // Use actual authored pivots rather than unrelated hard-coded centers.
+    auto joint=[&](int parent,int child,float above,float below){
+        float y=blank::bones[child].pivot.y;
+        return blend(parent,child,(y+above-rest.y)/(above+below));
+    };
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
-        if(bone==thigh&&rest.y>14.f)return blend(33,thigh,(18.f-rest.y)/4.f);
-        if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return blend(thigh,thigh+1,(13.f-rest.y)/6.f);
-        if(bone!=thigh&&rest.y<4.f)return blend(thigh+1,thigh+2,(4.f-rest.y)/3.5f);
+        if(bone==thigh&&rest.y>14.f)return joint(33,thigh,2.f,3.f);
+        if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return joint(thigh,thigh+1,3.f,3.f);
+        if(bone!=thigh&&rest.y<4.f)return joint(thigh+1,thigh+2,1.5f,2.f);
+    }
+    if(bone==33&&rest.y<19.f){
+        int thigh=rest.x>=0?36:39;
+        // Keep the central pelvis stable; only the outer hip follows the leg.
+        float side=std::clamp((std::abs(rest.x)-.5f)/1.3f,0.f,1.f);
+        return blend(33,thigh,side*std::clamp((19.f-rest.y)/5.f,0.f,1.f));
     }
     if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
-    // Extend the neck into both adjoining meshes. Keep the ends rigidly
-    // attached to torso and head, with a smooth transition through the neck.
     if(bone==7){
         float t=std::clamp((rest.y-29.2f)/2.f,0.f,1.f);
         rest.y=28.5f+t*3.8f;
@@ -100,9 +109,9 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
-        if(bone==arm&&rest.y>25.5f)return blend(4,arm,(29.4f-rest.y)/3.9f);
-        if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return blend(arm,arm+1,(25.5f-rest.y)/5.f);
-        if(bone!=arm&&rest.y<19.1f)return blend(arm+1,arm+2,(19.1f-rest.y)/2.6f);
+        if(bone==arm&&rest.y>25.5f)return joint(4,arm,.9f,3.f);
+        if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return joint(arm,arm+1,2.5f,2.5f);
+        if(bone!=arm&&rest.y<19.1f)return joint(arm+1,arm+2,1.1f,1.5f);
     }
     return point(m,bone,local,a);
 }
