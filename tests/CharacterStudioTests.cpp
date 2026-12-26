@@ -1,4 +1,6 @@
 #include "CharacterStates.h"
+#include "CharacterWorkshop.h"
+#include "OriginalParts.h"
 #include "RaceCatalog.h"
 #include "SecondaryMotion.h"
 #include <iostream>
@@ -85,6 +87,36 @@ int main(int argc,char** argv){
             for(auto& tri:pupil)for(auto p:tri.points)if(p.x*side<=0)return 23;
         }
     }
+    original::append(bank);
+    creator::Snapshot custom;
+    for(size_t slot:{2,5,7,9,10}){
+        for(size_t j=0;j<bank.parts[slot].size();++j){
+            auto& part=bank.parts[slot][j];
+            if(slot==9&&part.name.find("CUERN")==std::string::npos)continue;
+            auto both=part.fittedSlot>=0?original::fit(part,lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/"male.bin")):part.triangles;
+            auto left=both,right=both;workshop::isolate(left,-1);workshop::isolate(right,1);
+            if(left.empty()||right.empty()||left.size()+right.size()!=both.size())return 25;
+            for(auto tri:left){identity::reflect(tri);if(workshop::sideOf(tri)!=1)return 26;}
+            custom.extra.layers.push_back(workshop::place({false,slot,j+1},0,true));
+        }
+    }
+    auto center=workshop::place(eye,0,true),top=workshop::place(eye,1,true);
+    if(center.side!=-1||center.x!=.0558f||center.y||top.y<=0||top.iris!=eye.iris)return 27;
+    auto male=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/"male.bin");
+    for(auto p:{center,top}){
+        auto iris=identity::project(male,bank.faces[1][p.iris-1],1,p.x,p.y,0,p.scale,0,p.side,0,&bank.faces[0][p.choice-1]);
+        if(iris.empty())return 28;
+        custom.extra.layers.push_back(p);
+    }
+    custom.extra.layers.push_back(workshop::place({true,2,1},0,true));
+    std::stringstream encoded;
+    if(!creator::writeModel(encoded,custom)||!creator::readModel(encoded,restored,bank)||!creator::same(custom,restored))return 29;
+    auto fresh=workshop::defaults();
+    for(int i=0;i<dock::Count;++i){
+        auto b=fresh.get(i);
+        if(fresh.at(b.x+2,b.y+2)!=i||fresh.at(b.x+b.w-2,b.y+b.h-2)!=i)return 30;
+    }
+    std::cout<<"Single parts, centered eyes and workshop layout passed\n";
     std::cout<<"Eye isolation, iris masks, reflection and model persistence passed\n";
     std::cout<<"Character Studio migration, races, physics and state bindings passed\n";
 }

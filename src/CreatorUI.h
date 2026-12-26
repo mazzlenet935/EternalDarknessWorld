@@ -17,6 +17,9 @@ struct Browser {
     void clamp(size_t count){page=std::min(page,pages(count)-1);}
     void move(int direction,size_t count){clamp(count);if(direction<0&&page>0)--page;else if(direction>0&&page+1<pages(count))++page;}
 };
+inline bool pairedSlot(bool face,size_t slot){
+    return face?slot<=2:slot==2||slot==5||slot==7||slot==9||slot==10;
+}
 struct Layer {
     bool face=false;
     size_t slot=0,choice=0,tint=0;
@@ -135,7 +138,7 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         if((tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5")&&(!(in>>l.customRGB)||l.customRGB< -1||l.customRGB>0xffffff))return false;
         if(tag=="EDW_MODEL_5"&&(!(in>>l.side>>l.iris>>l.irisRGB>>l.mirror>>l.blink>>l.glint)||
             l.side< -1||l.side>1||l.iris>bank.faces[1].size()||l.irisRGB< -1||l.irisRGB>0xffffff||
-            (l.side&&(!l.face||l.slot>1))||(l.iris&&(!l.face||l.slot!=0))))return false;
+            (l.side&&!pairedSlot(l.face,l.slot))||(l.iris&&(!l.face||l.slot!=0))))return false;
         for(float v:{l.x,l.y,l.z,l.scale,l.angle,l.rx,l.ry})if(!std::isfinite(v)||std::abs(v)>360)return false;
         if(l.scale<.05f||l.scale>5||std::max({std::abs(l.x),std::abs(l.y),std::abs(l.z)})>4)return false;
         if(tag!="EDW_MODEL_5"&&l.face&&l.slot<2){l.blink=e.blink;l.glint=e.glint;}
