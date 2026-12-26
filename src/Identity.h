@@ -27,7 +27,20 @@ struct Motion{std::string name;float length;std::vector<Track> tracks;
         for(auto& tr:tracks){auto& k=tr.keys;Vec v=k.front().value;
             auto it=std::lower_bound(k.begin(),k.end(),t,[](const auto& key,float time){return key.time<time;});if(it==k.end())v=k.back().value;else if(it!=k.begin()){auto& a=*(it-1);float dt=it->time-a.time;v=blank::mix(a.value,it->value,dt>0?std::clamp((t-a.time)/dt,0.f,1.f):0.f);}
             auto& b=p[tr.bone];if(tr.channel==0)b.rotation=v;else if(tr.channel==1)b.position=v;else b.scale=v;
-        }return p;
+        }
+        // Imported library clips use the same anatomical constraints as the
+        // built-in locomotion clips. Preserve authored root and limb timing.
+        blank::constrainHumanPose(p);
+        // Distribute a small part of the torso pitch along the upper spine
+        // without changing the combined orientation of the upper body.
+        // Keep this local to crouching clips; flight and swimming retain
+        // their authored whole-body orientation.
+        if(name.find("Sneak")!=std::string::npos||name.find("sneak")!=std::string::npos){
+            float pitch=std::clamp(p[3].rotation.x*.15f,-8.f,8.f);
+            p[3].rotation.x-=pitch;
+            p[4].rotation.x+=pitch;
+        }
+        return p;
     }
 };
 inline Motion runningSlide(){
