@@ -79,10 +79,12 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(bone!=thigh&&rest.y<3.55f)return blend(thigh+1,thigh+2,(3.55f-rest.y)/2.9f);
     }
     if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
+    // Extend the neck into both adjoining meshes. Keep the ends rigidly
+    // attached to torso and head, with a smooth transition through the neck.
     if(bone==7){
-        float t=std::clamp((rest.y-29.f)/1.8f,0.f,1.f);
-        rest.y=28.7f+t*3.15f;
-        return blend(10,4,1-t);
+        float t=std::clamp((rest.y-29.2f)/2.f,0.f,1.f);
+        rest.y=28.5f+t*3.8f;
+        return blend(4,10,t);
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
