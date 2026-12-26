@@ -111,6 +111,19 @@ int main(int argc,char** argv){
     custom.extra.layers.push_back(workshop::place({true,2,1},0,true));
     std::stringstream encoded;
     if(!creator::writeModel(encoded,custom)||!creator::readModel(encoded,restored,bank)||!creator::same(custom,restored))return 29;
+    creator::Extras many;
+    many.layers={workshop::place(eye,0,false),{false,5,1}};
+    for(int i=0;i<14;++i){
+        auto next=workshop::nextIndividual(eye,many,creator::instances(many,true,0));
+        for(auto& prev:many.layers)if(prev.face&&prev.x==next.x&&prev.y==next.y)return 31;
+        many.layers.push_back(next);
+    }
+    for(size_t index:{15,3,2,0,8,1,10}){
+        auto& p=many.layers[index];
+        auto ids=creator::instances(many,p.face,p.slot);
+        auto selected=workshop::ordinal(many,index,[](size_t){return true;});
+        if(selected>=ids.size()||ids[selected]!=index)return 32;
+    }
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){
         auto b=fresh.get(i);

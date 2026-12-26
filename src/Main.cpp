@@ -1243,7 +1243,7 @@ static void selectInstalled(size_t index){
     switchECC(p.face?faces[p.slot]:horn?EC::Horns:parts[p.slot]);
     subIndex=p.face?fs[p.slot]:horn?0:ps[p.slot];
     auto eligible=[&](size_t c){return p.face||p.slot!=9||hornChoice(c)==horn;};
-    for(size_t i:creator::instances(modelExtra,p.face,p.slot))if(i<index&&eligible(modelExtra.layers[i].choice))++layerIndex;
+    layerIndex=workshop::ordinal(modelExtra,index,eligible);
     size_t position=0;
     for(size_t i=1;i<p.choice;++i)if(eligible(i))++position;
     eccPage=position/8;layerPanel=true;dock::layout.show(dock::Inspector);
@@ -2173,7 +2173,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     auto nameAt=[&](size_t i){return face?identityCatalog->faces[resource][i-1].name:identityCatalog->parts[slot][i-1].name;};
     if(layerPanel&&equipped){
         auto& l=modelExtra.layers[index];
-        step(77,"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
+        step(77,workshop::modern?"ID "+std::to_string(index+1):"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
         const char* names[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ESCALA"};
         float val[]={l.x,l.y,l.z,l.rx,l.ry,l.angle,l.scale};
         for(int j=0;j<7;++j)step(108+j*30,names[j],num(val[j]),[index,j](int d){
@@ -2241,15 +2241,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             if(!equipped&&eyes&&!slot&&!identityCatalog->faces[1].empty())part.iris=linked?choice:1;
             remember();
             size_t occupied=ids.size();
-            if(eyes&&occupied>=2){
-                bool left=false,right=false;
-                for(auto i:ids){
-                    auto& eye=modelExtra.layers[i];int side=eye.mirror?-eye.side:eye.side;
-                    if(std::abs(eye.y)<.025f&&std::abs(eye.x)<.03f){left|=side<0;right|=side>0;}
-                }
-                if(left&&right)--occupied;
-            }
-            auto added=workshop::place(part,occupied,single);
+            auto added=single?workshop::nextIndividual(part,modelExtra,ids):workshop::place(part,occupied,false);
             if(!face&&occupied){
                 added.y=std::clamp(part.y+.045f,-4.f,4.f);
                 added.x=part.x;added.z=part.z;
@@ -2262,7 +2254,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }else label(1008,264,338,24,selected?"ACTUAL / "+nameAt(selected):equipped?"SIN IRIS":linked?"ELIGE IRIS PARA CREAR UN OJO":"ELIGE UNA PIEZA",cyan);
     if(equipped){
         auto& layer=modelExtra.layers[index];
-        step(292,eyes?"OJO":"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
+        step(292,workshop::modern?"ID "+std::to_string(index+1):eyes?"OJO":"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
         auto duplicate=[index,n=ids.size()](bool reflect){
             if(modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
             remember();auto copy=modelExtra.layers[index];
