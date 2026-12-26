@@ -18,7 +18,7 @@ struct Appearance {
     std::array<float,MorphCount> morph{1,1,1,1,1,1,1,1,1,1};
 };
 inline bool valid(const Appearance& a){
-    if(a.body>=lowpoly::bodyCount||a.hair>8||a.cloth>3||a.skin>7||a.hairColor>7||a.clothColor>7||a.eyeColor>7)return false;
+    if(a.body>=lowpoly::bodyCount||a.hair>lowpoly::hairCount||a.cloth>3||a.skin>7||a.hairColor>7||a.clothColor>7||a.eyeColor>7)return false;
     for(size_t i=0;i<MorphCount;++i)if(!std::isfinite(a.morph[i])||a.morph[i]<low[i]||a.morph[i]>high[i])return false;
     return true;
 }
