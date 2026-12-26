@@ -1555,7 +1555,9 @@ static void eccMenu(HWND hwnd,int which){
         item(6,L"Deshacer\tCtrl+Z");item(7,L"Rehacer\tCtrl+Y");item(8,L"Centrar vista");item(9,L"Transformar parte");item(10,L"Ajustar a bordes",layout.snap);
     }else{
         const wchar_t* names[]={L"Vista 3D",L"Partes del cuerpo",L"Ajustes",L"Biblioteca",L"Personalizacion"};
-        for(int i=0;i<dock::Count;++i){auto r=layout.get(i);item(20+i,names[i],!r.hidden&&!r.folded);}
+        auto windows=CreatePopupMenu();
+        for(int i=0;i<dock::Count;++i){auto r=layout.get(i);AppendMenuW(windows,MF_STRING|(!r.hidden&&!r.folded?MF_CHECKED:0),20+i,names[i]);}
+        AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(windows),L"Ventanas");
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);item(11,L"Mostrar todas");item(12,L"Restaurar distribucion");
     }
     POINT p{LONG((which==0?8:which==1?124:298)*width/1366),LONG(37*height/744)};ClientToScreen(hwnd,&p);
@@ -1626,7 +1628,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     if(id==dock::Settings){
         button(21,525,164,31,"CARGAR",loadECC);
     button(21,560,164,31,"GUARDAR",[](HWND hwnd){finishCreator(hwnd,true);},true);
-    button(21,595,164,31,"CAMBIAR MODELO",[](HWND){switchECC(EC::Base);});
+    button(21,595,164,31,"CAMBIAR MODELO",[](HWND){refreshLibrary();switchECC(EC::Base);});
     button(21,630,164,31,"VARIANTE",[](HWND hwnd){finishCreator(hwnd,true,true);});
     button(21,665,164,29,"ALEATORIO",[](HWND){remember();modelExtra={};identityLook={};appearance::randomize(look,creatorRng);randomIdentity(creatorRng);importPrimary();switchECC(EC::Skin);});
     button(21,698,164,29,"REINICIAR",[](HWND){remember();look={};modelExtra={};identityLook={};resetCamera();switchECC(EC::Skin);});
@@ -1697,7 +1699,29 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(1006,193,340,30,"DEFINIR OTRA RAZA",[](HWND hwnd){auto s=modelExtra.race;if(libraryPrompt(hwnd,L"Raza",s)){remember();modelExtra.race=s;}});
         label(1008,239,332,28,"ACTUAL / "+modelExtra.race,cyan);return;
     }
-    if(section==EC::Sex||section==EC::Base){
+    if(section==EC::Base){
+        std::vector<std::filesystem::path> models;
+        for(const auto& e:assetLibrary.entries)if(e.path.extension()==".edmodel"&&std::find(models.begin(),models.end(),e.path)==models.end())models.push_back(e.path);
+        const size_t count=lowpoly::bodyCount+models.size();
+        pages(count,219);
+        for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
+            if(i<lowpoly::bodyCount){
+                pick(89,i%8,lowpoly::bodyLabels[i],[i](HWND hwnd){
+                    if(MessageBoxW(hwnd,L"Cambiar a un modelo base nuevo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+                    modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;history.clear();saveError.clear();resetCamera();
+                },modelPath.empty()&&look.body==i);
+            }else{
+                auto path=models[i-lowpoly::bodyCount];
+                pick(89,i%8,library::nameOf(path.stem()),[path](HWND hwnd){
+                    creator::Snapshot m;if(!readTemplate(path,m)){saveError="MODELO INVALIDO";return;}
+                    if(MessageBoxW(hwnd,L"Cargar este modelo y descartar los cambios actuales?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+                    modelPath=path;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();history.clear();saveError.clear();resetCamera();
+                },modelPath==path);
+            }
+        }
+        return;
+    }
+    if(section==EC::Sex){
         for(size_t i=0;i<(section==EC::Sex?2:lowpoly::bodyCount);++i)
             pick(89,i,section==EC::Sex?(i?"MUJER":"HOMBRE"):lowpoly::bodyLabels[i],[i](HWND){remember();look.body=i;if(!lowpoly::femaleBody(i))modelExtra.chest=0;},section==EC::Sex?lowpoly::femaleBody(look.body)==bool(i):look.body==i);
         if(lowpoly::femaleBody(look.body)){
@@ -1842,7 +1866,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     fill(0,0,1366,39,panel);
     button(7,5,114,29,"ARCHIVO",[](HWND hwnd){eccMenu(hwnd,0);});
     button(124,5,171,29,"HERRAMIENTAS",[](HWND hwnd){eccMenu(hwnd,1);});
-    button(298,5,126,29,"VENTANAS",[](HWND hwnd){eccMenu(hwnd,2);});
+    button(298,5,126,29,"VISTA",[](HWND hwnd){eccMenu(hwnd,2);});
     label(441,6,455,27,saveError.empty()?"ECC / ETERNAL CHARACTER CREATOR":saveError,saveError.empty()?cyan:gold);
     button(905,5,115,29,"DESHACER",[](HWND){restoreHistory(false);});
     button(1023,5,111,29,"REHACER",[](HWND){restoreHistory(true);});
