@@ -6,11 +6,14 @@ inline bool modern=true;
 inline std::filesystem::path root;
 inline dock::Layout defaults(){
     dock::Layout l;
-    if(modern)l.panels={{{266,46,674,540},{266,592,674,145},{8,496,250,241},{8,46,250,444},{948,46,410,691}}};
+    if(modern)l.panels={{{266,48,675,562},{266,617,675,123},{8,516,250,224},{8,48,250,462},{948,48,411,692}}};
     return l;
 }
 inline dock::Box canvas(int id){
-    if(modern&&id!=dock::Viewport&&id!=dock::Inspector)return defaults().panels[id];
+    if(modern&&id!=dock::Viewport&&id!=dock::Inspector){
+        constexpr dock::Box original[]={{},{266,592,674,145},{8,496,250,241},{8,46,250,444}};
+        return original[id];
+    }
     return dock::source[id];
 }
 inline void loadLayout(){

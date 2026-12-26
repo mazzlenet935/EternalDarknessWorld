@@ -26,13 +26,18 @@ struct Frame {
     float yaw,pitch,headYaw;
     size_t body,clip;
     bool preview;
+    Vec pelvis{};float stride=0;
 };
 inline Frame capture(const lowpoly::Matrices& m,const appearance::Appearance& look,Vec origin,float yaw,float floor,size_t clip,bool preview){
     auto q=appearance::point(m,4,{0,.125f,0},look);
     float c=std::cos(yaw),s=std::sin(yaw);
     auto dir=lowpoly::unit(m[10].z);
+    auto hip=appearance::point(m,33,{0,-.145f,.09f},look);
+    auto left=appearance::point(m,36,{0,-.27f,0},look);
+    auto right=appearance::point(m,39,{0,-.27f,0},look);
     return {blank::add(origin,{c*q.x+s*q.z,q.y+floor,c*q.z-s*q.x}),yaw,
-            std::asin(std::clamp(dir.y,-1.f,1.f))*57.29578f,std::atan2(dir.x,dir.z),look.body,clip,preview};
+            std::asin(std::clamp(dir.y,-1.f,1.f))*57.29578f,std::atan2(dir.x,dir.z),look.body,clip,preview,
+            blank::add(origin,{c*hip.x+s*hip.z,hip.y+floor,c*hip.z-s*hip.x}),left.z-right.z};
 }
 // Collision proxies are built once per pose in the same space as the posed hair.
 // Keep the scalp fixed. Only free lengths respond to gravity and body contact.
@@ -101,6 +106,9 @@ inline Vec gluteVolume(Vec p,int bone,int size){
     return p;
 }
 struct Rig {
+    Spring hipLift,hipSide,hipStep;
+    Vec recoil{};
+    float stepLag=0;
     Spring lift,speed,turn,tilt,chestY,chestRun,chestTurn;
     std::array<Spring,3> lagX{},lagZ{};
     // Cumulative integral of segment directions, sampled once per frame.
@@ -120,6 +128,15 @@ struct Rig {
         float ground=std::min(20.f,std::hypot(delta.x,delta.z)/dt);
         float yawRate=std::remainder(frame.yaw-last.yaw,6.283185307f)*57.29578f/dt;
         float headRate=yawRate+std::remainder(frame.headYaw-last.headYaw,6.283185307f)*57.29578f/dt;
+        Vec velocity=blank::mul(blank::sub(frame.pelvis,last.pelvis),1.f/dt);
+        float lateral=velocity.x*std::cos(frame.yaw)-velocity.z*std::sin(frame.yaw);
+        float up=hipLift.follow(std::clamp(velocity.y,-9.f,9.f),3.2f,.42f,0,dt);
+        float sway=hipSide.follow(std::clamp(lateral-.001f*yawRate,-5.f,5.f),2.9f,.46f,0,dt);
+        float step=hipStep.follow(frame.stride,3.5f,.48f,0,dt);
+        recoil={std::clamp(.004f*(lateral-sway),-.018f,.018f),
+                std::clamp(.005f*(up-velocity.y),-.026f,.026f),
+                std::clamp(.002f*(velocity.y-up),-.012f,.012f)};
+        stepLag=std::clamp((step-frame.stride)*.043f,-.015f,.015f);
         time=now;last=frame;
         float vertical=chestY.follow(vy,2.65f,.26f,0,dt);
         float horizontal=chestRun.follow(ground,2,.5f,1,dt);
@@ -156,6 +173,15 @@ struct Rig {
         shift.z*=back;shift.x*=.35f+.65f*back;
         shift.y*=.25f+.75f*back;
         return blank::add(p,blank::mul(shift,w));
+    }
+    Vec glutes(Vec p,int bone,int size)const{
+        auto shaped=gluteVolume(p,bone,size);
+        if(p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return shaped;
+        auto q=anatomy::rest(bone,p);
+        float u=(std::abs(q.x)-1.58f)/2.18f,v=(q.y-17.1f)/2.88f;
+        float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(q.z/1.45f)*(.65f+size*.085f);
+        Vec d=recoil;d.y+=stepLag*std::clamp(q.x/1.2f,-1.f,1.f);
+        return blank::add(shaped,blank::mul(d,w));
     }
     Vec chest(Vec p,int size,bool female)const{
         if(p.z>=0||(!female&&!size))return p;
