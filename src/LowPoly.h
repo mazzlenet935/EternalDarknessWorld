@@ -64,13 +64,38 @@ inline float footHeight(const Mesh& mesh,const Matrices& matrices){
     for(auto& t:mesh)if(t.bone==38||t.bone==41)for(Vec p:t.points)low=std::min(low,point(matrices,t.bone,p).y);
     return low<99?low:0.f;
 }
+// MorePlayerModels V68 hair alpha silhouettes (texture rect 56,20,8,12).
+// Native double-sided cards, adapted to the ECC head pivot.
+inline constexpr const char* hairLabels[]={"PEINADO 1","PEINADO 2","PEINADO 3","PEINADO 4","PEINADO 5","PEINADO 6","PEINADO 7","PEINADO 8","MPM LONG","MPM THIN","MPM STYLED","MPM PONYTAIL"};
+inline constexpr size_t hairCount=std::size(hairLabels);
+inline Mesh mpmHair(size_t style){
+    static constexpr const char* masks[4][12]={
+        {"########","########","########","########","########","########","########","########",".######.","...##...","........","........"},
+        {"...##...","...##...","...##...","...##...","...##...","...##...","...#....","........","........","........","........","........"},
+        {".######.","..####..","..####..","...###..","...###..","...##...","...#....","........","........","........","........","........"},
+        {"...##...","..####..",".######.",".######.",".######.",".######.",".######.","...###..","...###..","........","........","........"}
+    };
+    Mesh mesh;
+    auto add=[&](Vec a,Vec b,Vec c){
+        Vec n=unit(cross(blank::sub(b,a),blank::sub(c,a)));
+        mesh.push_back({10,0,{a,b,c},{n,n,n}});
+        n=blank::mul(n,-1.f);mesh.push_back({10,0,{a,c,b},{n,n,n}});
+    };
+    auto p=[](float x,float y){return Vec{(x-4.f)*.748f/16.f,(4.f-y*.75f)/16.f,(3.4f+y*.12f)/16.f};};
+    for(int y=0;y<12;++y)for(int x=0;x<8;++x)if(masks[style][y][x]=='#'){
+        Vec a=p(float(x),float(y)),b=p(float(x+1),float(y)),c=p(float(x+1),float(y+1)),d=p(float(x),float(y+1));
+        add(a,b,c);add(a,c,d);
+    }
+    return mesh;
+}
 struct Catalog {
     std::array<Mesh,bodyCount> bodies;
-    std::array<Mesh,8> hair;
+    std::array<Mesh,hairCount> hair;
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
         for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
-        for(size_t i=0;i<hair.size();++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
+        for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
+        for(size_t i=8;i<hair.size();++i)hair[i]=mpmHair(i-8);
         for(size_t i=0;i<3;++i){
             maleClothes[i]=load(base/("cloth_male"+std::to_string(i+1)+".bin"));
             femaleClothes[i]=load(base/("cloth_female"+std::to_string(i+1)+".bin"));
