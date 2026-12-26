@@ -161,7 +161,20 @@ inline Vec nose(Vec p,float scale){
     const float weight=appearance::region(p.x,0,.052f)*appearance::region(p.y,.16f,.065f);
     p.z-=weight*(scale-1.f)*.07f;return p;
 }
-inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,size_t slot,float dx=0,float dy=0,float dz=0,float size=1,float degrees=0){
+inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,size_t slot,float dx=0,float dy=0,float dz=0,float size=1,float degrees=0,
+    int side=0,float gap=0,const Face* mask=nullptr){
+    // Clip the pupil in source space, before projecting both layers onto the face.
+    auto inside=[&](float x,float y){
+        if(!mask)return true;
+        for(auto& m:mask->layers){
+            if(m.w<=0||m.h<=0)continue;
+            float u=(x-m.x)/m.w,v=(y-m.y)/m.h;
+            if(u<0||u>=1||v<0||v>=1)continue;
+            size_t i=(size_t(v*m.rows)*m.cols+size_t(u*m.cols))*4;
+            if(i+3<m.rgba.size()&&m.rgba[i+3]>=110&&m.rgba[i]>135)return true;
+        }
+        return false;
+    };
     std::vector<Triangle> result;int bone=slot<4?10:4;float centerY=slot==0||slot==1?.225f:slot==2?.30f:slot==3?.115f:.0f;
     for(auto& l:face.layers){
         for(uint32_t y=0;y<l.rows;++y)for(uint32_t x=0;x<l.cols;++x){
@@ -170,8 +183,12 @@ inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,
             float xx=l.x*factor, yy=centerY-l.y*factor;
             // Source plane coordinates are centered per layer; vertical plane top is negative.
             float w=l.w*factor,h=l.h*factor;
-            auto at=[&](float u,float v,Vec& p){float a=degrees*.01745329252f,ox=(xx+u*w)*size,oy=(yy-v*h-centerY)*size;
-                float px=dx+ox*std::cos(a)-oy*std::sin(a),py=centerY+dy+ox*std::sin(a)+oy*std::cos(a),z;if(!depth(mesh,bone,px,py,z))return false;p={px,py,z-.003f-float(slot)*.001f-dz};return true;};
+            float sx=l.x+(x+.5f)*l.w/l.cols,sy=l.y+(y+.5f)*l.h/l.rows;
+            int sign=sx<0?-1:1;
+            if((side&&side!=sign)||!inside(sx,sy))continue;
+            float pivot=side*.0558f;
+            auto at=[&](float u,float v,Vec& p){float a=degrees*.01745329252f,ox=(xx+u*w-pivot)*size,oy=(yy-v*h-centerY)*size;
+                float px=dx+pivot+sign*gap+ox*std::cos(a)-oy*std::sin(a),py=centerY+dy+ox*std::sin(a)+oy*std::cos(a),z;if(!depth(mesh,bone,px,py,z))return false;p={px,py,z-.003f-float(slot)*.001f-dz};return true;};
             float u=float(x)/l.cols,v=float(y)/l.rows,u1=float(x+1)/l.cols,v1=float(y+1)/l.rows;
             Vec q,r,s,t;if(at(u,v,q)&&at(u1,v,r)&&at(u1,v1,s)&&at(u,v1,t)){
                 Vec c{l.rgba[i]/255.f,l.rgba[i+1]/255.f,l.rgba[i+2]/255.f};
@@ -179,5 +196,18 @@ inline std::vector<Triangle> project(const lowpoly::Mesh& mesh,const Face& face,
             }
         }
     }return result;
+}
+
+inline int oppositeBone(int b){
+    if(b>=15&&b<=18)return b+6;
+    if(b>=21&&b<=24)return b-6;
+    if(b>=36&&b<=38)return b+3;
+    if(b>=39&&b<=41)return b-3;
+    return b==26?27:b==27?26:b==20?32:b==32?20:b;
+}
+inline void reflect(Triangle& t){
+    t.bone=oppositeBone(t.bone);
+    for(auto& p:t.points)p.x=-p.x;
+    std::swap(t.points[1],t.points[2]);
 }
 }

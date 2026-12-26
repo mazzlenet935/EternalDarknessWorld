@@ -45,5 +45,33 @@ int main(int argc,char** argv){
     old<<"-1 0 0 0 0 1 1 -1 0 0 -1 -1 -1\n";
     for(int i=0;i<7;++i)old<<"0 0 0 0 0 0 1 1 1\n";
     if(!creator::readModel(old,alien,bank)||alien.extra.glutes||alien.extra.actions[0])return 16;
+    creator::Layer eye{true,0,3};
+    eye.side=-1;eye.iris=1;eye.irisRGB=0x81e6ff;
+    auto second=eye;second.mirror=true;second.iris=22;second.y=.032f;second.irisRGB=0xff2345;
+    alien.extra.layers={eye,second};
+    creator::Snapshot restored;
+    std::stringstream saved;
+    if(!creator::writeModel(saved,alien)||!creator::readModel(saved,restored,bank)||!creator::same(alien,restored))return 17;
+    creator::replacePiece(restored.extra.layers[1],5);
+    if(restored.extra.layers[0]!=eye||restored.extra.layers[1].iris!=22)return 18;
+    for(int i=0;i<42;++i)if(identity::oppositeBone(identity::oppositeBone(i))!=i)return 19;
+    for(auto name:{"male.bin","female.bin"}){
+        auto mesh=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/name);
+        for(auto& design:bank.faces[0]){
+            auto left=identity::project(mesh,design,0,0,0,0,1,0,-1);
+            auto right=identity::project(mesh,design,0,0,0,0,1,0,1);
+            if(left.empty()||right.empty()||left.size()+right.size()!=identity::project(mesh,design,0).size())return 20;
+            for(auto& tri:left){
+                identity::reflect(tri);
+                for(auto p:tri.points)if(p.x<-.0001f)return 21;
+            }
+        }
+        for(auto& iris:bank.faces[1]){
+            auto pupil=identity::project(mesh,iris,1,0,0,.002f,1,0,-1,0,&bank.faces[0][2]);
+            if(pupil.empty())return 22;
+            for(auto& tri:pupil)for(auto p:tri.points)if(p.x>=0)return 23;
+        }
+    }
+    std::cout<<"Eye isolation, iris masks, reflection and model persistence passed\n";
     std::cout<<"Character Studio migration, races, physics and state bindings passed\n";
 }

@@ -346,7 +346,7 @@ static size_t layerIndex=0;
 static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
-struct LayerCache{creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
+struct LayerCache{size_t irisStart=0;int gap=0;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
  std::array<size_t,identity::partSlots> fittedChoice{};std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
@@ -450,20 +450,29 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 size_t budget=90000;
                 for(size_t k=0;k<extra->layers.size();++k){
                     auto l=extra->layers[k];auto& stored=cache.layers[k];
-                    if(l.face&&l.slot<2){l.y+=extra->eyeY*.01f;l.scale*=1.f+extra->eyeSize*.08f;}
+                    if(l.face&&l.slot<2&&!l.side){l.y+=extra->eyeY*.01f;l.scale*=1.f+extra->eyeSize*.08f;}
                     if(l.face&&!detail)continue;
                     // Tint is evaluated during drawing. Do not project a new decal
                     // for every pixel of a drag across the color wheel.
                     stored.spec.customRGB=l.customRGB;
-                    stored.spec.tint=l.tint;
+                    stored.spec.tint=l.tint;stored.spec.irisRGB=l.irisRGB;
                     stored.spec.skin=l.skin;
-                    if(stored.body!=bodyChoice||stored.spec!=l){
+                    int gap=l.face&&l.slot<2&&!l.side?extra->eyeGap:0;
+                    if(stored.body!=bodyChoice||stored.spec!=l||stored.gap!=gap){
+                        stored.gap=gap;
                         stored.body=bodyChoice;stored.spec=l;
                         if(l.face){
-                            stored.mesh=identity::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,l.x,l.y,l.z+.00065f,l.scale,l.angle);
+                            stored.mesh=identity::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,l.x,l.y,l.z+.00065f,l.scale,l.angle,l.side,gap*.008f);
+                            stored.irisStart=stored.mesh.size();
+                            if(l.iris){
+                                auto iris=identity::project(body,identityCatalog->faces[1][l.iris-1],1,l.x,l.y,l.z+.002f,l.scale,l.angle,l.side,gap*.008f,&identityCatalog->faces[0][l.choice-1]);
+                                stored.mesh.insert(stored.mesh.end(),iris.begin(),iris.end());
+                            }
                             if(l.rx||l.ry){
                                 float y=(l.slot<2?.225f:l.slot==2?.3f:l.slot==3?.115f:0.f)+l.y;
-                                Vec center{l.x,y,-.20f-l.z};
+                                float pivot=l.x+l.side*(.0558f+gap*.008f),depth=-.20f;
+                                if(l.side&&!identity::depth(body,10,pivot,y,depth))depth=-.20f;
+                                Vec center{pivot,y,depth-l.z};
                                 for(auto& t:stored.mesh)for(auto& p:t.points)p=blank::add(center,blank::rotate(blank::sub(p,center),{l.rx,l.ry,0}));
                             }
                         }
@@ -473,33 +482,40 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             for(auto& t:stored.mesh)for(auto& point:t.points)
                                 point=blank::add(blank::rotate(blank::mul(point,l.scale),{l.rx,l.ry,-l.angle}),{l.x,l.y,-l.z});
                         }
+                        if(l.mirror)for(auto& t:stored.mesh)identity::reflect(t);
                     }
+                    int anchor=creator::anchors[l.anchor];
+                    if(l.mirror)anchor=identity::oppositeBone(anchor);
                     if(stored.mesh.size()>budget)break;
                     budget-=stored.mesh.size();
                     for(auto& t:stored.mesh){
-                        if(hiddenLeg(l.anchor?creator::anchors[l.anchor]:t.bone))continue;
+                        if(hiddenLeg(l.anchor?anchor:t.bone))continue;
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
                             Vec point=t.points[q];
                             if(!l.anchor)point=deformPart(t.bone,point,!l.face&&l.slot==4,l.face?t.bone==4:l.slot<4);
                             if(l.face&&l.slot<2){
-                                point.x+=(point.x<l.x?-1.f:1.f)*extra->eyeGap*.008f;
+
                                 float blink=std::fmod(clock,4.7f);
-                                if(extra->blink&&blink>4.5f)point.y=.225f+l.y+(point.y-.225f-l.y)*std::max(.08f,std::abs(blink-4.6f)*10.f);
+                                if(l.blink&&blink>4.5f)point.y=.225f+l.y+(point.y-.225f-l.y)*std::max(.08f,std::abs(blink-4.6f)*10.f);
                             }
                             if(l.face&&t.bone==10)point=identity::nose(point,identityLook.nose);
-                            auto mapped=(!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?creator::anchors[l.anchor]:t.bone,point,look);
+                            auto mapped=(!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:t.bone,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             p[q]=worldPoint(mapped);
                         }
                         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
                         float light=l.face?1.f:.5f+.5f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
                         Vec color=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({l.face?.32f:0.f,t.color.x,t.color.y,t.color.z})):original::tint(t.color,l.tint);
-                        if(extra->eyeTint&&l.face&&l.slot<2&&!l.tint&&l.customRGB<0){
-                            float value=std::max({t.color.x,t.color.y,t.color.z});
-                            if(value>.1f&&(l.slot==1||value<.91f))color=blank::mul(creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]),value);
+                        bool iris=l.iris&&size_t(&t-stored.mesh.data())>=stored.irisStart;
+                        if(iris){
+                            color=t.color;
+                            float value=std::max({color.x,color.y,color.z});
+                            if(l.irisRGB>=0&&(!l.glint||value<.97f))color=blank::mul(creator::rgb(l.irisRGB),value);
+                        }else if(extra->eyeTint&&l.face&&l.slot==1&&!l.tint&&l.customRGB<0){
+                            color=blank::mul(creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]),std::max({t.color.x,t.color.y,t.color.z}));
                         }
-                        tri(v,p[0],p[1],p[2],material(blank::mul(l.skin?skin:color,light)));
+                        tri(v,p[0],p[1],p[2],material(blank::mul(l.skin&&!iris?skin:color,light)));
                     }
                 }
             }
@@ -874,14 +890,19 @@ struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;std::function<void(int)> ap
 };
 static std::vector<Hit> hits;
 static bool wheelDragging=false;
-enum class EC{Race,Sex,Eyes,Hair,Styles,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig};
-static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","PEINADOS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR"};
+enum class EC{Race,Sex,Eyes,Hair,Iris,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig};
+static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","IRIS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR"};
+static bool ysmTab=false;
 static EC section=EC::Skin;
 static size_t regionIndex=2,subIndex=0,eccPage=0;
 static float panX=0,panY=0;
 static bool rotatingECC=false;
-static void switchECC(EC id){section=id;subIndex=layerIndex=0;layerPanel=false;
-    eccPage=id==EC::Styles?look.hair/8:id==EC::Motion?identityLook.motion/8:0;}
+static void switchECC(EC id){
+    bool keepEye=(section==EC::Eyes||section==EC::Iris)&&(id==EC::Eyes||id==EC::Iris);
+    section=id;subIndex=0;layerPanel=false;
+    if(!keepEye)layerIndex=0;
+    if(id==EC::Hair)ysmTab=!creator::instances(modelExtra,false,4).empty();
+    eccPage=id==EC::Hair&&!ysmTab?look.hair/8:id==EC::Motion?identityLook.motion/8:0;}
 static void importPrimary(){
     auto& m=modelExtra.layers;
     for(size_t i=0;i<identity::faceSlots&&m.size()<256;++i)if(identityLook.face[i]){
@@ -1559,7 +1580,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(wp==VK_RETURN&&mode==Mode::Creator)finishCreator(hwnd,true);
             else if(wp==VK_RETURN&&mode==Mode::Paused){mode=Mode::Playing;capture(hwnd,true);}
             else if(wp==VK_INSERT&&mode!=Mode::Creator)openCreator(hwnd);
-            else if(wp==VK_ESCAPE){if(mode==Mode::Playing&&inventoryOpen){inventoryOpen=false;bag.pending=0;capture(hwnd,true);}else if(mode==Mode::Creator)finishCreator(hwnd,false);else if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mineHeld=placeHeld=placeRequest=false;mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
+            else if(wp==VK_ESCAPE){if(mode==Mode::Playing&&inventoryOpen){inventoryOpen=false;bag.pending=0;capture(hwnd,true);}else if(mode==Mode::Creator&&layerPanel)layerPanel=false;else if(mode==Mode::Creator)finishCreator(hwnd,false);else if(mode==Mode::Menu){DestroyWindow(hwnd);}else if(mode==Mode::Playing){mineHeld=placeHeld=placeRequest=false;mode=Mode::Paused;capture(hwnd,false);}else{mode=Mode::Playing;capture(hwnd,true);}}
             else if(mode==Mode::Creator&&wp==VK_TAB)switchECC(EC((int(section)+(keys[VK_SHIFT]?23:1))%24));
             else if(mode==Mode::Creator&&wp=='Z'&&keys[VK_CONTROL]){restoreHistory(false);hits.clear();}
             else if(mode==Mode::Creator&&wp=='Y'&&keys[VK_CONTROL]){restoreHistory(true);hits.clear();}
@@ -1778,9 +1799,9 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     auto pages=[&](size_t count,float y){
         catalogCount=count;size_t n=std::max(size_t(1),(count+7)/8);eccPage=std::min(eccPage,n-1);
         if(n>1){
-            button(1006,y,44,25,"<",[](HWND){pageECC(-1);});
-            label(1052,y,245,25,"PAGINA "+std::to_string(eccPage+1)+" / "+std::to_string(n),muted,true);
-            button(1302,y,44,25,">",[](HWND){pageECC(1);});
+            button(1006,y,110,25,"< ANTERIOR",[](HWND){pageECC(-1);});
+            label(1117,y,118,25,std::to_string(eccPage+1)+" / "+std::to_string(n),muted,true);
+            button(1236,y,110,25,"SIGUIENTE >",[](HWND){pageECC(1);});
         }
     };
     if(section==EC::Skin){
@@ -1830,6 +1851,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     if(section==EC::Race){
+        label(1006,496,340,24,"EDITA EL MODELO EN LA BIBLIOTECA",muted,true);
+        label(1006,523,340,24,"VUELVE A RAZA PARA GUARDAR",cyan,true);
         if(raceReadOnly)label(1006,460,338,26,"ERROR AL LEER RACES.EDW",gold);
         pages(raceList.size(),222);
         for(size_t i=eccPage*8;i<std::min(raceList.size(),eccPage*8+8);++i){
@@ -1843,9 +1866,9 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             },entry.model.extra.race==modelExtra.race);
         }
         label(1008,260,332,28,"ACTUAL / "+modelExtra.race,cyan);
-        button(1006,297,340,28,"NUEVA RAZA",[](HWND h){changeRace(h,0);});
+        button(1006,297,340,28,"GUARDAR COMO NUEVA RAZA",[](HWND h){changeRace(h,0);});
         if(races::find(raceList,modelExtra.race)<raceList.size()){
-            pick(335,0,"EDITAR",[](HWND){switchECC(EC::Shape);});
+            pick(335,0,"EDITAR FORMA",[](HWND){switchECC(EC::Shape);});
             pick(335,1,"RENOMBRAR",[](HWND h){changeRace(h,1);});
             button(1006,373,340,28,"GUARDAR CAMBIOS DE RAZA",[](HWND h){changeRace(h,2);});
             button(1006,410,340,28,"ELIMINAR RAZA",[](HWND h){changeRace(h,3);});
@@ -1888,10 +1911,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             for(int i=0;i<4;++i)pick(290,i,i?"TIPO "+std::to_string(i):"QUITAR",[i](HWND){remember();modelExtra.chest=i;},modelExtra.chest==i);
         }return;
     }
-    if(section==EC::Styles||section==EC::Motion||section==EC::Voice){
-        bool hair=section==EC::Styles,voice=section==EC::Voice;
+    if(section==EC::Hair&&!layerPanel){
+        pick(77,0,"PEINADOS",[](HWND){ysmTab=false;eccPage=look.hair/8;layerIndex=0;},!ysmTab);
+        pick(77,1,"YSM",[](HWND){ysmTab=true;eccPage=layerIndex=0;},ysmTab);
+    }
+    if((section==EC::Hair&&!ysmTab)||section==EC::Motion||section==EC::Voice){
+        bool hair=section==EC::Hair,voice=section==EC::Voice;
         size_t count=hair?lowpoly::hairCount+1:1+(voice?identityCatalog->voices.size():identityCatalog->motions.size());
-        pages(count,219);
+        pages(count,hair?235:219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
             std::string name=i?(hair?std::string(lowpoly::hairLabels[i-1]):voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
             if(!hair&&!voice&&i){
@@ -1899,7 +1926,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                 if(split!=std::string::npos)name.erase(0,split+1);
                 name=std::to_string(i)+" "+name;
             }
-            pick(86,i%8,name,[=](HWND){remember();if(hair){
+            pick(hair?108:86,i%8,name,[=](HWND){remember();if(hair){
                 look.hair=i;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});
             }else if(voice){identityLook.voice=i;if(i)voiceSound(2);}else identityLook.motion=i;},i==(hair?look.hair:voice?identityLook.voice:identityLook.motion));
         }
@@ -1945,16 +1972,21 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         if(voice&&identityLook.voice)for(size_t i=0;i<3;++i)pick(260,i,i==0?"MAGIA":i==1?"ATAQUE":"PROBAR VOZ",[i](HWND){voiceSound(i);});
         return;
     }
-    bool face=section==EC::Eyes||section==EC::Face||section==EC::Tattoo||section==EC::Marks;
+    bool irisTab=section==EC::Iris;
+    bool eyes=section==EC::Eyes||irisTab;
+    bool face=eyes||section==EC::Face||section==EC::Tattoo||section==EC::Marks;
     std::vector<size_t> slots;
     switch(section){
-        case EC::Eyes:slots={0,1};break;
+        case EC::Eyes:case EC::Iris:
+            slots={0};
+            if(!creator::instances(modelExtra,true,1).empty())slots.push_back(1);
+            break;
         case EC::Face:slots={2,3,6};break;
         case EC::Tattoo:slots={4};break;
         case EC::Marks:slots={5,6};break;
         case EC::Hair:
             slots={4};
-            label(1006,77,340,26,identityCatalog->originalYsm?"YSM / 24 ORIGINALES":"YSM / 24 ESTILOS",cyan,true);
+
             break;
         case EC::Ears:slots={5};break;
         case EC::Tail:slots={6};break;
@@ -1966,6 +1998,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }
     subIndex=std::min(subIndex,slots.size()-1);
     size_t slot=slots[subIndex];
+    bool linked=irisTab&&slot==0;
+    size_t resource=linked?1:slot;
     auto ids=creator::instances(modelExtra,face,slot);
     auto eligible=[&](size_t choice){
         if(face||slot!=9)return true;
@@ -1977,10 +2011,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     layerIndex=ids.empty()?0:std::min(layerIndex,ids.size()-1);
     bool equipped=!ids.empty();size_t index=equipped?ids[layerIndex]:0;
     auto labelAt=[&](size_t i){return std::string(face?identity::faceLabels[i]:identity::partLabels[i]);};
-    auto nameAt=[&](size_t i){return face?identityCatalog->faces[slot][i-1].name:identityCatalog->parts[slot][i-1].name;};
+    auto nameAt=[&](size_t i){return face?identityCatalog->faces[resource][i-1].name:identityCatalog->parts[slot][i-1].name;};
     if(layerPanel&&equipped){
         auto& l=modelExtra.layers[index];
-        label(1008,77,335,26,nameAt(l.choice),white);
+        step(77,"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
         const char* names[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ESCALA"};
         float val[]={l.x,l.y,l.z,l.rx,l.ry,l.angle,l.scale};
         for(int j=0;j<7;++j)step(108+j*30,names[j],num(val[j]),[index,j](int d){
@@ -1993,7 +2027,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         pick(381,0,l.skin?"SKIN / SI":"SKIN / NO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.skin=!p.skin;},l.skin);
         pick(381,1,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
         pick(413,0,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerPanel=false;});
-        pick(413,1,"CATALOGO",[](HWND){layerPanel=false;},true);
+        pick(413,1,"< VOLVER",[](HWND){layerPanel=false;},true);
         static constexpr int colors[]={0xffffff,0x202028,0xb92b38,0xff9536,0xffd452,0x42cd84,0x409bff,0x9856d8};
         for(int k=0;k<8;++k){
             float x=1008+(k%4)*45.f,y=464+(k/4)*32.f;fill(x,y,41,27,material(creator::rgb(colors[k])));
@@ -2011,58 +2045,104 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     layerPanel=false;
-    if(slots.size()>1)step(79,"SECCION",labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
-    size_t count=face?identityCatalog->faces[slot].size():identityCatalog->parts[slot].size();
+    if(eyes&&slots.size()==1){
+        pick(77,0,"OJOS",[](HWND){section=EC::Eyes;eccPage=0;},!irisTab);
+        pick(77,1,"IRIS",[](HWND){section=EC::Iris;eccPage=0;},irisTab);
+    }else if(slots.size()>1)step(79,"SECCION",eyes?(slot?"IRIS SUELTO":"VINCULADO"):labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
+    size_t count=face?identityCatalog->faces[resource].size():identityCatalog->parts[slot].size();
     std::vector<size_t> options;
     for(size_t choice=1;choice<=count;++choice)if(eligible(choice))options.push_back(choice);
     count=options.size();pages(count,236);
+    size_t selected=equipped?(linked?modelExtra.layers[index].iris:modelExtra.layers[index].choice):0;
     for(size_t j=eccPage*8;j<std::min(count,eccPage*8+8);++j)
         pick(110,j%8,nameAt(options[j]),[=,choice=options[j]](HWND){
             if(!equipped&&modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
             remember();
             if(!face&&slot==4){look.hair=0;identityLook.part[4]=0;}
-            if(equipped)creator::replacePiece(modelExtra.layers[index],choice);
-            else modelExtra.layers.push_back({face,slot,choice});
-            layerPanel=true;
-
-        },equipped&&modelExtra.layers[index].choice==options[j]);
+            if(!equipped){
+                creator::Layer piece{face,slot,linked?size_t(1):choice};
+                if(eyes){
+                    piece.side=-1;
+                    if(!slot&&!identityCatalog->faces[1].empty())piece.iris=1;
+                }
+                modelExtra.layers.push_back(piece);
+            }
+            auto& target=equipped?modelExtra.layers[index]:modelExtra.layers.back();
+            if(linked)target.iris=choice;
+            else creator::replacePiece(target,choice);
+        },selected==options[j]);
     if(!count)label(1008,148,334,26,"SIN MODELOS DISPONIBLES",muted);
-    label(1008,264,338,24,equipped?"ACTUAL / "+nameAt(modelExtra.layers[index].choice):"SIN PIEZA EQUIPADA",cyan);
+    label(1008,264,338,24,selected?"ACTUAL / "+nameAt(selected):equipped?"SIN IRIS":linked?"ELIGE IRIS PARA CREAR UN OJO":"ELIGE UNA PIEZA",cyan);
     if(equipped){
-        step(292,"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
-        pick(324,0,"ANADIR OTRA",[index,n=ids.size()](HWND){
+        auto& layer=modelExtra.layers[index];
+        step(292,eyes?"OJO":"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
+        auto duplicate=[index,n=ids.size()](bool reflect){
             if(modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
-            remember();auto copy=modelExtra.layers[index];modelExtra.layers.push_back(copy);layerIndex=n;
+            remember();auto copy=modelExtra.layers[index];
+            if(reflect)copy.mirror=!copy.mirror;
+            else copy.y=std::clamp(copy.y+(copy.face?.03f:.05f),-4.f,4.f);
+            modelExtra.layers.push_back(copy);layerIndex=n;
+        };
+        pick(321,0,"DUPLICAR",[duplicate](HWND){duplicate(false);});
+        pick(321,1,linked?"QUITAR IRIS":"QUITAR",[index,linked](HWND){
+            remember();
+            if(linked)modelExtra.layers[index].iris=0;
+            else{modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;}
         });
-        pick(324,1,"QUITAR",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;});
-        pick(355,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
-        pick(355,1,"TRANSFORMAR",[](HWND){layerPanel=true;},true);
+        pick(351,0,"ESPEJO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.mirror=!p.mirror;},layer.mirror);
+        if(eyes&&!layer.side){
+            pick(351,1,"SEPARAR PAR",[index,n=ids.size()](HWND){
+                if(modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
+                remember();auto& p=modelExtra.layers[index];
+                // Bake the old paired offsets into each new transform.
+                p.y=std::clamp(p.y+modelExtra.eyeY*.01f,-4.f,4.f);
+                p.scale=std::clamp(p.scale*(1.f+modelExtra.eyeSize*.08f),.05f,5.f);
+                auto other=p;p.side=-1;other.side=1;
+                for(auto piece:{&p,&other}){
+                    float pivot=piece->side*.0558f,a=piece->angle*.01745329252f;
+                    piece->x=std::clamp(piece->x+piece->side*modelExtra.eyeGap*.008f+pivot*(piece->scale*std::cos(a)-1),-4.f,4.f);
+                    piece->y=std::clamp(piece->y+pivot*piece->scale*std::sin(a),-4.f,4.f);
+                }
+                modelExtra.layers.push_back(other);layerIndex=n;
+            },true);
+        }else pick(351,1,"COPIA ESPEJO",[duplicate](HWND){duplicate(true);});
+        pick(381,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
+        pick(381,1,eyes?"EDITAR OJO":"TRANSFORMAR",[](HWND){layerPanel=true;},true);
         if(section==EC::Hair){
-            auto& layer=modelExtra.layers[index];
-            button(1006,393,340,26,"BLANCO / SIN TINTE",[index](HWND){
+            button(1006,415,340,26,"BLANCO / SIN TINTE",[index](HWND){
                 remember();auto& piece=modelExtra.layers[index];piece.customRGB=-1;piece.tint=0;piece.skin=false;
             });
-            wheel(1176,491,66,[index](int c){
-                auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;
-            });
+            wheel(1176,501,55,[index](int c){auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;});
             label(1007,558,338,23,layer.customRGB>=0?"COLOR RGB":layer.tint?"PALETA":"SIN TINTE",cyan,true);
+        }else if(eyes&&!slot){
+            button(1006,414,340,26,linked?"< VOLVER A OJOS":"ELEGIR IRIS >",[linked](HWND){section=linked?EC::Eyes:EC::Iris;eccPage=0;});
+            if(layer.iris){
+                label(1006,447,190,25,identityCatalog->faces[1][layer.iris-1].name,cyan);
+                button(1006,477,190,26,"COLOR ORIGINAL",[index](HWND){remember();modelExtra.layers[index].irisRGB=-1;});
+                wheel(1274,510,62,[index](int c){modelExtra.layers[index].irisRGB=c;});
+            }
+            button(1006,508,190,26,"PARPADEO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.blink=!p.blink;},layer.blink);
+            button(1006,539,190,26,"BRILLO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.glint=!p.glint;},layer.glint);
+        }else if(section!=EC::Clothes){
+            label(1006,430,340,25,"PRUEBA OTROS DISENOS ARRIBA",muted,true);
+            label(1006,456,340,25,"SOLO CAMBIA LA PIEZA ACTIVA",cyan,true);
         }
-    }
-    if(section==EC::Eyes){
-        static const char* tones[]={"AZUL","VERDE","MORADO","ROJO","DORADO","CIAN","BLANCO","NEGRO"};
-        step(386,"COLOR OJOS",modelExtra.eyeTint?tones[look.eyeColor]:"BASE",[](int d){look.eyes=true;modelExtra.eyeTint=true;modelExtra.eyeRGB=-1;look.eyeColor=(look.eyeColor+8+d)%8;});
+    }else if(eyes){
+        button(1006,308,340,28,"OJOS BASE",[](HWND){remember();look.eyes=!look.eyes;},look.eyes);
+        label(1006,355,340,24,"ELIGE UN DISENO PARA UN OJO",muted,true);
+        label(1006,383,340,24,"COPIA ESPEJO CREA EL OTRO",cyan,true);
+        step(420,"COLOR BASE",std::to_string(look.eyeColor+1),[](int d){look.eyeColor=(look.eyeColor+8+d)%8;modelExtra.eyeRGB=-1;});
         for(int j=0;j<3;++j){
             int* fields[]={&modelExtra.eyeY,&modelExtra.eyeGap,&modelExtra.eyeSize};auto p=fields[j];
-            step(414+j*27,j==0?"SUBIR":j==1?"SEPARAR":"ESTIRAR",std::to_string(*p),[p](int d){*p=std::clamp(*p+d,-3,3);});
+            step(447+j*27,j==0?"SUBIR":j==1?"SEPARAR":"ESTIRAR",std::to_string(*p),[p](int d){*p=std::clamp(*p+d,-3,3);});
         }
-        button(1006,496,107,26,"PARPADEO",[](HWND){remember();modelExtra.blink=!modelExtra.blink;},modelExtra.blink);
-        button(1118,496,104,26,"BRILLO",[](HWND){remember();modelExtra.glint=!modelExtra.glint;},modelExtra.glint);
-        button(1006,531,216,27,"OJOS BASE",[](HWND){remember();look.eyes=!look.eyes;},look.eyes);
-        wheel(1288,530,42,[](int c){modelExtra.eyeRGB=c;modelExtra.eyeTint=true;look.eyes=true;});
+        button(1006,531,112,26,"PARPADEO",[](HWND){remember();modelExtra.blink=!modelExtra.blink;},modelExtra.blink);
+        button(1123,531,99,26,"BRILLO",[](HWND){remember();modelExtra.glint=!modelExtra.glint;},modelExtra.glint);
+        wheel(1282,554,25,[](int c){modelExtra.eyeRGB=c;modelExtra.eyeTint=true;look.eyes=true;});
     }
     if(section==EC::Clothes){
-        step(405,"CONJUNTO",look.cloth?std::to_string(look.cloth):"NINGUNO",[](int d){look.cloth=(look.cloth+4+d)%4;});
-        step(439,"COLOR BASE",std::to_string(look.clothColor+1),[](int d){modelExtra.clothRGB=-1;look.clothColor=(look.clothColor+8+d)%8;});
+        step(413,"CONJUNTO",look.cloth?std::to_string(look.cloth):"NINGUNO",[](int d){look.cloth=(look.cloth+4+d)%4;});
+        step(442,"COLOR BASE",std::to_string(look.clothColor+1),[](int d){modelExtra.clothRGB=-1;look.clothColor=(look.clothColor+8+d)%8;});
         wheel(1176,521,51,[](int c){modelExtra.clothRGB=c;});
     }
     };
@@ -2202,7 +2282,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.40 Character Studio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.41 Character Layers",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2530,7 +2610,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.40",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.41",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
