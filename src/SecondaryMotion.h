@@ -34,6 +34,69 @@ inline Frame capture(const lowpoly::Matrices& m,const appearance::Appearance& lo
     return {blank::add(origin,{c*q.x+s*q.z,q.y+floor,c*q.z-s*q.x}),yaw,
             std::asin(std::clamp(dir.y,-1.f,1.f))*57.29578f,std::atan2(dir.x,dir.z),look.body,clip,preview};
 }
+// Collision proxies are built once per pose in the same space as the posed hair.
+// Keep the scalp fixed. Only free lengths respond to gravity and body contact.
+struct HairContacts {
+    struct Capsule{Vec a,axis;float inv,r;};
+    std::array<Capsule,7> bounds{};
+    Vec down{},back{};
+    void fit(const lowpoly::Matrices& m,const appearance::Appearance& a,int volume){
+        auto at=[&](int bone,Vec v=Vec{}){return appearance::point(m,bone,v,a);};
+        auto put=[&](int i,Vec from,Vec to,float r){
+            Vec axis=blank::sub(to,from);
+            bounds[i]={from,axis,1.f/std::max(1.e-6f,lowpoly::dot(axis,axis)),r};
+        };
+        float build=a.morph[appearance::Build],arm=a.morph[appearance::Arms];
+        down=lowpoly::unit(blank::sub(at(10,{0,-.2f,0}),at(10)));
+        back=lowpoly::unit(blank::sub(at(4,{0,0,.2f}),at(4)));
+        put(0,at(10,{0,.14f,-.035f}),at(10,{0,.27f,-.035f}),.133f*a.morph[appearance::Head]);
+        put(1,at(4,{0,-.26f,0}),at(4,{0,.19f,0}),.134f*build);
+        put(2,at(15),at(21),.091f*build);
+        put(3,at(15),at(16),.078f*arm);
+        put(4,at(21),at(22),.078f*arm);
+        put(5,at(36),at(39),.132f*build+volume*.009f);
+        put(6,at(7),at(10),.081f*build);
+    }
+    Vec resolve(Vec p,Vec rest)const{
+        float length=std::clamp(.29f-rest.y,0.f,1.5f);
+        if(length<=.02f)return p;
+        float rear=std::clamp((rest.z+.10f)*4.f,0.f,1.f);
+        float free=std::min(1.f,length*2.f);
+        Vec gravity=blank::sub({0,-1,0},down);
+        p=blank::add(p,blank::mul(gravity,length*free*(.09f+.34f*rear)));
+        // Relax flared ends towards the spine, keeping their authored separation.
+        p=blank::sub(p,blank::mul(back,std::max(0.f,rest.z-.18f)*.36f*free));
+        for(int pass=0;pass<2;++pass)for(auto& b:bounds){
+            Vec v=blank::sub(p,b.a);
+            Vec d=blank::sub(v,blank::mul(b.axis,std::clamp(lowpoly::dot(v,b.axis)*b.inv,0.f,1.f)));
+            // A back lock crossing the center plane must leave through the
+            // back, not emerge from the front of the torso after a sharp turn.
+            if(rear>.75f&&(&b==&bounds[1]||&b==&bounds[5])){
+                float depth=lowpoly::dot(d,back);
+                float side2=std::max(0.f,lowpoly::dot(d,d)-depth*depth);
+                if(side2<b.r*b.r&&depth>-b.r){
+                    float target=std::sqrt(b.r*b.r-side2);
+                    if(depth<target)p=blank::add(p,blank::mul(back,target-depth));
+                    continue;
+                }
+            }
+            float sq=lowpoly::dot(d,d);
+            if(sq>=b.r*b.r)continue;
+            float dist=std::sqrt(sq);
+            Vec normal=dist>.0001f?blank::mul(d,1.f/dist):back;
+            p=blank::add(p,blank::mul(normal,(b.r-dist)*std::min(1.f,length*5.f)));
+        }
+        return p;
+    }
+};
+inline Vec gluteVolume(Vec p,int bone,int size){
+    if(!size||p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return p;
+    // Continuous weights in bind space, including the top row of both thighs.
+    auto q=blank::add(blank::bones[bone].pivot,blank::mul(p,16.f));
+    float w=appearance::region(q.y,17.45f,3.35f)*appearance::region(std::abs(q.x),1.61f,2.33f);
+    p.z+=.018f*size*w*std::clamp(q.z/1.45f,0.f,1.f);
+    return p;
+}
 struct Rig {
     Spring lift,speed,turn,tilt,chestY,chestRun,chestTurn;
     std::array<Spring,3> lagX{},lagZ{};
@@ -55,17 +118,17 @@ struct Rig {
         float yawRate=std::remainder(frame.yaw-last.yaw,6.283185307f)*57.29578f/dt;
         float headRate=yawRate+std::remainder(frame.headYaw-last.headYaw,6.283185307f)*57.29578f/dt;
         time=now;last=frame;
-        float vertical=chestY.follow(vy,3,.3f,0,dt);
+        float vertical=chestY.follow(vy,2.65f,.26f,0,dt);
         float horizontal=chestRun.follow(ground,2,.5f,1,dt);
-        flex=std::clamp(vertical+horizontal,-10.f,10.f);
-        twist=std::clamp(chestTurn.follow(std::clamp(-.01f*yawRate,-30.f,30.f),3,.3f,0,dt),-7.f,7.f);
+        flex=std::clamp(1.7f*vertical+1.27f*horizontal,-14.f,14.f);
+        twist=std::clamp(chestTurn.follow(std::clamp(-.018f*yawRate,-30.f,30.f),3,.3f,0,dt),-7.f,7.f);
         Vec angles{flex,twist,0};
-        breast.x=blank::rotate({1-.002f*flex,0,0},angles);
+        breast.x=blank::rotate({1-.0025f*flex,0,0},angles);
         breast.y=blank::rotate({0,1+.01f*flex,0},angles);
         breast.z=blank::rotate({0,0,1-.008f*flex},angles);
         float z=turn.follow(std::clamp(.05f*headRate,-60.f,60.f),1.2f,.4f,0,dt);
         float x=lift.follow(std::clamp(-5*vy,-10.f,150.f),1.5f,.6f,0,dt)
-            +speed.follow(ground,1.5f,.6f,0,dt)+.6f*std::abs(z)
+            +speed.follow(ground,1.45f,.46f,0,dt)+.6f*std::abs(z)
             +tilt.follow(std::clamp(frame.pitch,-10.f,32.f),1,.6f,0,dt);
         for(size_t i=0;i<4;++i){
             if(i){
@@ -73,8 +136,8 @@ struct Rig {
                 z=lagZ[i-1].follow(z,2,.5f,.2f,dt);
             }
             // Keep the hanging chain behind the neck even on jump takeoff.
-            float a=std::clamp(x,-3.f,46.f)*.017453293f;
-            float b=std::clamp(z,-28.f,28.f)*.017453293f;
+            float a=std::clamp(x*1.38f,-7.f,50.f)*.017453293f;
+            float b=std::clamp(z*1.45f,-34.f,34.f)*.017453293f;
             Vec direction{std::sin(b)*std::cos(a),1-std::cos(a)*std::cos(b),std::sin(a)};
             curve[i+1]=blank::add(curve[i],blank::mul(direction,.27f));
         }
@@ -84,7 +147,7 @@ struct Rig {
         float d=std::min(4.f,(.31f-p.y)/.27f);
         unsigned i=std::min(3u,unsigned(d));
         Vec shift=blank::mix(curve[i],curve[i+1],d-i);
-        float w=std::min(1.f,d*.75f);
+        float w=std::min(1.f,d*.96f);
         // Fringe stays close to the face. Side locks move less than rear locks.
         float back=std::clamp((p.z+.18f)*3.4f,0.f,1.f);
         shift.z*=back;shift.x*=.35f+.65f*back;
@@ -101,7 +164,10 @@ struct Rig {
         constexpr Vec pivot{0,.16f,-.124f};
         auto offset=blank::sub(p,pivot);
         auto moved=blank::vector(breast,offset);
-        return blank::add(p,blank::mul(blank::sub(moved,offset),w*std::min(1.f,-p.z*14.f)));
+        Vec delta=blank::sub(moved,offset);
+        delta.y-=.00115f*flex+.0018f*size;
+        delta.x+=.0016f*twist;
+        return blank::add(p,blank::mul(delta,w*std::min(1.f,-p.z*14.f)));
     }
 };
 }

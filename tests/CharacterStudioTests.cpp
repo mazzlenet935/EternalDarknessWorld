@@ -1,0 +1,49 @@
+#include "CharacterStates.h"
+#include "RaceCatalog.h"
+#include "SecondaryMotion.h"
+#include <iostream>
+using namespace edw;
+int main(int argc,char** argv){
+    if(argc!=2)return 1;
+    identity::Catalog bank(argv[1]);
+    creator::Snapshot alien;
+    alien.extra.race="Alien";alien.extra.rgb=0x24d12a;
+    alien.extra.chest=6;alien.extra.glutes=5;
+    alien.extra.layers.push_back({true,4,1,0,.01f,.02f,.03f,.75f,30.f});
+    alien.extra.layers[0].customRGB=0x123456;
+    for(size_t i=0;i<states::Count;++i)alien.extra.actions[i]=i+1;
+    auto list=races::defaults();list.push_back({alien,true});
+    std::stringstream f;races::List loaded;
+    if(!races::write(f,list)||!races::read(f,loaded,bank)||loaded.size()!=7)return 2;
+    if(races::find(loaded,"ALIEN")!=6||!creator::same(loaded[6].model,alien))return 3;
+    loaded[6].model.extra.race="Gris";
+    if(races::find(loaded,"Alien")!=7)return 4;
+    loaded.erase(loaded.begin()+6);
+    std::stringstream gone;races::write(gone,loaded);
+    if(!races::read(gone,list,bank)||list.size()!=6)return 5;
+    World w;
+    if(states::choose(w,0)!=states::Idle||states::choose(w,30)!=states::Afk)return 6;
+    w.motionBlend=1;if(states::choose(w,0)!=states::Walk)return 7;
+    states::Player controller;
+    auto pose=controller.sample(w,0,alien.extra,bank);
+    if(!pose||controller.current!=3)return 8;
+    w.runBlend=1;
+    if(!controller.sample(w,.02f,alien.extra,bank)||controller.current!=4)return 9;
+    w.crouchBlend=1;if(states::choose(w,0)!=states::Sneak)return 10;
+    w.grounded=false;w.vy=1;if(states::choose(w,0)!=states::Jump)return 11;
+    w.vy=-1;if(states::choose(w,0)!=states::Fall)return 12;
+    if(controller.sample(w,.03f,{},bank))return 13;
+    auto rear=secondary::gluteVolume({.10f,-.16f,.12f},33,5);
+    if(rear.z<=.12f||secondary::gluteVolume({.10f,-.16f,-.12f},33,5).z!=-.12f)return 14;
+    secondary::HairContacts guard;
+    auto m=appearance::transforms({},alien.look);
+    guard.fit(m,alien.look,5);
+    auto q=guard.bounds[1].a;
+    if(lowpoly::dot(blank::sub(guard.resolve(q,{0,-.35f,.2f}),q),guard.back)<.1f)return 15;
+    std::stringstream old;old<<"EDW_MODEL_3 \"Humano\" -1 0\n";
+    appearance::write(old,alien.look);identity::write(old,alien.identity);
+    old<<"-1 0 0 0 0 1 1 -1 0 0 -1 -1 -1\n";
+    for(int i=0;i<7;++i)old<<"0 0 0 0 0 0 1 1 1\n";
+    if(!creator::readModel(old,alien,bank)||alien.extra.glutes||alien.extra.actions[0])return 16;
+    std::cout<<"Character Studio migration, races, physics and state bindings passed\n";
+}
