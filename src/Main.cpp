@@ -397,8 +397,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     float weight=appearance::region(local.y,.065f,.165f)*appearance::region(std::abs(local.x),.1f,.17f);
                     local.z-=weight*.025f*extra->chest;
                 }
-                Vec q=worldPoint(appearance::surfacePoint(matrices,t.bone,local,look));
-                Vec n=lowpoly::normal(matrices,t.bone,t.normals[i]);
+                Vec posed=appearance::surfacePoint(matrices,t.bone,local,look);
+                Vec q=worldPoint(posed);
+                Vec n=(preview||detail)?appearance::surfaceNormal(matrices,t.bone,local,t.normals[i],look,posed):lowpoly::normal(matrices,t.bone,t.normals[i]);
                 n={n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy};
                 float light=.48f+.52f*std::max(0.f,n.x*.35f+n.y*.84f+n.z*.41f);
                 v.push_back({q.x,q.y,q.z,color.r*light,color.g*light,color.b*light,0});
