@@ -45,6 +45,7 @@
 #include "CreatorUI.h"
 #include "ECCLayout.h"
 #include "VoxelAnimalModels.h"
+#include "ColorWheel.h"
 #include "AssetLibrary.h"
 #include "RenderShader.h"
 #include <type_traits>
@@ -1671,8 +1672,25 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         label(1008,224,330,23,"CADA PASO CAMBIA 5 PUNTOS RGB",muted);
         static const int tones[]={0xffeee5,0xf3d7bb,0xe7be9b,0xe0b895,0xd69d66,0xc98c57,0xbc7f58,0xab6947,0x925735,0x72442f,0x582f25,0x38221c,0xffffff,0xb92b25,0x438634,0x858b92,0x548cca,0x7638a6};
         static const char* toneNames[]={"PORCELANA","CLARO","ARENA","BEIGE","DORADO","MIEL","CANELA","COBRE","CASTANO","MARRON","CAOBA","EBANO","BLANCO","DEMONIO","ORCO","GRIS","AZUL","VIOLETA"};
-        for(int i=0;i<18;++i)pick(251,i,toneNames[i],[i](HWND){remember();modelExtra.rgb=tones[i];},rgb==tones[i]);
-        label(1008,535,338,25,"SOLO CUERPO Y PIEZAS CON SKIN",muted);return;
+        for(int i=0;i<18;++i){
+            int col=i%6,row=i/6;
+            float x=1008+col*56.f,y=251+row*25.f;
+            auto c=creator::rgb(tones[i]);fill(x,y,51,21,material(c));
+            hits.push_back({X(x),Y(y),51/683.f,21/372.f,[i](HWND){remember();modelExtra.rgb=tones[i];},current});
+        }
+        constexpr float cx=1176,cy=447,rad=112,cell=5;
+        for(float yy=-rad;yy<rad;yy+=cell)for(float xx=-rad;xx<rad;xx+=cell){
+            float u=(xx+cell*.5f)/rad,w=(yy+cell*.5f)/rad;
+            if(u*u+w*w>1)continue;
+            auto c=colorwheel::sample(u,-w);
+            fill(cx+xx,cy+yy,cell+.1f,cell+.1f,{c.r,c.g,c.b});
+        }
+        for(float yy=-rad;yy<rad;yy+=8)for(float xx=-rad;xx<rad;xx+=8){
+            float u=(xx+4)/rad,w=(yy+4)/rad;if(u*u+w*w>1)continue;
+            auto c=colorwheel::packed(colorwheel::sample(u,-w));
+            hits.push_back({X(cx+xx),Y(cy+yy),8/683.f,8/372.f,[c](HWND){remember();modelExtra.rgb=int(c);},current});
+        }
+        label(1008,562,338,25,"SELECCIONA UN COLOR",muted);return;
     }
     if(section==EC::Rig||section==EC::Head||section==EC::Body||section==EC::Legs){
         size_t k=section==EC::Head?1:section==EC::Body?2:section==EC::Legs?(regionIndex==6?6:5):regionIndex;
