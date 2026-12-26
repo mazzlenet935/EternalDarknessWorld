@@ -4,6 +4,8 @@
 #include <cctype>
 #include <system_error>
 #include <set>
+#include <map>
+#include <chrono>
 #include <sstream>
 #include <fstream>
 #ifdef _WIN32
@@ -38,7 +40,7 @@ struct Entry {
     fs::path path;
     uintmax_t bytes=0;
     bool file=false;
-    Preview preview=Preview::None;size_t slot=0,index=0;
+    Preview preview=Preview::None;size_t slot=0,index=0;std::string id;fs::path previewPath;
 };
 class Catalog {
 public:
@@ -47,52 +49,160 @@ public:
     std::string status;
     size_t fxReady=0;
     std::set<std::string> package;
+    std::map<std::string,std::string> names;
+    std::set<std::string> hidden;
+    std::string title(size_t cat)const{
+        auto it=names.find("category-"+std::to_string(cat));
+        return it==names.end()?labels[cat]:it->second;
+    }
+    bool customize(std::string id,std::string value,bool hide=false,bool restore=false){
+        if(value.find_first_of("\t\n\r")!=std::string::npos)return false;
+        auto aliases=names;auto removed=hidden;
+        if(restore)removed.clear();
+        else if(hide)removed.insert(id);
+        else if(!value.empty())aliases[id]=value;
+        auto tmp=game/"library-names.tmp";
+        std::ofstream out(tmp,std::ios::binary);
+        for(auto& [k,v]:aliases)out<<k<<'\t'<<v<<'\n';
+        for(auto& k:removed)out<<"-"<<k<<'\n';
+        out.close();std::error_code ec;
+        if(out)fs::rename(tmp,game/"library-names.tsv",ec);
+        if(!out||ec){status="ERROR AL GUARDAR NOMBRE";return false;}
+        names.swap(aliases);hidden.swap(removed);return true;
+    }
     static bool editable(const Entry& e){return e.file&&(e.origin=="FX V2"||e.origin=="PERSONAL");}
     static std::string key(const fs::path& rel){
         auto u=rel.generic_u8string();return {u.begin(),u.end()};
     }
-    bool renameFile(const Entry& e,const std::string& stem,fs::path& result){
+    bool validName(const std::string& stem){
         status.clear();
         auto fail=[&](std::string msg){status=msg;return false;};
-        if(!editable(e))return fail("RECURSO PROTEGIDO");
+
         if(stem.empty()||stem.size()>180||stem.front()==' '||stem.back()==' '||stem.back()=='.'||
            stem.find_first_of("<>:\"/\\|?*")!=std::string::npos||
-           std::any_of(stem.begin(),stem.end(),[](unsigned char c){return c<32||c>=127;}))return fail("NOMBRE INVALIDO");
+           std::any_of(stem.begin(),stem.end(),[](unsigned char c){return c<32||c==127;}))return fail("NOMBRE INVALIDO");
         auto base=lower(stem.substr(0,stem.find('.')));
         while(!base.empty()&&base.back()==' ')base.pop_back();
         if(base=="con"||base=="nul"||base=="prn"||base=="aux"||base=="conin$"||base=="conout$"||
            (base.size()==4&&(base.starts_with("com")||base.starts_with("lpt"))&&base[3]>='0'&&base[3]<='9'))return fail("NOMBRE RESERVADO");
-        auto dest=e.path.parent_path()/stem;dest+=e.path.extension();
-        if(dest==e.path){result=dest;return true;}
+        return true;
+    }
+    static fs::path utf(const std::string& s){return fs::path(std::u8string(s.begin(),s.end()));}
+    bool renameFile(const Entry& e,const std::string& stem,fs::path& result){
+        if(!editable(e)){
+            if(e.id.empty()||stem.empty()||stem.find_first_not_of(' ')==std::string::npos){status="NOMBRE INVALIDO";return false;}
+            result=e.path;return customize(e.id,stem);
+        }
+        if(!validName(stem))return false;
+        auto dest=e.path.parent_path()/utf(stem);dest+=e.path.extension();
+        if(!moveResource(e.path,dest))return false;
+        result=dest;return true;
+    }
+    bool local(const fs::path& p)const{
+        std::error_code ec;
+        auto rel=p.lexically_relative(root);
+        if(rel.empty()||rel.is_absolute())return false;
+        auto part=root;
+        for(auto& component:rel){
+            if(component==".."||component==".")return false;
+            part/=component;
+#ifdef _WIN32
+            auto attr=GetFileAttributesW(part.c_str());
+            if(attr==INVALID_FILE_ATTRIBUTES||(attr&FILE_ATTRIBUTE_REPARSE_POINT))return false;
+#else
+            if(fs::is_symlink(part,ec)||ec)return false;
+#endif
+        }
+        return true;
+    }
+    fs::path trash()const{return game/"library-trash";}
+    bool discard(const fs::path& p){
+        std::error_code ec;
+        auto dir=trash()/std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+        if(!fs::create_directories(dir,ec)){status="ERROR DE PAPELERA";return false;}
+        return moveResource(p,dir/p.filename(),true);
+    }
+    bool moveResource(const fs::path& source,const fs::path& dest,bool removing=false){
+        auto fail=[&](std::string msg){status=msg;return false;};
+        if(!local(source)||(!removing&&dest.parent_path()!=source.parent_path()))return fail("RUTA INVALIDA");
+        if(dest==source)return true;
         std::error_code ec;
         if(fs::exists(dest,ec)||ec)return fail("EL NOMBRE YA EXISTE");
         auto updated=package;
         auto index=game/"fx-v2.index",temp=game/"fx-v2.index.tmp";
-        bool fx=updated.erase(key(e.path.lexically_relative(root)))!=0;
+        auto old=key(source.lexically_relative(root)),next=key(dest.lexically_relative(root));
+        bool fx=false;
+        for(auto& path:package)if(path==old||path.starts_with(old+"/")){
+            fx=true;updated.erase(path);
+            if(!removing)updated.insert(next+path.substr(old.size()));
+        }
         if(fx){
-            updated.insert(key(dest.lexically_relative(root)));
+
             std::ofstream out(temp,std::ios::binary);
             for(auto& path:updated)out<<path<<'\n';
             out.close();if(!out)return fail("ERROR AL GUARDAR INDICE");
         }
 #ifdef _WIN32
-        if(!MoveFileW(e.path.c_str(),dest.c_str()))ec=std::make_error_code(std::errc::io_error);
+        if(!MoveFileW(source.c_str(),dest.c_str()))ec=std::make_error_code(std::errc::io_error);
 #else
-        fs::rename(e.path,dest,ec);
+        fs::rename(source,dest,ec);
 #endif
         if(ec){if(fx)fs::remove(temp,ec);return fail("NO SE PUDO RENOMBRAR");}
         if(fx){
             fs::rename(temp,index,ec);
             if(ec){
-                fs::rename(dest,e.path,ec);
+                fs::rename(dest,source,ec);
                 return fail(ec?"REVISA LA CARPETA DEL ARCHIVO":"ERROR AL ACTUALIZAR INDICE");
             }
             package.swap(updated);
         }
-        result=dest;return true;
+        return true;
+    }
+    bool customizeCopy(const std::string& id,const fs::path& dir,fs::path& result){
+        status="NO SE PUDO COPIAR LA REFERENCIA";
+        if(dir!=root&&!local(dir))return false;
+        for(auto& e:entries)if(e.id==id&&!editable(e)){
+            auto name=e.name;
+            for(auto& ch:name)if(std::string("<>:\"/\\|?*").find(ch)!=std::string::npos)ch='_';
+            auto dest=dir/utf(name+".edwlink");
+            std::error_code ec;
+            for(int i=1;fs::exists(dest,ec)&&!ec;++i)dest=dir/utf(name+" - copia "+std::to_string(i)+".edwlink");
+            if(ec)return false;
+            std::ofstream out(dest);out<<id<<'\n';out.close();if(!out)return false;
+            result=dest;status.clear();return true;
+        }
+        return false;
+    }
+    bool paste(const fs::path& src,const fs::path& dir,fs::path& result){
+        status="NO SE PUDO PEGAR";
+        if(!local(src)||(dir!=root&&!local(dir)))return false;
+        std::error_code ec;bool folderCopy=fs::is_directory(src,ec);
+        auto relative=dir.lexically_relative(src);
+        if(folderCopy&&(relative.empty()||*relative.begin()!="..")){status="DESTINO DENTRO DEL ORIGEN";return false;}
+        auto dest=dir/src.filename();
+        for(int i=1;fs::exists(dest,ec)&&!ec;++i){
+            auto name=folderCopy?src.filename():src.stem();name+=" - copia "+std::to_string(i);
+            if(!folderCopy)name+=src.extension();dest=dir/name;
+        }
+        if(ec)return false;
+        if(folderCopy){
+            for(fs::recursive_directory_iterator it(src,ec),end;!ec&&it!=end;it.increment(ec))
+                if(!local(it->path()))return false;
+            if(ec)return false;
+            fs::copy(src,dest,fs::copy_options::recursive,ec);
+        }else fs::copy_file(src,dest,ec);
+        if(ec)return false;
+        status.clear();result=dest;return true;
     }
     void refresh(const fs::path& base,const identity::Catalog& c){
         game=base;root=game/"assets"/"library";entries.clear();status.clear();fxReady=0;package.clear();
+        names.clear();hidden.clear();
+        std::ifstream custom(game/"library-names.tsv");
+        for(std::string line;std::getline(custom,line);){
+            auto sep=line.find('\t');
+            if(line.starts_with("-"))hidden.insert(line.substr(1));
+            else if(sep!=std::string::npos)names[line.substr(0,sep)]=line.substr(sep+1);
+        }
         std::ifstream indexFile(game/"fx-v2.index");
         for(std::string row;std::getline(indexFile,row);)if(!row.empty())package.insert(row);
         std::error_code ec;fs::create_directories(root,ec);if(ec)status="NO SE PUDO CREAR LA BIBLIOTECA";
@@ -124,6 +234,13 @@ public:
         for(const auto* f:{"faces.edb","parts.edb","motions.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);
         add(WorldAssets,"WORLD.EDW","MUNDO GUARDADO","ARCHIVO",game/"world.edw",true);
         add(Other,"CHARACTER.EDW","PERSONAJE GUARDADO","ARCHIVO",game/"character.edw",true);
+        std::map<std::string,Entry> originals;
+        for(auto& e:entries){
+            e.id=std::to_string(int(e.preview))+"-"+std::to_string(e.slot)+"-"+std::to_string(e.index)+"-"+key(e.path.lexically_relative(game));
+            originals[e.id]=e;
+            if(names.contains(e.id))e.name=names.at(e.id);
+        }
+        std::erase_if(entries,[&](auto& e){return hidden.contains(e.id);});
         ec.clear();fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,ec),end;
         while(!ec&&it!=end){
             std::error_code err;auto st=it->symlink_status(err);
@@ -134,6 +251,14 @@ public:
                 auto before=entries.size();
                 add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":"PERSONAL",it->path(),true);
                 if(fx&&entries.size()>before)++fxReady;
+                if(entries.size()>before&&rel.extension()==".edwlink"&&entries.back().bytes<2048){
+                    std::ifstream in(it->path());std::string id;
+                    if(std::getline(in,id)&&originals.contains(id)){
+                        auto& link=entries.back();auto& orig=originals.at(id);
+                        link.previewPath=orig.path;link.preview=orig.preview;link.slot=orig.slot;link.index=orig.index;link.id=id;
+                        link.name=nameOf(rel.stem());link.group="ACCESO DIRECTO";
+                    }
+                }
             }
             it.increment(ec);
         }

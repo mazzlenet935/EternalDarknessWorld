@@ -13,6 +13,7 @@ int main(int argc,char** argv){
     if(argc==3){
         auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};
         std::cout<<"Installed FX V2: "<<c.fxReady<<" / "<<c.package.size()<<" files, "<<count(library::Particles)<<" particles, "<<count(library::Sounds)<<" sounds, "<<count(library::Textures)<<" textures\n";
+        if(std::string(argv[2])=="--local")return c.fxReady==c.package.size()?0:22;
         return c.fxReady==979&&c.package.size()==979&&count(library::Particles)==331&&count(library::Sounds)==592&&count(library::Textures)==56?0:21;
     }
     if(c.filter(library::Bodies,"").size()!=10||c.filter(library::Sounds,"").size()!=27)return 2;
@@ -21,7 +22,14 @@ int main(int argc,char** argv){
     if(c.filter(library::All,"mochila").empty()||c.filter(library::Bodies,"MASCULINO").size()!=4)return 4;
     auto tmp=fs::temp_directory_path()/("edw-library-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{tmp};
+    fs::create_directories(tmp/"assets"/"lowpoly");
+    auto bodyFile=tmp/"assets"/"lowpoly"/(std::string(lowpoly::bodyFiles[0])+".bin");
+    std::ofstream(bodyFile)<<"body";
     c.refresh(tmp,identity);
+    auto body=c.entries[c.filter(library::Bodies,"").at(0)];fs::path bodyPath;
+    if(!c.renameFile(body,"Nuevo Base",bodyPath)||bodyPath!=bodyFile||!fs::exists(bodyFile))return 29;
+    c.refresh(tmp,identity);
+    if(c.filter(library::Bodies,"Nuevo Base").size()!=1)return 30;
     for(size_t i=1;i<library::Count;++i)if(!fs::is_directory(c.folder(library::Category(i))))return 5;
     std::ofstream(c.root/"muestra.PNG")<<"png";
     std::ofstream(c.folder(library::Models)/"piedra.glb")<<"model";
@@ -46,6 +54,23 @@ int main(int argc,char** argv){
     for(auto bad:{"","../evil","aux","a:b","taken","x."})if(c.renameFile(e,bad,dest))return 13;
     if(!c.renameFile(e,"Fuego Azul",dest)||fs::exists(p)||dest.filename()!="Fuego Azul.png")return 14;
     c.refresh(tmp,identity);if(c.fxReady!=1||c.filter(library::Particles,"Fuego Azul").size()!=1)return 15;
-    fs::remove(dest);c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"Fuego Azul").empty())return 16;
+    auto dir=c.folder(library::Particles)/"sub";
+    fs::create_directories(dir);
+    fs::path copy;
+    if(!c.paste(dest,dir,copy)||!fs::exists(copy)||!c.paste(dest,dir,copy)||copy.filename()!="Fuego Azul - copia 1.png")return 17;
+    if(c.paste(dir,dir,copy)||!c.moveResource(dir,dir.parent_path()/"next"))return 18;
+    if(!c.discard(dir.parent_path()/"next")||!fs::is_directory(c.trash()))return 19;
+    auto item=c.entries[c.filter(library::Items,"").front()];
+    fs::path unchanged;
+    if(!c.renameFile(item,"My Item",unchanged)||unchanged!=item.path)return 20;
+    c.refresh(tmp,identity);
+    if(c.filter(library::Items,"My Item").size()!=1||!c.customizeCopy(item.id,c.folder(library::Models),copy))return 23;
+    if(!c.customize(item.id,"",true))return 24;
+    c.refresh(tmp,identity);
+    if(!c.filter(library::Items,"My Item").empty()||c.filter(library::Models,"My Item").size()!=1)return 25;
+    if(!c.customize("","",false,true))return 26;
+    c.refresh(tmp,identity);if(c.filter(library::Items,"My Item").size()!=1)return 27;
+    if(!c.discard(dest)||!c.package.empty())return 28;
+    c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"Fuego Azul").empty())return 16;
     std::cout<<"Asset library categorization, 44 procedural entries, 27 sound entries, filesystem catalog, search and pagination passed\n";
 }

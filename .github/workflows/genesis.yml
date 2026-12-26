@@ -103,7 +103,7 @@ jobs:
           $index = Join-Path $dest 'fx-v2.index'
           $check = Join-Path $dest 'build-native\Release\AssetLibraryTests.exe'
           if (Test-Path -LiteralPath $index -PathType Leaf) {
-            & $check $dest --installed
+            & $check $dest --local
             if ($LASTEXITCODE -ne 0) { throw 'FX V2 catalog incomplete. Local files preserved.' }
             Write-Host 'FX V2 verified directly from installed files. No archive used.'
             exit 0
