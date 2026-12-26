@@ -10,6 +10,7 @@ int main(int argc,char** argv){
     identity::Catalog bank(argv[1]);
     creator::Snapshot alien;
     alien.extra.race="Alien";alien.extra.rgb=0x24d12a;
+    alien.extra.muscle=7;alien.extra.fat=9;alien.extra.chestType=6;alien.extra.chestGap=-5;
     alien.extra.chest=6;alien.extra.glutes=5;
     alien.extra.layers.push_back({true,4,1,0,.01f,.02f,.03f,.75f,30.f});
     alien.extra.layers[0].customRGB=0x123456;
@@ -60,7 +61,7 @@ int main(int argc,char** argv){
         legacy.extra.layers[0].side||legacy.extra.layers[0].iris||legacy.extra.layers[0].blink||
         legacy.extra.eyeGap!=1||legacy.extra.glutes!=2)return 24;
     creator::Layer eye{true,0,3};
-    eye.side=-1;eye.iris=1;eye.irisRGB=0x81e6ff;
+    eye.eyeDistance=4;eye.side=-1;eye.iris=1;eye.irisRGB=0x81e6ff;
     auto second=eye;second.mirror=true;second.iris=22;second.y=.032f;second.irisRGB=0xff2345;
     alien.extra.layers={eye,second};
     creator::Snapshot restored;
@@ -129,6 +130,36 @@ int main(int argc,char** argv){
         auto b=fresh.get(i);
         if(fresh.at(b.x+2,b.y+2)!=i||fresh.at(b.x+b.w-2,b.y+b.h-2)!=i)return 30;
     }
+    auto prior=v4.str();
+    prior.replace(0,11,"EDW_MODEL_5");
+    prior.pop_back();
+    std::stringstream v5(prior+" -1 1 -1 0 1 0\n");
+    if(!creator::readModel(v5,legacy,bank)||legacy.extra.muscle||legacy.extra.fat||
+       legacy.extra.chestGap||legacy.extra.chestType||legacy.extra.layers.at(0).eyeDistance)return 33;
+    for(int i=0;i<morphology::count;++i){
+        auto profile=morphology::profiles[i];
+        Vec peak{.091f+profile.spread+.032f,profile.height,-.15f};
+        if(morphology::chestWeight(peak,i,8)<.999f||morphology::chestWeight(peak,i,-8)>.98f)return 34;
+        secondary::Rig rig;
+        for(bool female:{true,false}){
+            auto small=rig.chest(peak,1,female,i,8),large=rig.chest(peak,6,female,i,8);
+            if(large.z>=small.z)return 35;
+        }
+    }
+    auto shape=[](int bone,Vec p,int muscle,int fat){
+        return anatomy::rest(bone,morphology::compose(bone,anatomy::local(bone,p),muscle,fat));
+    };
+    for(int muscle:{-10,0,10})for(int fat:{-10,0,10}){
+        auto seam=[&](int a,int b,Vec p){
+            Vec d=blank::sub(shape(a,p,muscle,fat),shape(b,p,muscle,fat));
+            return lowpoly::dot(d,d)<1.e-8f;
+        };
+        if(!seam(4,33,{2,20,-2})||!seam(33,36,{2,16,1})||!seam(15,16,{4,23,-1}))return 36;
+    }
+    Vec belly{2,20,-2},shoulder{5,27,1};
+    if(shape(4,belly,0,10).z>=-4||shape(4,belly,-10,-10).x>=2||
+       shape(15,shoulder,10,0).x<=5||shape(4,belly,0,0).z!=-2)return 37;
+    std::cout<<"Body composition, chest profiles, seams and v5 migration passed\n";
     std::cout<<"Single parts, centered eyes and workshop layout passed\n";
     std::cout<<"Eye isolation, iris masks, reflection and model persistence passed\n";
     std::cout<<"Character Studio migration, races, physics and state bindings passed\n";

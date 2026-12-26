@@ -1,5 +1,6 @@
 #pragma once
 #include "Appearance.h"
+#include "Morphology.h"
 
 namespace edw::secondary {
 // V68 Default Girl main.animation.json: Hair_Physics and parallel0.
@@ -183,14 +184,14 @@ struct Rig {
         Vec d=recoil;d.y+=stepLag*std::clamp(q.x/1.2f,-1.f,1.f);
         return blank::add(shaped,blank::mul(d,w));
     }
-    Vec chest(Vec p,int size,bool female)const{
+    Vec chest(Vec p,int size,bool female,int type=0,int gap=0)const{
         if(p.z>=0||(!female&&!size))return p;
-        // Broad elliptical base with a rounded apex and gradual upper slope.
-        float u=(std::abs(p.x)-.091f)/.145f;
-        float v=(p.y-.066f)/(p.y<.066f?.151f:.188f);
-        float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(-p.z/.092f);
-        if(w==0)return p;
-        float volume=w*.016f*size;
+        auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
+        float u=(std::abs(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
+        float w=morphology::chestWeight(p,type,gap);
+        float base=female&&(type||gap)?.022f:0;
+        float volume=w*.016f*size+base*(w-morphology::chestWeight(p,0,0));
+        if(w==0&&volume==0)return p;
         p.z-=volume;
         p.x+=volume*.24f*u*(p.x<0?-1.f:1.f)*anatomy::ease(std::abs(p.x)/.055f);
         // Same bind-space coordinates for skin, fitted clothing and catalog tops.

@@ -1,5 +1,6 @@
 #pragma once
 #include "Identity.h"
+#include "Morphology.h"
 #include <map>
 #include <iomanip>
 #include <sstream>
@@ -32,7 +33,8 @@ struct Layer {
     size_t iris=0;
     int irisRGB=-1;
     bool mirror=false,blink=true,glint=true;
-    void reset(){x=y=z=angle=rx=ry=0;scale=1;}
+    int eyeDistance=0;
+    void reset(){eyeDistance=0;x=y=z=angle=rx=ry=0;scale=1;}
     bool operator==(const Layer&)const=default;
 };
 struct Transform {
@@ -44,7 +46,7 @@ inline constexpr const char* anatomy[]={"ROOT / TODO","CABEZA","CUERPO","BRAZO D
 inline constexpr size_t actionCount=14;
 struct Extras {
     std::array<size_t,actionCount> actions{};
-    int glutes=0;
+    int glutes=0,muscle=0,fat=0,chestType=0,chestGap=0;
     std::string race;
     int skin=-1;
     std::vector<Layer> layers;
@@ -96,19 +98,20 @@ inline bool same(const Snapshot& a,const Snapshot& b){
 inline bool writeModel(std::ostream& out,const Snapshot& m){
     auto& e=m.extra;
     if(e.race.size()>256||e.layers.size()>256)return false;
-    out<<"EDW_MODEL_5 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
+    out<<"EDW_MODEL_6 "<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
     if(!appearance::write(out,m.look))return false;
     identity::write(out,m.identity);
     out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<' '<<e.glutes;
     for(auto id:e.actions)out<<' '<<id;
+    out<<' '<<e.muscle<<' '<<e.fat<<' '<<e.chestType<<' '<<e.chestGap;
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
-    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<' '<<l.side<<' '<<l.iris<<' '<<l.irisRGB<<' '<<l.mirror<<' '<<l.blink<<' '<<l.glint<<'\n';
+    for(auto& l:e.layers)out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<' '<<l.side<<' '<<l.iris<<' '<<l.irisRGB<<' '<<l.mirror<<' '<<l.blink<<' '<<l.glint<<' '<<l.eyeDistance<<'\n';
     return bool(out);
 }
 inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& bank){
     Snapshot m;std::string tag;size_t n;auto& e=m.extra;
-    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2"&&tag!="EDW_MODEL_3"&&tag!="EDW_MODEL_4"&&tag!="EDW_MODEL_5")||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
+    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2"&&tag!="EDW_MODEL_3"&&tag!="EDW_MODEL_4"&&tag!="EDW_MODEL_5"&&tag!="EDW_MODEL_6")||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
     if(!appearance::read(in,m.look)||!identity::read(in,m.identity,bank))return false;
     if(tag!="EDW_MODEL_1"){
         if(!(in>>e.rgb>>e.chest>>e.eyeY>>e.eyeGap>>e.eyeSize>>e.blink>>e.glint)||e.rgb< -1||e.rgb>0xffffff||e.chest<0||e.chest>6)return false;
@@ -116,14 +119,17 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         if(more>>std::ws&&!more.eof()){
             if(!(more>>e.hairTone>>e.legs>>e.eyeTint)||e.hairTone< -1||e.hairTone>11||e.legs<0||e.legs>3)return false;
         }
-        if((tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5")&&(!(more>>e.hairRGB>>e.eyeRGB>>e.clothRGB)||e.hairRGB< -1||e.hairRGB>0xffffff||e.eyeRGB< -1||e.eyeRGB>0xffffff||e.clothRGB< -1||e.clothRGB>0xffffff))return false;
-        if(tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5"){
+        if((tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||(tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6"))&&(!(more>>e.hairRGB>>e.eyeRGB>>e.clothRGB)||e.hairRGB< -1||e.hairRGB>0xffffff||e.eyeRGB< -1||e.eyeRGB>0xffffff||e.clothRGB< -1||e.clothRGB>0xffffff))return false;
+        if(tag=="EDW_MODEL_4"||(tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6")){
             if(!(more>>e.glutes)||e.glutes<0||e.glutes>6)return false;
             for(auto& id:e.actions){
                 if(!(more>>id))return false;
                 if(id>bank.motions.size())id=0;
             }
         }
+        if(tag=="EDW_MODEL_6"&&(!(more>>e.muscle>>e.fat>>e.chestType>>e.chestGap)||
+            e.muscle< -10||e.muscle>10||e.fat< -10||e.fat>10||e.chestType<0||
+            e.chestType>=morphology::count||e.chestGap< -8||e.chestGap>8))return false;
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
             float& v=b.values[j];
@@ -135,13 +141,14 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         if(!(in>>l.face>>l.slot>>l.choice>>l.tint>>l.x>>l.y>>l.z>>l.scale>>l.angle)||!l.choice||l.tint>8)return false;
         if(l.face?(l.slot>=identity::faceSlots||l.choice>bank.faces[l.slot].size()):(l.slot>=identity::partSlots||l.choice>bank.parts[l.slot].size()))return false;
         if(tag!="EDW_MODEL_1"&&(!(in>>l.rx>>l.ry>>l.anchor>>l.skin)||l.anchor<0||l.anchor>6))return false;
-        if((tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5")&&(!(in>>l.customRGB)||l.customRGB< -1||l.customRGB>0xffffff))return false;
-        if(tag=="EDW_MODEL_5"&&(!(in>>l.side>>l.iris>>l.irisRGB>>l.mirror>>l.blink>>l.glint)||
+        if((tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||(tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6"))&&(!(in>>l.customRGB)||l.customRGB< -1||l.customRGB>0xffffff))return false;
+        if((tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6")&&(!(in>>l.side>>l.iris>>l.irisRGB>>l.mirror>>l.blink>>l.glint)||
             l.side< -1||l.side>1||l.iris>bank.faces[1].size()||l.irisRGB< -1||l.irisRGB>0xffffff||
             (l.side&&!pairedSlot(l.face,l.slot))||(l.iris&&(!l.face||l.slot!=0))))return false;
+        if(tag=="EDW_MODEL_6"&&(!(in>>l.eyeDistance)||l.eyeDistance< -10||l.eyeDistance>10))return false;
         for(float v:{l.x,l.y,l.z,l.scale,l.angle,l.rx,l.ry})if(!std::isfinite(v)||std::abs(v)>360)return false;
         if(l.scale<.05f||l.scale>5||std::max({std::abs(l.x),std::abs(l.y),std::abs(l.z)})>4)return false;
-        if(tag!="EDW_MODEL_5"&&l.face&&l.slot<2){l.blink=e.blink;l.glint=e.glint;}
+        if(tag!="EDW_MODEL_5"&&tag!="EDW_MODEL_6"&&l.face&&l.slot<2){l.blink=e.blink;l.glint=e.glint;}
         e.layers.push_back(l);
     }
     model=std::move(m);return true;
