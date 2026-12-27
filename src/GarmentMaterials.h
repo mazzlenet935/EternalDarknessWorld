@@ -38,6 +38,17 @@ inline const char* shapeName(Shape s){switch(s){case Cloth:return "TELA / FLEXIB
 struct DrapeProfile {
     Vec waist{3.0f,2.0f,2.0f},hip{4.0f,2.9f,3.0f}; // width, front, rear
     float height=1.f,beltRear=0.f;
+    static constexpr int sectors=32;
+    std::array<float,sectors> waistArc{},hipArc{};
+    bool directional=false;
+    float radial(float angle,float y)const{
+        float drop=std::max(0.f,19.65f-(y+.2f)/height+.2f);
+        if(!directional){auto r=radius(y);float x=std::sin(angle),z=std::cos(angle),rz=z>=0?r.z:r.y;return 1.f/std::hypot(x/r.x,z/rz);}
+        float index=(angle/6.2831853f+.5f)*sectors;index-=std::floor(index/sectors)*sectors;
+        int i=int(index),j=(i+1)%sectors;float t=index-i;
+        float w=waistArc[i]+(waistArc[j]-waistArc[i])*t,h=hipArc[i]+(hipArc[j]-hipArc[i])*t;
+        return w+(h-w)*std::min(1.f,drop/2.4f)+.055f*std::min(13.f,drop);
+    }
     Vec radius(float y)const{
         float drop=std::max(0.f,19.65f-(y+.2f)/height+.2f);
         float t=std::min(1.f,drop/3.4f),flare=std::min(drop,13.f);
@@ -47,8 +58,8 @@ struct DrapeProfile {
     Vec skirt(Vec p)const{
         float y=(p.y+.2f)/height-.2f;
         if(y>=19.65f)return p;
-        auto r=radius(p.y);float z=p.z>=0?r.z:r.y;
-        float e=std::hypot(p.x/std::max(.1f,r.x),p.z/std::max(.1f,z));
+        float minRadius=radial(std::atan2(p.x,p.z),p.y);
+        float e=std::hypot(p.x,p.z)/std::max(.1f,minRadius);
         if(e<1.f&&e>1.e-5f){float w=std::clamp((19.65f-y)/.75f,0.f,1.f);w=w*w*(3.f-2.f*w);float expand=1.f+(1.f/e-1.f)*w;p.x*=expand;p.z*=expand;}
         return p;
     }
@@ -62,10 +73,19 @@ struct DrapeProfile {
         }
         float side=std::abs(p.x)/(r.x+.20f);
         float wall=side<1.f?(r.z+.18f)*std::sqrt(std::max(0.f,1.f-side*side)):0.f;
+        if(directional){
+            // Curved cross-section, not a full-width tunnel. Iterate the
+            // angle of the rear point to find the local radial envelope.
+            auto row=skirtPresent?p.y:std::max(p.y,(16.4f+.2f)*height-.2f);
+            float a=std::atan2(p.x,std::max(.1f,wall));
+            for(int i=0;i<3;++i){float rad=radial(a,row)+.18f;wall=std::sqrt(std::max(0.f,rad*rad-p.x*p.x));a=std::atan2(p.x,std::max(.01f,wall));}
+        }
         // Include the measured belt/jewel envelope, with soft vertical edges.
         float beltWeight=std::clamp(1.f-std::max(0.f,std::abs(y-20.05f)-.65f)/1.2f,0.f,1.f);
         beltWeight=beltWeight*beltWeight*(3.f-2.f*beltWeight);
-        if(std::abs(p.x)<waist.x+.5f)wall=std::max(wall,beltRear*beltWeight+wall*(1-beltWeight));
+        float beltSide=std::abs(p.x)/std::max(.1f,waist.x+.25f);
+        float bowl=beltRear*std::sqrt(std::max(0.f,1.f-beltSide*beltSide));
+        wall=std::max(wall,bowl*beltWeight+wall*(1-beltWeight));
         return wall;
     }
 };

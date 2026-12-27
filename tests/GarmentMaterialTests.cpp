@@ -1,5 +1,6 @@
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
+#include "ClothPhysics.h"
 #include "CreatorUI.h"
 #include <iostream>
 #include <set>
@@ -67,6 +68,7 @@ int main(int argc,char** argv){
             auto mesh=original::fit(p,body,true,false,true);std::set<std::array<int,3>> anchors;size_t gems=0,gold=0;
             for(auto& t:mesh)if(t.rigidDetail){auto a=anatomy::rest(t.bone,t.detailAnchor);anchors.insert({int(a.x*100),int(a.y*100),int(a.z*100)});gems+=t.materialPreset==11;gold+=t.materialPreset==10;}
             if(anchors.size()!=size_t(slot==14?1:2)||gems<10||gold<30){std::cerr<<p.name<<" anchors "<<anchors.size()<<" gems "<<gems<<" gold "<<gold<<"\n";return 11;}
+            if(slot==14)for(auto& f:mesh)if(f.rigidDetail)for(auto v:f.points)if(anatomy::rest(f.bone,v).z>=0)return 43;
             if(slot!=13)for(auto a:anchors){float d=0;if(!original::shellDepth(mesh,a[0]/100.f,a[1]/100.f,a[2]<0?-1.f:1.f,d)||std::abs(d-std::abs(a[2]/100.f))>.15f)return 12;}
         }
         // Equipment-dependent crest: never generate the hidden rear jewel,
@@ -115,21 +117,22 @@ int main(int argc,char** argv){
             auto r=expanded.radius(y);
             if(r.x<last.x-1.e-5f||r.y<last.y-1.e-5f||r.z<last.z-1.e-5f)return 25;
             auto v=expanded.skirt({0,y,.5f});
-            if(y<18.85f&&v.z<r.z-.001f)return 26;last=r;
+            if(y<18.85f&&v.z<expanded.radial(0,y)-.001f)return 26;last=r;
         }
         size_t collisionSamples=0;
         for(auto& f:body)if(f.bone==33||f.bone==36||f.bone==39)for(auto v:f.points){
             auto raw=anatomy::rest(f.bone,v);if(raw.y<14.f||raw.y>18.8f)continue;
             auto p=appearance::deform(anatomy::rest(f.bone,morphology::compose(f.bone,secondary::gluteVolume(v,f.bone,10),0,6)),broad);
             auto r=expanded.radius(p.y);
-            if(std::hypot(p.x/r.x,p.z/(p.z>=0?r.z:r.y))>1.001f)return 32;
+            if(std::hypot(p.x,p.z)>expanded.radial(std::atan2(p.x,p.z),p.y)+.001f)return 32;
             ++collisionSamples;
         }
         if(collisionSamples<100)return 33;
         expanded.beltRear=expanded.waist.z+1.2f;
         if(expanded.rearWall({0,20.05f,0},true)<expanded.beltRear-.001f)return 27;
         auto wall=expanded.rearWall({0,15,0},true);
-        if(wall<expanded.radius(15).z)return 28;
+        if(wall<expanded.radial(0,15))return 28;
+        if(expanded.rearWall({expanded.waist.x*.9f,20.05f,0},true)>=expanded.rearWall({0,20.05f,0},true)-.1f)return 34;
         materials::DrapeFrame frame{{.3f,.4f,.5f},{0,0,.05f},{0,.06f,0},{-.04f,0,0}};
         Vec test{2,16,4};if(distance(test,frame.toLocal(frame.toWorld(test)))>.0001f)return 29;
         // Jump / fall produces a distinct drape without moving the shoulder pin.
@@ -141,6 +144,32 @@ int main(int argc,char** argv){
         for(auto& f:h)if(!f.channel&&f.bone==10)for(auto v:f.points){auto q=anatomy::rest(f.bone,v);widths[q.y]=std::max(widths[q.y],std::abs(q.x));}
         bool descending=false;float prevWidth=0;
         for(auto [y,x]:widths){if(x<prevWidth-.03f)descending=true;if(descending&&x>prevWidth+.03f)return 31;prevWidth=x;}
+        // Real meshes build small, shared physical lattices. Metal edge
+        // samples are more rigid than the wool in the middle of the cape.
+        cloth::Patch cp,sp;
+        if(!cp.build(capePart,cape,1,false)||cp.nodes.size()>110)return 35;
+        auto& skirtPart=part(3,"CORAZON UMBRIO - FALDON");auto skirtMesh=original::fit(skirtPart,body,true);
+        if(!sp.build(skirtPart,skirtMesh,1,true)||sp.nodes.size()>110)return 36;
+        float low=1,high=0;for(auto& n:cp.nodes){low=std::min(low,n.rigid);high=std::max(high,n.rigid);}
+        if(low>=high||high<.95f)return 37;
+        // A fast movement cannot tunnel through a thin obstacle even if the
+        // starting and ending samples are outside it.
+        auto obstacle=[](Vec p){return p.z>.10f&&p.z<.165f;};
+        auto hit=cloth::sweep({0,0,0},{0,0,.28f},obstacle);
+        if(!hit.hit||hit.p.z>.101f)return 38;
+        auto passthrough=[](Vec,Vec p){return p;};auto clear=[](Vec){return false;};
+        auto target=[](Vec p){return blank::mul(p,.046f);};
+        cp.step(0,target,passthrough,clear);
+        Vec pinBefore=cp.nodes.front().pos;
+        for(int tick=1;tick<20;++tick){
+            auto moving=[&](Vec p){auto q=target(p);q.x+=tick*.006f;return q;};
+            cp.step(tick/60.f,moving,passthrough,clear);
+        }
+        if(distance(cp.nodes.front().pos,cp.nodes.front().target)>.001f)return 39;
+        if(distance(cp.nodes.front().pos,pinBefore)<.05f)return 40;
+        float maxLag=0;for(auto& n:cp.nodes)if(!n.pin)maxLag=std::max(maxLag,distance(n.pos,n.target));
+        if(maxLag<.005f||maxLag>.36f)return 41;
+        for(auto& e:cp.links)if(e.rest>.025f&&distance(cp.nodes[e.a].pos,cp.nodes[e.b].pos)>e.rest*1.65f)return 42;
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);

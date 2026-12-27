@@ -165,12 +165,15 @@ inline bool shellDepth(const std::vector<Triangle>& shell,float x,float y,float 
     }return found;
 }
 inline void mountedHeart(Builder& b,const std::vector<Triangle>& shell,int bone,float x,float y,float size,float direction,float extra=0){
-    float center=0;if(!shellDepth(shell,x,y,direction,center))return;
+    float center=0;if(!shellDepth(shell,x,y,direction,center)||center<=0)return;
     // A fitted metal seat starts on the actual plate, not the deepest
     // unrelated vertex of the chest/hips. Gem remains a rigid faceted solid.
     float top=center,low=center;
     for(float dx:{-1.f,-.5f,0.f,.5f,1.f})for(float dy:{-.9f,-.45f,0.f,.45f,.9f}){float d;
-        if(shellDepth(shell,x+dx*size,y+dy*size,direction,d)){top=std::max(top,d);low=std::min(low,d);}}
+        if(shellDepth(shell,x+dx*size,y+dy*size,direction,d)&&d>0){top=std::max(top,d);low=std::min(low,d);}}
+    // A missing front edge can expose the opposite shell during sampling.
+    // The mount may enter the plate, never tunnel through the entire torso.
+    low=std::max({low,center-.62f,.28f});
     float base=top+.015f+extra;
     size_t first=b.part.triangles.size();
     solidHeart(b,bone,{x,y,direction*base},size,direction,base-low+.23f);
@@ -185,8 +188,8 @@ struct SkirtShape {
         float blend=std::min(1.f,t/.42f);
         // Take the widest hip section as a minimum; gravity continues the
         // fall almost vertically, rather than making a second bulging hip.
-        float rx=wx+(hx-wx)*blend+1.05f*t+extra;
-        float rz=wz+(hz-wz)*blend+.65f*t+extra;
+        float rx=wx+(hx-wx)*blend+.70f*t+extra;
+        float rz=wz+(hz-wz)*blend+.42f*t+extra;
         return {rx*std::sin(a),19.65f-8.0f*t,rz*std::cos(a)};
     }
 };
@@ -218,19 +221,33 @@ inline materials::DrapeProfile drapeProfile(const lowpoly::Mesh& body,const appe
         else extent.y=std::max(extent.y,-q.z*1.07f+.35f);
     }
     d.hip={std::max(d.waist.x,d.hip.x),std::max(d.waist.y,d.hip.y),std::max(d.waist.z,d.hip.z)};
-    // Fit the elliptical cross-section, not only its independent maxima.
-    // Increase the shared waist/hip dimensions rather than creating a
-    // local bulge where a single glute or thigh protrudes.
+    // Fit independent angular sectors to the actual anatomy. A wide rear
+    // hip does not inflate the front and lateral radius of the whole skirt.
+    for(int i=0;i<d.sectors;++i){
+        float a=(float(i)/d.sectors-.5f)*2*pi,x=std::sin(a),z=std::cos(a);
+        auto radius=[&](Vec r){return 1.f/std::hypot(x/r.x,z/(z>=0?r.z:r.y));};
+        d.waistArc[i]=radius(d.waist)*.96f;d.hipArc[i]=std::max(d.waistArc[i],radius(d.hip)*.88f);
+    }
+    d.directional=true;
     for(auto q:samples){
         float drop=19.65f-(q.y+.2f)/d.height+.2f;
-        if(drop<.25f)continue;
-        auto r=d.radius(q.y);float z=q.z>=0?r.z:r.y;
-        float e=std::hypot(q.x/std::max(.1f,r.x),q.z/std::max(.1f,z));
-        if(e<=.96f)continue;
-        float factor=e/.96f,t=std::min(1.f,drop/3.4f);
-        Vec increase{r.x*(factor-1),r.y*(factor-1),r.z*(factor-1)};
-        if(t<.30f){d.waist=blank::add(d.waist,increase);d.hip=blank::add(d.hip,increase);}
-        else d.hip=blank::add(d.hip,blank::mul(increase,1.f/t));
+        if(drop<.15f)continue;
+        float angle=std::atan2(q.x,q.z),index=(angle/(2*pi)+.5f)*d.sectors;
+        int bin=int(std::floor(index));
+        for(int j=-1;j<=2;++j){
+            int i=(bin+j+d.sectors)%d.sectors;float dist=std::abs(index-(bin+j));
+            float needed=std::hypot(q.x,q.z)+.17f-.12f*std::max(0.f,dist-1.f);
+            float t=std::min(1.f,drop/2.4f),flare=.055f*drop;
+            if(t<.28f){d.waistArc[i]=std::max(d.waistArc[i],needed-flare);d.hipArc[i]=std::max(d.hipArc[i],d.waistArc[i]);}
+            else d.hipArc[i]=std::max(d.hipArc[i],d.waistArc[i]+(needed-flare-d.waistArc[i])/t);
+        }
+    }
+    // Gentle transitions between neighboring sectors, preserving clearance.
+    auto wArc=d.waistArc,hArc=d.hipArc;
+    for(int i=0;i<d.sectors;++i){
+        int l=(i+d.sectors-1)%d.sectors,r=(i+1)%d.sectors;
+        d.waistArc[i]=std::max(wArc[i],(wArc[l]+2*wArc[i]+wArc[r])*.25f);
+        d.hipArc[i]=std::max({hArc[i],(hArc[l]+2*hArc[i]+hArc[r])*.25f,d.waistArc[i]});
     }
     return d;
 }
@@ -244,7 +261,9 @@ inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under
     };
     for(int i=0;i<36;++i)for(int r=0;r<8;++r){
         float a=2*pi*i/36,z=2*pi*(i+1)/36,t=r*.12f,u=(r+1)*.12f;
+        size_t first=b.part.triangles.size();
         quad(ring(a,t,-.09f),ring(z,t,-.09f),ring(z,u,-.09f),ring(a,u,-.09f),blank::mul(p.garmentColor,.65f),0);
+        for(size_t j=first;j<b.part.triangles.size();++j)b.part.triangles[j].materialPreset=8;
     }
     // Long articulated panels: constant-depth seams, a continuous silhouette,
     // narrow gold edges and shallow overlapping lame joints.
@@ -481,7 +500,7 @@ inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool u
     for(int j=0;j<cols;++j)for(int k=0;k<rows;++k){
         size_t first=b.part.triangles.size();bool edge=j==0||j==cols-1;
         b.quad(4,point(j,k),point(j+1,k),point(j+1,k+1),point(j,k+1),edge?gold:p.garmentColor);
-        if(edge)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=8;}
+        if(edge)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=10;}
     }
     // Seat and jewel are a single rigid assembly embedded in the true
     // chest shell. The fabric's corners meet the same surface, behind them.
