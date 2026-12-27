@@ -1,0 +1,77 @@
+#include "AssetLibrary.h"
+#include "OriginalParts.h"
+#include "CreatorUI.h"
+#include <iostream>
+#include <set>
+using namespace edw;
+static float ray(Vec o,Vec d,const identity::Triangle& t){
+    Vec a=anatomy::rest(t.bone,t.points[0]),b=anatomy::rest(t.bone,t.points[1]),c=anatomy::rest(t.bone,t.points[2]);
+    Vec e=blank::sub(b,a),f=blank::sub(c,a),p=lowpoly::cross(d,f);
+    float det=lowpoly::dot(e,p);if(std::abs(det)<1.e-7f)return -1;
+    Vec s=blank::sub(o,a);float u=lowpoly::dot(s,p)/det;if(u<-.00001f||u>1.00001f)return -1;
+    auto q=lowpoly::cross(s,e);float v=lowpoly::dot(d,q)/det;if(v<-.00001f||u+v>1.00001f)return -1;
+    return lowpoly::dot(f,q)/det;
+}
+static float distance(Vec a,Vec b){auto d=blank::sub(a,b);return std::sqrt(lowpoly::dot(d,d));}
+int main(int argc,char** argv){
+    if(argc!=2)return 1;
+    std::filesystem::path root=argv[1];
+    identity::Catalog bank(root/"assets/identity");library::Catalog lib;lib.rememberBank(bank);
+    original::append(bank);original::appendExpansion(bank);original::appendHeraldry(bank);original::appendTailoring(bank);
+    lib.refresh(root,bank);std::set<size_t> ids;
+    for(auto& e:lib.entries)if(e.category==library::Fabrics&&e.preview==library::Preview::Material)ids.insert(e.index);
+    if(ids.size()!=materials::count-1||!std::filesystem::exists(lib.folder(library::Fabrics)))return 2;
+    for(int i=1;i<materials::count;++i){auto p=materials::get(i);if(p.mass<=0||p.flexibility<0||p.flexibility>1||p.wind<0||p.wind>1||!ids.contains(i))return 3;}
+    if(materials::flutter(materials::get(1))<=materials::flutter(materials::get(4))||materials::flutter(materials::get(3))!=0)return 4;
+    Vec pin{2,29.15f,3},hem{2,4.65f,5},wind{2,0,2},lag{.01f,0,.01f};
+    if(distance(pin,materials::capePoint(pin,wind,lag,1,materials::get(8)))>1.e-6f||distance(hem,materials::capePoint(hem,wind,lag,1,materials::get(3)))>1.e-6f)return 5;
+    if(distance(hem,materials::capePoint(hem,wind,lag,1,materials::get(8)))<.1f||
+       distance(materials::capePoint(hem,wind,lag,1,materials::get(8)),materials::capePoint(hem,wind,lag,2,materials::get(8)))<.01f)return 6;
+    // Check continuity and bound stretching along a longitudinal strip.
+    Vec prev=pin;
+    for(int i=1;i<=100;++i){Vec p=blank::mix(pin,hem,i/100.f),q=materials::capePoint(p,wind,lag,1,materials::get(8));if(distance(prev,q)>.36f)return 7;prev=q;}
+    auto part=[&](size_t slot,const char* n)->const identity::Part&{for(auto& p:bank.parts[slot])if(p.name==n)return p;throw std::runtime_error(n);};
+    for(auto sex:{"male","female"}){
+        auto body=lowpoly::load(root/"assets/lowpoly"/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
+        auto h=original::fit(part(8,"CORAZON UMBRIO - CAPUCHA"),body,true);
+        // Check head vertices in the enclosed rear/side sector against the
+        // actual hood surface, rather than relying only on its bounding box.
+        size_t tested=0;float minGap=100;
+        for(auto& t:body)if(t.bone==10)for(auto v:t.points){
+            Vec p=anatomy::rest(10,v),o{0,p.y,-.60f},d=blank::sub(p,o);float angle=std::abs(std::atan2(d.x,d.z));
+            if(angle>1.85f||p.y<31.35f||distance(p,o)<.1f)continue;
+            d=lowpoly::unit(d);float outer=-1;for(auto& f:h)outer=std::max(outer,ray(o,d,f));
+            float gap=outer-distance(p,o);if(gap<.05f){std::cerr<<"hood gap "<<sex<<" at "<<p.x<<","<<p.y<<","<<p.z<<" = "<<gap<<"\n";return 8;}minGap=std::min(minGap,gap);++tested;
+        }
+        // Crown covers the forehead line continuously across its width.
+        for(float x:{-1.f,-.5f,0.f,.5f,1.f}){bool hit=false;for(auto& f:h)hit|=ray({x,36.f,-1.5f},{0,1,0},f)>0;if(!hit)return 9;}
+        if(tested<100)return 10;
+        // The crown and the covered skull use exactly the same head transform.
+        // Re-run radial enclosure at the user's example cranial scale .65/.70/1.
+        appearance::Appearance app;creator::Extras edit;edit.body[1].values[6]=.65f;edit.body[1].values[7]=.70f;
+        auto matrices=appearance::transforms(blank::Pose{},app);creator::applyRig(matrices,edit,app);
+        std::vector<identity::Triangle> posed;
+        auto posedAt=[&](Vec p){return appearance::point(matrices,10,anatomy::local(10,p),app);};
+        for(auto& t:h)if(t.bone==10&&lowpoly::vertexBone(t.bone,t.joints[1])==10&&lowpoly::vertexBone(t.bone,t.joints[2])==10){
+            auto q=t;for(int j=0;j<3;++j)q.points[j]=anatomy::local(10,posedAt(anatomy::rest(10,t.points[j])));posed.push_back(q);}
+        size_t scaled=0;
+        for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto p=anatomy::rest(10,v);Vec o{0,p.y,-.6f};auto d=blank::sub(p,o);
+            if(std::abs(std::atan2(d.x,d.z))>1.7f||p.y<32.0f||distance(p,o)<.1f)continue;
+            auto po=posedAt(o),pp=posedAt(p);auto dir=lowpoly::unit(blank::sub(pp,po));float outer=-1;
+            for(auto& f:posed)outer=std::max(outer,ray(po,dir,f));
+            if(outer-distance(pp,po)<.001f)return 15;++scaled;
+        }if(scaled<100)return 16;
+
+        for(auto slot:{0,14,13}){
+            auto& p=part(slot,slot==0?"CORAZON UMBRIO - PETO":slot==14?"CORAZON UMBRIO - CINTURON":"CORAZON UMBRIO - CAPA");
+            auto mesh=original::fit(p,body,true);std::set<std::array<int,3>> anchors;size_t gems=0,gold=0;
+            for(auto& t:mesh)if(t.rigidDetail){auto a=anatomy::rest(t.bone,t.detailAnchor);anchors.insert({int(a.x*100),int(a.y*100),int(a.z*100)});gems+=t.materialPreset==11;gold+=t.materialPreset==10;}
+            if(anchors.size()!=size_t(slot==14?1:2)||gems<10||gold<30){std::cerr<<p.name<<" anchors "<<anchors.size()<<" gems "<<gems<<" gold "<<gold<<"\n";return 11;}
+            if(slot!=13)for(auto a:anchors){float d=0;if(!original::shellDepth(mesh,a[0]/100.f,a[1]/100.f,a[2]<0?-1.f:1.f,d)||std::abs(d-std::abs(a[2]/100.f))>.15f)return 12;}
+        }
+        std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, all 5 jewel mounts verified\n";
+    }
+    creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);
+    std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].secondaryMaterial!=11)return 14;
+    std::cout<<"Material catalog, rigid presets, silk/leather response, pinned cape and new material IDs passed\n";
+}

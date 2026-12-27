@@ -18,7 +18,7 @@ struct Reader {
 };
 struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
-struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};unsigned char channel=0;std::array<Vec,3> shellOffset{};bool rigidDetail=false;Vec detailAnchor{};size_t skinSource=size_t(-1);};
+struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};unsigned char channel=0;std::array<Vec,3> shellOffset{};bool rigidDetail=false;Vec detailAnchor{};size_t skinSource=size_t(-1);unsigned char materialPreset=0;};
 struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};bool mpm=false,replacesLegs=false,useSkin=false;int ysmTail=0;bool alignedWing=false;int materialPrimary=0,materialSecondary=0;};
 inline bool armor(const Part& p){return p.name.starts_with("SOMBRA CARMESI - ")||p.name.starts_with("VIGILIA OBSIDIANA - ")||p.name.starts_with("CORAZON UMBRIO - ");}
 // Logical armor sockets intentionally share the old physical banks. This

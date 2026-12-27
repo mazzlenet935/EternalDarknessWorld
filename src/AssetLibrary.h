@@ -1,5 +1,6 @@
 #pragma once
 #include "Identity.h"
+#include "GarmentMaterials.h"
 #include "ItemArchitecture.h"
 #include <cctype>
 #include <system_error>
@@ -17,9 +18,9 @@
 #endif
 namespace edw::library {
 namespace fs=std::filesystem;
-enum Category : size_t { All, Bodies, Hair, Face, Clothes, Accessories, Equipment, Animations, Sounds, Textures, Materials, Particles, WorldAssets, Models, Other, Items, Review, Armor, Count };
-inline constexpr const char* labels[]={"TODO","CUERPOS","CABELLO","ROSTRO","VESTIMENTA","ACCESORIOS","EQUIPO","ANIMACIONES","SONIDOS","TEXTURAS","MATERIALES","PARTICULAS","MUNDO","MODELOS","OTROS","ITEMS","REVISION","ARMADURA"};
-inline constexpr const char* folders[]={"","cuerpos","cabello","rostro","vestimenta","accesorios","equipo","animaciones","sonidos","texturas","materiales","particulas","mundo","modelos","otros","items","revision","armadura"};
+enum Category : size_t { All, Bodies, Hair, Face, Clothes, Accessories, Equipment, Animations, Sounds, Textures, Materials, Particles, WorldAssets, Models, Other, Items, Review, Armor, Fabrics, Count };
+inline constexpr const char* labels[]={"TODO","CUERPOS","CABELLO","ROSTRO","VESTIMENTA","ACCESORIOS","EQUIPO","ANIMACIONES","SONIDOS","TEXTURAS","MATERIALES","PARTICULAS","MUNDO","MODELOS","OTROS","ITEMS","REVISION","ARMADURA","TELAS Y MATERIALES"};
+inline constexpr const char* folders[]={"","cuerpos","cabello","rostro","vestimenta","accesorios","equipo","animaciones","sonidos","texturas","materiales","particulas","mundo","modelos","otros","items","revision","armadura","telas y materiales"};
 inline std::string lower(std::string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
 inline std::string nameOf(const fs::path& p){auto s=p.u8string();return {s.begin(),s.end()};}
 inline Category classify(const fs::path& relative){
@@ -35,7 +36,7 @@ inline Category classify(const fs::path& relative){
     if(e==".mtl"||e==".mat")return Materials;
     return Other;
 }
-enum class Preview { None, Body, Hair, Cloth, Face, Part, Motion, Voice, Item };
+enum class Preview { None, Body, Hair, Cloth, Face, Part, Motion, Voice, Item, Material };
 struct Entry {
     Category category;
     std::string name,group,origin;
@@ -247,6 +248,7 @@ public:
         for(size_t i=0;i<c.motions.size();++i)
             add(Animations,c.motions[i].name,"CLIP DE ANIMACION","BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
         for(size_t i=0;i<c.voices.size();++i)for(size_t j=0;j<3;++j){const char* types[]={"MAGIA","ATAQUE","VISTA PREVIA"};add(Sounds,c.voices[i].name+" / "+types[j],"VOZ","BANCO",bank/"voices.edb",false,Preview::Voice,j,i);}
+        for(int i=1;i<materials::count;++i)add(Fabrics,materials::get(i).name,materials::shapeName(materials::get(i).shape),"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
         for(int i=0;i<items::Count;++i)add(Items,items::catalog[i].name,items::rarityName(items::catalog[i].rarity),"RPG",game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
         for(const auto* n:{"character.jpg","backpack.jpg","physical.jpg","chi.jpg","resources.jpg","elemental.jpg","advanced.jpg","items.jpg","status-icons.png"})add(Textures,n,"HUD RPG","ARCHIVO",game/"assets"/"rpg"/n,true);
         for(const auto* f:{"faces.edb","parts.edb","motions.edb","extended.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);

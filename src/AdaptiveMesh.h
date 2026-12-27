@@ -105,11 +105,11 @@ struct Coverage{
     }
 };
 
-inline std::array<int,5> surfaceMaterial(const lowpoly::Triangle& t){
+inline std::array<int,6> surfaceMaterial(const lowpoly::Triangle& t){
     return {int(t.region),int(t.shade*4096),0,0,0};
 }
-inline std::array<int,5> surfaceMaterial(const identity::Triangle& t){
-    return {int(t.channel),int(t.color.x*4096),int(t.color.y*4096),int(t.color.z*4096),int(t.rigidDetail)};
+inline std::array<int,6> surfaceMaterial(const identity::Triangle& t){
+    return {int(t.channel),int(t.color.x*4096),int(t.color.y*4096),int(t.color.z*4096),int(t.rigidDetail),int(t.materialPreset)};
 }
 inline bool rigidDetail(const lowpoly::Triangle&){return false;}
 inline bool rigidDetail(const identity::Triangle& t){return t.rigidDetail;}

@@ -17,7 +17,9 @@ float4 PS(P p):SV_TARGET {
   if(p.mat>=1000.5){
     // Fine material grain is suppressed when smaller than a screen pixel.
     int fabric=(int)p.mat-1000;
-    if(fabric!=3){
+    if(fabric==11||fabric==15){
+      // Polished gemstone faces are shaded in geometry. No cloth grain.
+    }else if(fabric!=3&&fabric!=10&&fabric!=12){
       float scale=fabric==1?155.0:(fabric==4||fabric==5)?72.0:fabric==8?54.0:105.0;
       float2 q=p.fabric*scale;
       float2 cell=floor(q);
@@ -27,10 +29,11 @@ float4 PS(P p):SV_TARGET {
       float nap=pixelNoise(floor(q*.34));
       float textureValue=0;
       if(fabric==1)textureValue=.025*weave+.025*(n-.5);
-      else if(fabric==2||fabric==8)textureValue=.22*(n-.5)+.13*(nap-.5);
+      else if(fabric==2||fabric==8||fabric==14)textureValue=.22*(n-.5)+.13*(nap-.5);
       else if(fabric==4||fabric==5)textureValue=.16*(n-.5)+.07*(nap-.5);
       else if(fabric==6)textureValue=.035*weave+.03*(n-.5);
       else if(fabric==7)textureValue=.065*weave+.045*(n-.5);
+      else if(fabric==13)textureValue=.20*(pixelNoise(floor(q*float2(.08,1.0)))-.5);
       else if(fabric==9)textureValue=.085*weave+.07*(n-.5);
       color*=1.0+fade*textureValue;
     }else{

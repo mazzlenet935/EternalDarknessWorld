@@ -492,6 +492,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
         }
         auto underlayer=[&](const identity::Part& item,size_t slot){
+            if(slot==13&&original::umbral(item)){
+                bool chest=false,cloth=false;
+                for(auto e:equipped)if(e.slot==0){chest|=identity::armor(*e.part);cloth|=!identity::armor(*e.part);}
+                return chest&&cloth;
+            }
             if(!identity::armor(item)&&slot!=2)return false;
             for(auto e:equipped){
                 if(e.part==&item||e.part->replacesLegs||e.part->fittedSlot<0)continue;
@@ -524,18 +529,29 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             return false;
         };
         auto recordPlan=[&](const auto& plan,bool rebuilt){adaptiveFrame.add(plan.stats);if(rebuilt)++adaptiveFrame.rebuilds;else ++adaptiveFrame.hits;};
-        auto clothFlex=[&](const identity::Part& item,size_t slot,int joint,Vec base,Vec local){
+        auto clothFlex=[&](const identity::Part& item,size_t slot,int joint,Vec base,Vec local,int primary=0){
             Vec rest=anatomy::rest(joint,base);
+            identity::Triangle sample{};sample.color=item.garmentColor;
+            auto kind=original::fabric(item,sample,primary,0);
+            const auto& profile=materials::get(kind==original::Plain?0:int(kind)-1000);
+            if(slot==13&&!item.mpm){
+                Vec q=anatomy::rest(joint,local);
+                // The upper seam and shoulder straps stay anchored; only the hanging cloth bends.
+                if(q.y>=29.10f||q.z<.65f)return local;
+                auto moved=materials::capePoint(q,windLocal,dynamics.clothLag,clock,profile);
+                return original::local(joint,moved);
+            }
             float weight=original::fabricFreedom(item,slot,rest);
             if(weight<=0)return local;
+            if(profile.flexibility<=0&&!(slot==3&&original::heraldic(item)))return local;
             for(auto e:equipped)if(e.part!=&item&&identity::armor(*e.part)){
                 if((slot==1&&e.slot==1)||(slot==3&&e.slot==3&&!identity::armor(item))||(slot==0&&e.slot==10)||
                    (slot==1&&e.slot==2&&rest.y<original::bootTop(*e.part)+.3f))return local;
             }
-            Vec d=blank::add(dynamics.clothLag,blank::mul(windLocal,.0015f));
+            Vec d=blank::add(blank::mul(dynamics.clothLag,profile.flexibility),blank::mul(windLocal,.0035f*materials::flutter(profile)));
             d.y-=.0025f;
             float maxMove=item.fittedSlot>=0?.008f:.028f;
-            if(item.materialPrimary==4||item.materialPrimary==5)maxMove*=.32f;
+            maxMove*=std::max(.15f,profile.flexibility);
             if(slot==13){maxMove=.065f;d=blank::add(d,{.007f*std::sin(clock*2.0f+rest.y*.24f),0,.013f*std::cos(clock*1.7f+rest.y*.31f)});}
             if(slot==3&&original::heraldic(item)){maxMove=.025f;d=blank::mul(d,.65f);}
             float len=std::sqrt(lowpoly::dot(d,d));
@@ -570,8 +586,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         auto garmentContact=[&](const identity::Part& item,size_t slot,int bone,Vec local,Vec q){
             Vec rest=anatomy::rest(bone,local);
-            if(slot==13&&!item.mpm&&original::fabricFreedom(item,slot,rest)>0){
-                float w=anatomy::ease((28.8f-rest.y)/2.3f);
+            if(slot==13&&!item.mpm&&rest.z>.65f&&original::fabricFreedom(item,slot,rest)>0){
+                float w=anatomy::ease((29.05f-rest.y)/3.2f);
                 Vec corrected=q;
                 for(int pass=0;pass<2;++pass){
                     corrected=capsule(corrected,at(4,{0,22,0}),at(4,{0,28,0}),hasChest?.185f:.153f,true);
@@ -622,7 +638,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         auto rigidPoint=[&](const identity::Part& item,const identity::Triangle& t,Vec point){
             Vec anchor=t.detailAnchor;
             Vec moved=original::necklace(item)?necklacePoint(anchor):deformPart(t.bone,anchor,false,true,identity::armor(item));
-            Vec base=appearance::point(matrices,t.bone,moved,look);
+            Vec base=original::necklace(item)?appearance::point(matrices,t.bone,moved,look):appearance::surfacePoint(matrices,t.bone,moved,look);
             Vec offset=blank::vector(matrices[t.bone],blank::mul(blank::sub(point,anchor),16.f));
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
         };
@@ -637,23 +653,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             Vec half=lowpoly::unit(blank::add(lamp,view));
             for(int i=0;i<3;++i){
                 Vec smooth=n;
-                if((kind!=original::Metal||(t.channel==0&&original::heraldic(part)))&&lowpoly::dot(t.shellOffset[i],t.shellOffset[i])>1.e-8f){
+                if((materials::get(int(kind)-1000).shape==materials::Cloth||(t.channel==0&&original::heraldic(part)))&&lowpoly::dot(t.shellOffset[i],t.shellOffset[i])>1.e-8f){
                     smooth=lowpoly::normal(matrices,lowpoly::vertexBone(t.bone,t.joints[i]),lowpoly::unit(t.shellOffset[i]));
                     smooth={smooth.x*cy+smooth.z*sy,smooth.y,-smooth.x*sy+smooth.z*cy};
                 }
                 float diffuse=std::abs(lowpoly::dot(smooth,lamp)),spec=std::abs(lowpoly::dot(smooth,half));
-                float sheen=0,light=.53f+.46f*diffuse;
-                switch(kind){
-                    case original::Metal: sheen=.50f*std::pow(spec,24.f)+.10f*std::pow(spec,4.f);light=.33f+.75f*diffuse;break;
-                    case original::Silk: sheen=.21f*std::pow(spec,8.f);light=.49f+.57f*diffuse;break;
-                    case original::BlackLeather: case original::BrownLeather: sheen=.10f*std::pow(spec,11.f);light=.47f+.50f*diffuse;break;
-                    case original::Polyester: sheen=.065f*std::pow(spec,18.f);light=.52f+.48f*diffuse;break;
-                    case original::Suede: case original::Wool: light=.57f+.36f*diffuse;break;
-                    case original::Cotton: case original::Linen: light=.54f+.43f*diffuse;break;
-                    default:break;
-                }
-                // Tinted reflections preserve the chosen metal color, with an achromatic glint.
-                Vec reflection=kind==original::Metal?blank::add(Vec{.64f,.64f,.64f},blank::mul(color,.36f)):Vec{.95f,.93f,.88f};
+                const auto& profile=materials::get(int(kind)-1000);
+                bool solid=profile.shape==materials::Plate||profile.shape==materials::Gem;
+                float sheen=profile.shine*std::pow(spec,5.f+36.f*(1-profile.roughness));
+                if(solid)sheen+=.075f*std::pow(spec,4.f);
+                float light=solid?.36f+.68f*diffuse:.54f+.44f*diffuse;
+                Vec reflection=solid?blank::add(Vec{.64f,.64f,.64f},blank::mul(color,.36f)):Vec{.95f,.93f,.88f};
                 Vec col=blank::add(blank::mul(color,light),blank::mul(reflection,sheen));
                 Vec q=points[i],bind=anatomy::rest(t.bone,t.points[i]);
                 v.push_back({q.x,q.y,q.z,std::min(1.f,col.x),std::min(1.f,col.y),std::min(1.f,col.z),0,float(kind),(bind.x+bind.z*.73f)/16.f,bind.y/16.f});
@@ -974,7 +984,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             if(!l.anchor&&!legModel){const auto& item=identityCatalog->parts[l.slot][l.choice-1];
                                 Vec base=blank::sub(point,t.shellOffset[q]);
                                 point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13),identity::armor(item)),t.shellOffset[q]);
-                                point=clothFlex(item,l.slot,joint,base,point);
+                                point=clothFlex(item,l.slot,joint,base,point,l.primaryMaterial);
                             }
                             auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13))&&!l.anchor&&!(l.slot==3&&original::heraldic(identityCatalog->parts[l.slot][l.choice-1]))?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
@@ -3147,6 +3157,36 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     button(1252,5,106,29,"CERRAR",[](HWND hwnd){finishCreator(hwnd,false);});
 }
 
+static void materialPreview(std::vector<Vertex>& v,int id,float aspect){
+    const auto& p=materials::get(id);std::vector<Vertex> mesh;
+    float angle=identityClock*.42f;
+    auto emit=[&](Vec a,Vec b,Vec c){
+        auto rot=[&](Vec q){float x=q.x*std::cos(angle)+q.z*std::sin(angle),z=q.z*std::cos(angle)-q.x*std::sin(angle);return Vec{x,q.y*.87f-z*.50f,q.y*.50f+z*.87f};};
+        Vec q[3]={rot(a),rot(b),rot(c)};
+        Vec n=lowpoly::unit(lowpoly::cross(blank::sub(q[1],q[0]),blank::sub(q[2],q[0])));
+        Vec lamp=lowpoly::unit(Vec{-.4f,.8f,.65f});float diffuse=std::abs(lowpoly::dot(n,lamp));
+        float spec=std::pow(std::abs(lowpoly::dot(n,lowpoly::unit(Vec{-.2f,.48f,1}))),5+36*(1-p.roughness))*p.shine;
+        Vec col=blank::add(blank::mul(p.color,.45f+.55f*diffuse),{spec,spec,spec});
+        Vec bind[3]={a,b,c};for(int k=0;k<3;++k)mesh.push_back({q[k].x,q[k].y,q[k].z,std::min(1.f,col.x),std::min(1.f,col.y),std::min(1.f,col.z),1,float(1000+id),bind[k].x*.5f,bind[k].y*.5f+bind[k].z*.3f});
+    };
+    auto quad=[&](Vec a,Vec b,Vec c,Vec d){emit(a,b,c);emit(a,c,d);};
+    if(p.shape==materials::Cloth){
+        auto pt=[&](int x,int y){float u=x/20.f*2-1,w=y/20.f*2-1;
+            return Vec{u,.14f*std::cos(u*5+w*2)*(.5f+p.flexibility)*std::cos(identityClock*.7f+w)+.07f*std::sin(w*6),w};};
+        for(int y=0;y<20;++y)for(int x=0;x<20;++x)quad(pt(x,y),pt(x+1,y),pt(x+1,y+1),pt(x,y+1));
+    }else if(p.shape==materials::Gem){
+        auto ring=[](int i,float r,float y){float a=i*6.2831853f/10;return Vec{r*std::cos(a),y,r*std::sin(a)};};
+        for(int i=0;i<10;++i){quad(ring(i,.52f,.65f),ring(i+1,.52f,.65f),ring(i+1,.92f,.10f),ring(i,.92f,.10f));
+            emit(ring(i,.92f,.10f),ring(i+1,.92f,.10f),{0,-.83f,0});emit(ring(i,.52f,.65f),ring(i+1,.52f,.65f),{0,.65f,0});}
+    }else{
+        float h=p.shape==materials::Plate?.095f:.32f;Vec q[8];for(int i=0;i<8;++i)q[i]={i&1?1.f:-1.f,i&2?h:-h,i&4?1.f:-1.f};
+        int f[6][4]={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{2,6,7,3},{0,1,5,4}};
+        for(auto& face:f)quad(q[face[0]],q[face[1]],q[face[2]],q[face[3]]);
+    }
+    std::vector<size_t> order;for(size_t i=0;i+2<mesh.size();i+=3)order.push_back(i);
+    std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
+    for(auto i:order)for(int k=0;k<3;++k){auto q=mesh[i+k];q.x=.70f+q.x*.27f/aspect;q.y=.25f+q.y*.27f;q.z=0;v.push_back(q);}
+}
 static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lowpoly::Catalog& catalog,float aspect){
  using library::Preview;appearance::Appearance app;identity::Selection selection;bool face=false;
  static creator::Snapshot templateData;static architecture::Piece scenePiece;
@@ -3203,7 +3243,7 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
  button("ACTUALIZAR",.48f,.95f,.23f,.10f,LibraryAction::Refresh);button("VOLVER",.73f,.95f,.24f,.10f,LibraryAction::Close);
  rect(v,-.985f,.81f,.37f,1.68f,panel);rect(v,-.60f,.81f,1.00f,1.68f,panel);rect(v,.415f,.81f,.57f,1.68f,panel);
  std::array<size_t,Count> counts{};for(const auto& e:assetLibrary.entries){++counts[All];++counts[e.category];}
- for(size_t i=0;i<Count;++i){float yy=.785f-float(i)*.091f;button(assetLibrary.title(i)+" / "+std::to_string(counts[i]),-.968f,yy,.336f,.084f,LibraryAction::Category,i,libraryView.category==i);}
+ for(size_t i=0;i<Count;++i){float spacing=1.64f/float(Count);float yy=.785f-float(i)*spacing;button(assetLibrary.title(i)+" / "+std::to_string(counts[i]),-.968f,yy,.336f,spacing-.006f,LibraryAction::Category,i,libraryView.category==i);}
  button(libraryView.query.empty()?"BUSCAR...":libraryView.query,-.58f,.785f,.82f,.09f,LibraryAction::Search,0,true);button("X",.26f,.785f,.12f,.09f,LibraryAction::Clear);
  label(assetLibrary.title(libraryView.category)+" / "+std::to_string(libraryView.filtered.size()),-.58f,.665f,.94f,.008f,jade);
  for(size_t row=0;row<View::pageSize;++row){
@@ -3221,7 +3261,8 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
  if(auto e=selectedLibraryEntry()){
   const auto& previewFile=e->previewPath.empty()?e->path:e->previewPath;const auto ext=lower(nameOf(previewFile.extension()));static std::filesystem::path lastImage;static UINT iw=0,ih=0;static bool loaded=false;static size_t imageRevision=size_t(-1);
   bool image=ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".bmp"||ext==".gif"||ext==".webp"||ext==".tiff";
-  if(e->preview==Preview::Item){float w=std::min(.42f,.66f/aspect);itemIcon(v,int(e->index),.70f-w*.5f,.245f+w*aspect*.5f,w,w*aspect);}
+  if(e->preview==Preview::Material){materialPreview(v,int(e->index),aspect);}
+  else if(e->preview==Preview::Item){float w=std::min(.42f,.66f/aspect);itemIcon(v,int(e->index),.70f-w*.5f,.245f+w*aspect*.5f,w,w*aspect);}
   else if(image){
    if(lastImage!=e->path||imageRevision!=libraryRevision){lastImage=e->path;imageRevision=libraryRevision;loaded=renderer.loadLibraryImage(previewFile,iw,ih);}
    if(loaded){float h=.71f,w=h*float(iw)/std::max(1u,ih)/aspect;if(w>.49f){h*=.49f/w;w=.49f;}float x=.70f-w*.5f,y=.255f+h*.5f;
@@ -3237,9 +3278,15 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
   else label("SIN VISTA PREVIA",.46f,.28f,.48f,.007f,muted);
   label(e->name,.435f,-.17f,.53f,.007f,white);label(e->group,.435f,-.25f,.53f,.006f,muted);
   label(e->origin,.435f,-.33f,.53f,.006f,jade);
+  if(e->preview==Preview::Material){
+   const auto& p=materials::get(int(e->index));char info[128];
+   std::snprintf(info,sizeof info,"MASA %.2f  FLEX %d%%",p.mass,int(p.flexibility*100));label(info,.435f,-.41f,.53f,.0057f,muted);
+   std::snprintf(info,sizeof info,"AIRE %d%%  RUGOSIDAD %d%%",int(p.wind*100),int(p.roughness*100));label(info,.435f,-.49f,.53f,.0057f,muted);
+   std::snprintf(info,sizeof info,"BRILLO %d%%  AMORT. %d%%",int(p.shine*100),int(p.damping*100));label(info,.435f,-.57f,.53f,.0057f,muted);
+  }
   if(e->file)label(std::to_string(e->bytes)+" BYTES",.435f,-.41f,.53f,.0057f,muted);
   if(image&&loaded&&lastImage==e->path)label(std::to_string(iw)+" X "+std::to_string(ih),.435f,-.49f,.53f,.006f,muted);
-  if(!e->path.empty())button("CARPETA DEL ARCHIVO",.435f,-.57f,.53f,.105f,LibraryAction::SourceFolder);
+  if(!e->path.empty()&&e->preview!=Preview::Material)button("CARPETA DEL ARCHIVO",.435f,-.57f,.53f,.105f,LibraryAction::SourceFolder);
  }
  button("CARPETA DE CATEGORIA",.435f,-.74f,.53f,.10f,LibraryAction::Folder);
  rect(v,-.985f,-.89f,1.97f,.09f,panel);
@@ -3250,7 +3297,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.59 Eternal Adaptive Mesh",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.60 Material Atelier",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);

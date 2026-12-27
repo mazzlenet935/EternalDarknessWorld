@@ -1,5 +1,6 @@
 #pragma once
 #include "Identity.h"
+#include "GarmentMaterials.h"
 #include "Morphology.h"
 #include <map>
 #include <iomanip>
@@ -170,7 +171,7 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
             (l.side&&!pairedSlot(l.face,l.slot))||(l.iris&&(!l.face||l.slot!=0))))return false;
         if((tag=="EDW_MODEL_6"||(tag=="EDW_MODEL_7"||tag=="EDW_MODEL_8"))&&(!(in>>l.eyeDistance)||l.eyeDistance< -10||l.eyeDistance>10))return false;
         if((tag=="EDW_MODEL_7"||tag=="EDW_MODEL_8")&&(!(in>>l.secondaryRGB)||l.secondaryRGB< -1||l.secondaryRGB>0xffffff))return false;
-        if(tag=="EDW_MODEL_8"&&(!(in>>l.primaryMaterial>>l.secondaryMaterial)||l.primaryMaterial<0||l.primaryMaterial>9||l.secondaryMaterial<0||l.secondaryMaterial>9))return false;
+        if(tag=="EDW_MODEL_8"&&(!(in>>l.primaryMaterial>>l.secondaryMaterial)||l.primaryMaterial<0||l.primaryMaterial>=materials::count||l.secondaryMaterial<0||l.secondaryMaterial>=materials::count))return false;
         for(float v:{l.x,l.y,l.z,l.scale,l.angle,l.rx,l.ry})if(!std::isfinite(v)||std::abs(v)>360)return false;
         if(l.scale<.05f||l.scale>5||std::max({std::abs(l.x),std::abs(l.y),std::abs(l.z)})>4)return false;
         if(tag!="EDW_MODEL_5"&&tag!="EDW_MODEL_6"&&(tag!="EDW_MODEL_7"&&tag!="EDW_MODEL_8")&&l.face&&l.slot<2){l.blink=e.blink;l.glint=e.glint;}
