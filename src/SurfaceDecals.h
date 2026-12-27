@@ -29,7 +29,7 @@ inline float facialHeight(size_t slot){
 }
 inline Layout layout(const lowpoly::Mesh& mesh,const creator::Layer& l,float gap=0,float blink=1){
     Layout out;
-    out.bone=l.anchor?creator::anchors[l.anchor]:(l.slot<4?10:4);
+    out.bone=l.anchor?creator::anchors[l.anchor]:(l.slot<4||l.slot==6?10:4);
     if(l.mirror)out.bone=identity::oppositeBone(out.bone);
     Vec lo{100,100,100},hi{-100,-100,-100};
     float low=100.f,high=-100.f;
@@ -46,7 +46,7 @@ inline Layout layout(const lowpoly::Mesh& mesh,const creator::Layer& l,float gap
     out.rx=std::max(.025f,(hi.x-lo.x)*.5f);out.rz=std::max(.025f,(hi.z-lo.z)*.5f);
     out.radius=std::sqrt(out.rx*out.rz);
     out.low=low;out.high=high;
-    float y=out.bone==10?(l.slot<4?facialHeight(l.slot):(lo.y+hi.y)*.5f):
+    float y=out.bone==10?(l.slot<4?facialHeight(l.slot):l.slot==6?lo.y+(hi.y-lo.y)*.74f:(lo.y+hi.y)*.5f):
         out.bone==4?(l.slot<4?.08f:0.f):(lo.y+hi.y)*.5f;
     constexpr float rad=.0174532925199433f;
     // X slides the design along the contour. Z and Y rotation allow reaching

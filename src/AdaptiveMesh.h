@@ -24,7 +24,7 @@ inline int rank(const identity::Part& p,size_t slot){
     return 70+int(slot);
 }
 inline bool skinnedCover(const identity::Part& p){
-    return !p.replacesLegs&&p.fittedSlot>=0&&(p.fittedSlot<=2||(original::heraldic(p)&&(p.fittedSlot==10||p.fittedSlot==15)));
+    return !p.replacesLegs&&p.fittedSlot>=0&&(p.fittedSlot<=2||(original::heraldic(p)&&p.fittedSlot==10));
 }
 struct Equipped{
     const identity::Part* part=nullptr;size_t slot=0,id=0;int side=0;bool under=false,mirrored=false;
@@ -37,14 +37,14 @@ inline bool coveredBy(const Equipped& e,const lowpoly::Triangle& t){
     return e.part&&skinnedCover(*e.part)&&onSide(e,t)&&original::covers(*e.part,t);
 }
 inline bool staticRigid(const identity::Part& p,size_t slot){
-    return p.fittedSlot<0&&!p.mpm&&!p.replacesLegs&&!original::necklace(p)&&!original::hood(p,slot)&&
+    return p.fittedSlot<0&&!p.mpm&&!p.replacesLegs&&!original::necklace(p)&&!original::foreheadAccessory(p,slot)&&!original::hood(p,slot)&&
         slot!=3&&slot!=4&&slot!=6&&slot!=7&&slot!=13&&slot>=5;
 }
 inline bool restrainsChest(const identity::Part& p,size_t slot){return identity::armor(p)&&slot==0;}
 inline bool restrainsGlutes(const identity::Part& p,size_t slot){
     return identity::armor(p)&&((slot==1&&!original::heraldic(p))||(slot==3&&original::heraldic(p)));
 }
-inline bool stableSurface(const Equipped& e){return e.part&&!e.mirrored&&e.part->fittedSlot>=0&&(e.slot<=2||e.slot==10||e.slot==14||e.slot==15);}
+inline bool stableSurface(const Equipped& e){return e.part&&!e.mirrored&&e.part->fittedSlot>=0&&(e.slot<=2||e.slot==10||e.slot==14);}
 struct Coverage{
     const lowpoly::Mesh* body=nullptr;
     std::vector<Equipped> equipped;

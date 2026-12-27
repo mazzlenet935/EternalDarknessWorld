@@ -164,6 +164,47 @@ inline bool shellDepth(const std::vector<Triangle>& shell,float x,float y,float 
         if(!found||d>depth)depth=d;found=true;
     }return found;
 }
+// Small cached bind-space depth map. Unlike shellDepth, includes trims,
+ // ornaments and rigid gems: they are real contact surfaces, not decorative holes.
+struct ContactDepth {
+    static constexpr int nx=41,ny=53;
+    static constexpr float step=.25f,x0=-5.f,y0=19.f;
+    std::array<float,nx*ny> front{},rear{};
+    void add(Vec a,Vec b,Vec c){
+        Polygon triangle{{a,{},{}},{b,{},{}},{c,{},{}}};
+        int ax=std::max(0,int(std::floor((std::min({a.x,b.x,c.x})-x0)/step))),bx=std::min(nx-1,int(std::floor((std::max({a.x,b.x,c.x})-x0)/step)));
+        int ay=std::max(0,int(std::floor((std::min({a.y,b.y,c.y})-y0)/step))),by=std::min(ny-1,int(std::floor((std::max({a.y,b.y,c.y})-y0)/step)));
+        for(int y=ay;y<=by;++y)for(int x=ax;x<=bx;++x){
+            float px=x0+x*step,py=y0+y*step;
+            auto q=clip(clip(clip(clip(triangle,1,0,-px),-1,0,px+step),0,1,-py),0,-1,py+step);
+            for(auto& v:q){auto i=y*nx+x;front[i]=std::max(front[i],-v.p.z);rear[i]=std::max(rear[i],v.p.z);}
+        }
+    }
+    float depth(float x,float y,bool back)const{
+        if(x<x0||y<y0||x>=x0+nx*step||y>=y0+ny*step)return 0;
+        const auto& grid=back?rear:front;
+        float fx=(x-x0)/step-.5f,fy=(y-y0)/step-.5f;
+        int ix=int(std::floor(fx)),iy=int(std::floor(fy));
+        auto sample=[&](int a,int b){return grid[std::clamp(b,0,ny-1)*nx+std::clamp(a,0,nx-1)];};
+        float u=fx-ix,v=fy-iy;
+        float blend=(sample(ix,iy)*(1-u)+sample(ix+1,iy)*u)*(1-v)+(sample(ix,iy+1)*(1-u)+sample(ix+1,iy+1)*u)*v;
+        return std::max(blend,sample(int((x-x0)/step),int((y-y0)/step)));
+    }
+};
+inline bool foreheadAccessory(const Part& p,size_t slot){
+    return !identity::armor(p)&&(slot==9||slot==10)&&p.name.find("CUERN")==std::string::npos&&p.name.find("HORN")==std::string::npos&&p.name.find("DIADEMA")==std::string::npos&&p.name.find("PASADOR")==std::string::npos&&p.name.find("BRAZALET")==std::string::npos&&p.name.find("PROTECTORES")==std::string::npos;
+}
+inline void placeForehead(std::vector<Triangle>& mesh,const lowpoly::Mesh& body){
+    if(mesh.empty())return;
+    Vec lo{100,100,100},hi{-100,-100,-100};
+    for(auto& t:mesh)for(auto v:t.points){auto q=anatomy::rest(t.bone,v);lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};}
+    Vec center=blank::mix(lo,hi,.5f);center.z=hi.z;
+    float top=0,bottom=100;for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);top=std::max(top,q.y);bottom=std::min(bottom,q.y);}
+    float y=bottom+(top-bottom)*.73f,depth=0;
+    for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);if(std::abs(q.y-y)<1.f&&std::abs(q.x)<1.4f)depth=std::max(depth,-q.z);}
+    Vec dest{0,y,-depth-.10f};float scale=std::min(1.f,1.55f/std::max({.1f,hi.x-lo.x,hi.y-lo.y}));
+    for(auto& t:mesh){int b=t.bone;for(auto& v:t.points)v=local(10,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,v),center),scale)));if(t.rigidDetail)t.detailAnchor=local(10,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,t.detailAnchor),center),scale)));t.bone=10;t.joints={};t.shellOffset={};}
+}
 inline void mountedHeart(Builder& b,const std::vector<Triangle>& shell,int bone,float x,float y,float size,float direction,float extra=0){
     float center=0;if(!shellDepth(shell,x,y,direction,center)||center<=0)return;
     // A fitted metal seat starts on the actual plate, not the deepest
@@ -305,20 +346,40 @@ inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under
     }
     beltLoops(b,shape.wx,shape.wz,19.65f,trim);
 }
+inline void smoothGorget(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
+    float rx=1.1f,rz=.92f;
+    for(auto& t:body)if(t.bone==7)for(auto v:t.points){auto q=anatomy::rest(7,v);if(q.y<31.05f){rx=std::max(rx,std::abs(q.x));rz=std::max(rz,std::abs(q.z));}}
+    float pad=under?.28f:.18f;rx+=pad;rz+=pad;
+    Vec trim=umbral(p)?gold:silver;
+    // Closed continuous band, rounded flared lip at both ends; no head triangles.
+    b.rings(7,{{29.94f,rx+.24f,rz+.17f},{30.15f,rx+.05f,rz+.05f},{30.52f,rx,rz},{30.82f,rx+.02f,rz+.02f},{31.02f,rx+.12f,rz+.10f}},p.garmentColor,32,false);
+    for(float y:{30.02f,30.86f}){size_t first=b.part.triangles.size();b.rings(7,{{y,rx+.22f,rz+.18f},{y+.14f,rx+.22f,rz+.18f}},trim,32,false);
+        for(size_t k=first;k<b.part.triangles.size();++k)b.part.triangles[k].channel=1;}
+}
 inline void umbralMask(Builder& b,const lowpoly::Mesh& body){
-    for(auto& t:body)if(t.bone==10){
-        Polygon surface;float z=0;
-        for(int i=0;i<3;++i){auto q=anatomy::rest(t.bone,t.points[i]);z+=q.z;surface.push_back({q,t.normals[i],{}});}
-        if(z>=-2.f)continue;
-        for(float side:{-1.f,1.f}){
-            auto cut=[&](std::initializer_list<Mark> pts,Vec c,float lift,int channel){std::vector<Mark> q;for(auto a:pts)q.push_back({a[0]*side,a[1]});
-                if(q.size()==4)relief(b,10,markClip(surface,{q[0],q[1],q[2],q[3]},0,33.0f,1.f),c,lift,static_cast<unsigned char>(channel));
-                else relief(b,10,markClip(surface,{q[0],q[1],q[2]},0,33.0f,1.f),c,lift,static_cast<unsigned char>(channel));
-            };
-            cut({{0,1.0f},{2.50f,.62f},{1.8f,-1.08f},{0,-1.52f}},{.10f,.12f,.15f},.18f,0);
-            cut({{.12f,.78f},{2.28f,.50f},{1.88f,.12f},{.17f,.38f}},gold,.29f,1);
-            cut({{.10f,-.10f},{1.63f,-.87f},{.22f,-1.28f}},gold,.25f,1);
-        }
+    // Continuous fitted shell from the chin to beneath the eyes, with an
+    // inset gold brow rim and centre ornament. Sample the actual head mesh.
+    std::vector<Triangle> head;
+    float bottom=100,top=0,width=0;
+    for(auto& t:body)if(t.bone==10){head.push_back({10,t.points,{}});for(auto v:t.points){auto q=anatomy::rest(10,v);bottom=std::min(bottom,q.y);top=std::max(top,q.y);width=std::max(width,std::abs(q.x));}}
+    if(head.empty())return;
+    const int cols=24,rows=12;float height=top-bottom;
+    auto point=[&](int c,int r,float extra=0.f){
+        float u=2.f*c/cols-1.f,t=float(r)/rows;
+        float y=bottom+height*(.12f+.08f*u*u+(.41f-.055f*u*u)*t);
+        float x=u*width*(.72f+.20f*t);
+        float d=0;if(!shellDepth(head,x,y,-1,d)){for(float f:{.94f,.86f,.76f})if(shellDepth(head,x*f,y,-1,d)){x*=f;break;}}
+        return Vec{x,y,-std::max(.35f,d)-.16f-extra-.10f*(1-u*u)};
+    };
+    for(int r=0;r<rows;++r)for(int c=0;c<cols;++c){
+        bool edge=r==0||r==rows-1||c==0||c==cols-1;size_t first=b.part.triangles.size();
+        b.quad(10,point(c,r),point(c+1,r),point(c+1,r+1),point(c,r+1),edge?gold:Vec{.10f,.12f,.15f});
+        if(edge)for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+    }
+    // Narrow continuous side straps connect the mask to the rear of the head.
+    for(float side:{-1.f,1.f}){
+        Vec a=point(side<0?0:cols,rows-4,.025f),z{side*(width+.05f),a.y+.05f,-.25f},end{side*width*.75f,a.y+.13f,1.35f};
+        b.rod(10,a,z,.085f,.085f,ink,6);b.rod(10,z,end,.085f,.085f,ink,6);
     }
 }
 inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
@@ -467,10 +528,10 @@ inline float clearance(const Part& p,Vec rest,bool under){
 }
 inline std::vector<Triangle> fit(const Part&,const lowpoly::Mesh&,bool under=false,bool hideRear=false,bool skirt=false);
 inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under,bool skirt){
-    auto chestPart=fitted("CORAZON UMBRIO - PETO",0,1,{.105f,.115f,.14f});
+    auto chestPart=fitted(obsidian(p)?"VIGILIA OBSIDIANA - PETO":"CORAZON UMBRIO - PETO",0,1,{.105f,.115f,.14f});
     chestPart.materialPrimary=3;chestPart.materialSecondary=10;
     const auto chest=fit(chestPart,body,under,true,false);
-    constexpr float top=28.35f,length=23.7f;
+    const float top=28.35f,length=heraldic(p)?23.7f:p.name=="CAPA DE VIAJERO"?10.f:p.name=="CAPA LUNAR"?14.f:19.f;
     constexpr int rows=32,cols=24;
     auto hips=skirtShape(body,true);
     float sideX=2.28f,pinDepth=0;
@@ -517,12 +578,15 @@ inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool u
     };
     for(int j=0;j<cols;++j)for(int k=0;k<rows;++k){
         size_t first=b.part.triangles.size();bool edge=j==0||j==cols-1;
-        b.quad(4,point(j,k),point(j+1,k),point(j+1,k+1),point(j,k+1),edge?gold:p.garmentColor);
-        if(edge)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=10;}
+        b.quad(4,point(j,k),point(j+1,k),point(j+1,k+1),point(j,k+1),edge?(umbral(p)?gold:obsidian(p)?silver:gold):p.garmentColor);
+        if(edge)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=obsidian(p)?12:10;}
     }
     // Seat and jewel are a single rigid assembly embedded in the true
     // chest shell. The fabric's corners meet the same surface, behind them.
-    for(float side:{-1.f,1.f})mountedHeart(b,chest,4,side*sideX,top,.49f,1,.06f);
+    for(float side:{-1.f,1.f}){
+        if(umbral(p))mountedHeart(b,chest,4,side*sideX,top,.49f,1,.06f);
+        else{float d=pinDepth;shellDepth(chest,side*sideX,top,1,d);if(d<=0)d=pinDepth;Vec a{side*sideX,top,d};size_t first=b.part.triangles.size();b.rod(4,a,blank::add(a,{0,0,.22f}),.37f,.29f,obsidian(p)?silver:gold,10);for(size_t i=first;i<b.part.triangles.size();++i){auto& t=b.part.triangles[i];t.rigidDetail=true;t.detailAnchor=local(4,a);t.channel=1;t.materialPreset=obsidian(p)?0:10;}}
+    }
 }
 // The fitted shell and its relief share bind positions and follow all body morphs.
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under,bool hideRear,bool skirt){
@@ -532,7 +596,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     Builder raised("RAISED DETAILS");
     // Scale authored loose garments against actual body geometry before
     // applying the user's morphs / rig. Preserve silhouettes and material IDs.
-    if(!forged&&(p.fittedSlot==3||p.fittedSlot==13||p.fittedSlot==14)&&!p.triangles.empty()){
+    if(!forged&&(p.fittedSlot==3||p.fittedSlot==14)&&!p.triangles.empty()){
         auto shape=skirtShape(body,under);
         float shoulders=3.4f,back=2.0f;
         for(auto& t:body)if(t.bone==4||t.bone==15||t.bone==21)for(auto v:t.points){
@@ -547,7 +611,8 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         return out;
     }
     if(hood(p,8)&&p.fittedSlot==8&&!umbral(p)){umbralHood(raised,p,body);return raised.part.triangles;}
-    if(p.fittedSlot==13&&umbral(p)){umbralCape(raised,p,body,under,skirt);return raised.part.triangles;}
+    if(p.fittedSlot==13){umbralCape(raised,p,body,under,skirt);return raised.part.triangles;}
+    if(p.fittedSlot==15&&forged){smoothGorget(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==3&&forged){faulds(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==8&&umbral(p)){if(p.style==1)umbralMask(raised,body);else umbralHood(raised,p,body);return raised.part.triangles;}
@@ -825,18 +890,7 @@ inline void appendExpansion(identity::Catalog& c){
     add("VIGILIA OBSIDIANA - GUANTELETES",10,2,blackSteel,3,3);
     add("VIGILIA OBSIDIANA - CINTURON",14,0,blackSteel,3,3);
     add("VIGILIA OBSIDIANA - GORJAL",15,0,blackSteel,3,3);
-    // Pleated fabric cape fixed at the upper back; free hem is simulated.
-    Builder b("VIGILIA OBSIDIANA - CAPA");
-    b.part.materialPrimary=8;b.part.materialSecondary=3;
-    auto point=[](float u,float t){return Vec{u*(3.2f+1.7f*t),29.25f-23.5f*t,2.6f+2.5f*t+.27f*std::cos(u*7*pi)*t};};
-    for(int j=0;j<14;++j)for(int k=0;k<16;++k){
-        float u=-1.f+j/7.f,v=-1.f+(j+1)/7.f,t=k/16.f,d=(k+1)/16.f;
-        auto co=blank::mul(ash,(j%2)?.71f:.60f);b.quad(4,point(u,t),point(v,t),point(v,d),point(u,d),co);
-    }
-    size_t first=b.part.triangles.size();
-    for(float sign:{-1.f,1.f})b.rod(4,{sign*2.5f,29.3f,2.8f},{sign*2.5f,29.55f,-1.4f},.20f,.15f,silver);
-    for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
-    b.add(c,13);
+    add("VIGILIA OBSIDIANA - CAPA",13,0,{.14f,.15f,.17f},8,12);
 }
 inline void appendHeraldry(identity::Catalog& c){
     constexpr Vec steel{.105f,.115f,.14f},cloth{.085f,.075f,.095f},brass{.68f,.53f,.32f};

@@ -1,3 +1,4 @@
+#include "SurfaceDecals.h"
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
 #include "ClothPhysics.h"
@@ -187,6 +188,29 @@ int main(int argc,char** argv){
             const auto& g=part(slot,slot==3?"FALDA CORTA":slot==13?"CAPA DE VIAJERO":"CINTURON DE CUERO");
             if(g.fittedSlot!=slot||original::fit(g,body).empty())return 45;
         }
+        auto& obsCape=part(13,"VIGILIA OBSIDIANA - CAPA");
+        auto obs=original::fit(obsCape,body,true,false,true);
+        cloth::Patch obsPatch;if(!obsPatch.build(obsCape,obs,1,false)||obsPatch.nodes.size()!=cp.nodes.size())return 54;
+        for(auto g:{part(15,"VIGILIA OBSIDIANA - GORJAL"),part(15,"CORAZON UMBRIO - GORJAL")}){
+            auto collar=original::fit(g,body);if(collar.size()<200)return 55;
+            for(auto& f:collar)for(auto v:f.points){auto q=anatomy::rest(f.bone,v);if(f.bone!=7||q.y>31.04f||q.y<29.90f)return 56;}
+        }
+        auto mask=original::fit(part(8,"CORAZON UMBRIO - MASCARA"),body);
+        for(float x:{-1.f,-.5f,0.f,.5f,1.f})for(float y:{32.6f,33.0f,33.4f}){
+            float skin=100,outer=100;
+            for(auto& t:body)if(t.bone==10){identity::Triangle f{10,t.points,{}};float d=ray({x,y,-10},{0,0,1},f);if(d>=0)skin=std::min(skin,d);}
+            for(auto& f:mask){float d=ray({x,y,-10},{0,0,1},f);if(d>=0)outer=std::min(outer,d);}
+            if(skin<99&&outer>skin-.03f)return 57;
+        }
+        original::ContactDepth depth;
+        auto obsPeto=original::fit(part(0,"VIGILIA OBSIDIANA - PETO"),body,true);
+        for(auto& f:obsPeto)depth.add(anatomy::rest(f.bone,f.points[0]),anatomy::rest(f.bone,f.points[1]),anatomy::rest(f.bone,f.points[2]));
+        size_t samples=0;
+        for(auto& f:obsPeto)for(auto v:f.points){auto q=anatomy::rest(f.bone,v);if(std::abs(q.x)>3.f||q.y<21.f||q.y>29.f||std::abs(q.z)<.5f)continue;if(depth.depth(q.x,q.y,q.z>0)<std::abs(q.z)-.02f)return 58;++samples;}
+        if(samples<100)return 59;
+        original::Builder ornament("ADORNO TEST");ornament.box(21,{-4,25,0},{1,1,.4f},original::gold);original::placeForehead(ornament.part.triangles,body);
+        for(auto& f:ornament.part.triangles)if(f.bone!=10)return 60;
+        creator::Layer accessory{true,6,1};auto layout=surface::layout(body,accessory);if(layout.bone!=10||layout.centerY<layout.low+(layout.high-layout.low)*.65f)return 61;
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
     auto racesData=races::defaults();if(!races::spawnable(racesData).empty())return 51;

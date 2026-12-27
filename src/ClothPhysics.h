@@ -89,7 +89,7 @@ struct Patch{
             auto next=target(n.bind);
             // The waist follows the pelvis immediately during jumps, while
             // only a small relative inertia remains in the attached panels.
-            if(loop&&ready){auto shift=blank::sub(next,n.target);shift.y*=.94f;shift.x*=.70f;shift.z*=.70f;n.pos=blank::add(n.pos,shift);n.previous=blank::add(n.previous,shift);}
+            if(ready){auto shift=blank::sub(next,n.target);float follow=loop?.94f:std::clamp(1.f-uv(n.bind).y*.78f,.22f,1.f);shift.y*=follow;shift.x*=loop?.70f:follow;shift.z*=loop?.70f:follow;n.pos=blank::add(n.pos,shift);n.previous=blank::add(n.previous,shift);}
             n.target=next;
         }
         float dt=now-time;
@@ -101,7 +101,7 @@ struct Patch{
             for(auto& n:nodes){
                 if(n.pin){n.pos=n.previous=n.target;continue;}
                 auto old=n.pos;auto vel=blank::mul(blank::sub(n.pos,n.previous),(loop?.72f:.89f)-.10f*n.rigid);
-                float pull=((loop?38.f:7.f)+25.f*n.rigid)*h*h;
+                float pull=((loop?42.f:18.f)+25.f*n.rigid)*h*h;
                 auto next=blank::add(blank::add(old,vel),blank::mul(blank::sub(n.target,old),pull));
                 next.y-=(loop?.7f:2.8f)*h*h/std::max(.5f,n.mass);
                 if(n.hold>0&&length(blank::sub(n.target,old))<.28f){next=blank::mix(old,next,.18f);n.hold=std::max(0.f,n.hold-h);}else n.hold=0;
@@ -125,9 +125,9 @@ struct Patch{
                     // The finite tether releases a snag rather than dragging
                     // the entire avatar or stretching the mesh indefinitely.
                     auto delta=blank::sub(q,n.target);float d=length(delta);
-                    float maxLag=loop?.055f:.35f;
+                    float maxLag=loop?.055f:(.035f+.20f*uv(n.bind).y);
                     if(d>maxLag){q=blank::add(n.target,blank::mul(delta,maxLag/d));n.hold=0;}
-                    auto hit=sweep(n.previous,q,solid);n.pos=hit.p;if(hit.hit&&n.hold<=0)n.hold=.12f;
+                    auto hit=sweep(n.previous,q,solid);n.pos=contact(n.bind,hit.p);if(hit.hit&&n.hold<=0)n.hold=.12f;
                 }
             }
         }
