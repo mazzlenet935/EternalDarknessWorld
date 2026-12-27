@@ -361,7 +361,7 @@ static size_t layerIndex=0;
 static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
-struct LayerCache{blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
+struct LayerCache{Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{bool overBudget=false;states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
  std::array<size_t,identity::partSlots> fittedChoice{};std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
@@ -432,8 +432,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             contact.bounds[5].r+=.045f*fat+.013f*muscle;
             for(int i:{2,3,4})contact.bounds[i].r+=.025f*(fat+muscle);
         }
+        // Shared world-space wind field, sampled continuously in time and space.
+        Vec windWorld{1.5f+.8f*std::sin(clock*.71f+p.z*.13f),.12f*std::sin(clock*1.3f),.7f*std::cos(clock*.49f+p.x*.17f)};
+        Vec windLocal{windWorld.x*std::cos(yaw)-windWorld.z*std::sin(yaw),windWorld.y,windWorld.x*std::sin(yaw)+windWorld.z*std::cos(yaw)};
+        auto windFlex=[&](Vec q,float weight,float mass){return blank::add(q,blank::mul(windLocal,.012f*weight/std::max(.1f,mass)));};
         auto deformPart=[&](int bone,Vec point,bool hair,bool torso){
-            if(hair&&bone==10)return dynamics.hair(point);
+            if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
             if(torso)point=dynamics.glutes(point,bone,extra?extra->glutes:0);
             if(torso&&bone==4)point=dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice),
                 extra?extra->chestType:0,extra?extra->chestGap:0);
@@ -526,6 +530,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         Vec local=lowpoly::rebase(t.points[index],t.bone,joint);
                         if(!part.mpm&&i<4&&part.fittedSlot<0)local=anatomy::sculpt(joint,local,lowpoly::femaleBody(bodyChoice));
                         if(i==6||i==7)local=dynamics.appendages.deform(local,joint,i,part.mpm,part.ysmTail!=0,part.alignedWing);
+                        if(i==6){Vec tail=lowpoly::rebase(local,joint,33);local=windFlex(local,std::clamp((std::sqrt(lowpoly::dot(tail,tail))-.22f)/.65f,0.f,1.f),.85f);}
                         if(!part.replacesLegs)local=deformPart(joint,local,i==4,i<4);
                         Vec q=(i<4&&!part.replacesLegs?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):q);
@@ -605,12 +610,42 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         for(const auto& im:design.layers){minX=std::min(minX,im.x);maxX=std::max(maxX,im.x+im.w);minY=std::min(minY,im.y);maxY=std::max(maxY,im.y+im.h);}
                         float pivotX=(minX+maxX)*.5f,pivotY=hanging?minY:(minY+maxY)*.5f;
                         auto at=[&](Vec q){return worldPoint(appearance::point(matrices,layout.bone,q,look));};
+                        Vec anchor=at(origin);
+                        Vec normal=lowpoly::unit(blank::sub(at(blank::add(origin,{std::sin(angle),0,-std::cos(angle)})),anchor));
+                        Vec right=lowpoly::unit(blank::sub(at(blank::add(origin,{std::cos(angle),0,std::sin(angle)})),anchor));
+                        Vec down{0,-1,0};
+                        if(hanging){
+                            float dt=identityClock-stored.hangTime;
+                            if(stored.hangTime<0||dt<0||dt>.2f){stored.hangDirection=down;stored.hangVelocity={};}
+                            else if(dt>1.e-5f){
+                                float mass=std::clamp(.35f*l.scale,.12f,2.f);
+                                Vec motion=blank::mul(blank::sub(anchor,stored.hangAnchor),1.f/dt);
+                                Vec force=blank::add(Vec{0,-9.81f,0},blank::mul(windWorld,1.f/mass));
+                                force=blank::sub(force,blank::mul(motion,1.8f));
+                                Vec target=lowpoly::unit(force);
+                                for(int j=0;j<4;++j){
+                                    float h=dt*.25f;
+                                    stored.hangVelocity=blank::add(stored.hangVelocity,blank::mul(blank::sub(target,stored.hangDirection),55.f*h));
+                                    stored.hangVelocity=blank::mul(stored.hangVelocity,std::exp(-7.f*h));
+                                    stored.hangDirection=lowpoly::unit(blank::add(stored.hangDirection,blank::mul(stored.hangVelocity,h)));
+                                }
+                            }
+                            stored.hangTime=identityClock;stored.hangAnchor=anchor;
+                            down=stored.hangDirection;
+                            // Contact half-space: prevent the free end from entering its anchor surface.
+                            float inward=lowpoly::dot(down,normal);
+                            if(inward<0)down=blank::sub(down,blank::mul(normal,inward));
+                            down=lowpoly::unit(blank::add(down,blank::mul(normal,.035f)));
+                            right=lowpoly::unit(blank::sub(right,blank::mul(down,lowpoly::dot(right,down))));
+                        }
                         auto point=[&](float x,float y){
                             Vec q{(x-pivotX)*.055f*l.scale,-(y-pivotY)*.055f*l.scale,0};
-                            if(hanging)q=blank::rotate(q,{dynamics.appendages.lift.position*.55f,0,dynamics.appendages.side.position*.7f+2.f*std::sin(clock*3.f)});
                             q=blank::rotate(q,{l.rx,l.ry,-l.angle});
-                            q=blank::rotate(q,{0,-angle*57.29578f,0});
-                            return at(blank::add(origin,q));
+                            if(!hanging)return at(blank::add(origin,blank::rotate(q,{0,-angle*57.29578f,0})));
+                            Vec offset=blank::add(blank::mul(right,q.x),blank::add(blank::mul(down,-q.y),blank::mul(normal,q.z)));
+                            float inward=lowpoly::dot(offset,normal);
+                            if(inward<0)offset=blank::sub(offset,blank::mul(normal,inward));
+                            return blank::add(anchor,offset);
                         };
                         size_t beginLayer=v.size();
                         for(const auto& im:design.layers){
@@ -676,6 +711,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             if(movingAppendage){
                                 const auto& part=identityCatalog->parts[l.slot][l.choice-1];
                                 rest=dynamics.appendages.deform(rest,t.bone,l.slot,part.mpm,part.ysmTail!=0,part.alignedWing);
+                        if(l.slot==6){Vec tail=lowpoly::rebase(rest,t.bone,33);rest=windFlex(rest,std::clamp((std::sqrt(lowpoly::dot(tail,tail))-.22f)/.65f,0.f,1.f),.85f);}
                                 rest=blank::point(stored.edit,rest);
                             }
                             Vec point=lowpoly::rebase(rest,t.bone,joint);
@@ -2889,7 +2925,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.51 Accessory Physics",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.52 Wind & Gravity",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3220,7 +3256,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.51",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.52",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
