@@ -43,6 +43,7 @@
 #include "ProceduralMotion.h"
 #include "Identity.h"
 #include "OriginalParts.h"
+#include "MPMParts.h"
 #include "CreatorUI.h"
 #include "RaceCatalog.h"
 #include "CharacterStates.h"
@@ -438,7 +439,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         auto layered=[&](bool face,size_t slot){return extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[&](const auto& l){return l.face==face&&l.slot==slot;});};
         const float cy=cosf(yaw),sy=sinf(yaw);
         auto worldPoint=[&](Vec q){return Vec{p.x+q.x*cy+q.z*sy,p.y+q.y+footCorrection,p.z-q.x*sy+q.z*cy};};
+        bool alternateLegs=identityCatalog&&(mpm::alternative(*identityCatalog,identityLook.part[1])||
+            (extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[](const auto& p){
+                return !p.face&&p.slot==1&&mpm::alternative(*identityCatalog,p.choice);
+            })));
         auto hiddenLeg=[&](int bone){
+            if(alternateLegs)return bone>=36&&bone<=41;
             if(!extra||!extra->legs)return false;
             return (bone>=36&&bone<=38&&extra->legs!=1)||(bone>=39&&bone<=41&&extra->legs!=2);
         };
@@ -486,6 +492,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i]){
                 const auto& part=identityCatalog->parts[i][identityLook.part[i]-1];
+                if(alternateLegs&&!part.replacesLegs&&(i==1||i==2))continue;
                 if(part.fittedSlot>=0&&fittedChoice[i]!=identityLook.part[i]){
                     fittedChoice[i]=identityLook.part[i];fittedMeshes[i]=original::fit(part,body);
                 }
@@ -495,9 +502,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     auto pointOnGarment=[&](int index){
                         int joint=lowpoly::vertexBone(t.bone,t.joints[index]);
                         Vec local=lowpoly::rebase(t.points[index],t.bone,joint);
-                        if(i<4&&part.fittedSlot<0)local=anatomy::sculpt(joint,local,lowpoly::femaleBody(bodyChoice));
-                        local=deformPart(joint,local,i==4,i<4);
-                        Vec q=(i<4?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
+                        if(!part.mpm&&i<4&&part.fittedSlot<0)local=anatomy::sculpt(joint,local,lowpoly::femaleBody(bodyChoice));
+                        if(!part.replacesLegs)local=deformPart(joint,local,i==4,i<4);
+                        Vec q=(i<4&&!part.replacesLegs?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):q);
                     };
                     auto a=pointOnGarment(0),b=pointOnGarment(1),c=pointOnGarment(2);
@@ -510,6 +517,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 size_t budget=512000;cache.overBudget=false;
                 for(size_t k=0;k<extra->layers.size();++k){
                     auto l=extra->layers[k];auto& stored=cache.layers[k];
+                    bool legModel=!l.face&&l.slot==1&&mpm::alternative(*identityCatalog,l.choice);
+                    if(alternateLegs&&!l.face&&!legModel&&(l.slot==1||l.slot==2))continue;
                     if(l.face&&l.slot<2&&!l.side){l.y+=extra->eyeY*.01f;l.scale*=1.f+extra->eyeSize*.08f;}
                     if(l.face&&!detail)continue;
                     // Tint is evaluated during drawing. Do not project a new decal
@@ -540,7 +549,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         else{
                             auto& part=identityCatalog->parts[l.slot][l.choice-1];
                             stored.mesh=part.fittedSlot>=0?original::fit(part,body):part.triangles;
-                            if(l.slot<4&&part.fittedSlot<0)for(auto& t:stored.mesh)for(auto& p:t.points)
+                            if(!part.mpm&&l.slot<4&&part.fittedSlot<0)for(auto& t:stored.mesh)for(auto& p:t.points)
                                 p=anatomy::sculpt(t.bone,p,lowpoly::femaleBody(bodyChoice));
                             workshop::isolate(stored.mesh,l.side);
                             stored.pivot={};
@@ -563,19 +572,19 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     budget-=stored.mesh.size();
                     size_t beginLayer=v.size();
                     for(auto& t:stored.mesh){
-                        if(hiddenLeg(l.anchor?anchor:t.bone))continue;
+                        if(!legModel&&hiddenLeg(l.anchor?anchor:t.bone))continue;
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
                             int joint=l.anchor?t.bone:lowpoly::vertexBone(t.bone,t.joints[q]);
                             Vec point=lowpoly::rebase(t.points[q],t.bone,joint);
-                            if(!l.anchor)point=deformPart(joint,point,!l.face&&l.slot==4,l.face?joint==4:l.slot<4);
+                            if(!l.anchor&&!legModel)point=deformPart(joint,point,!l.face&&l.slot==4,l.face?joint==4:l.slot<4);
                             if(l.face&&l.slot<2){
 
                                 float blink=std::fmod(clock,4.7f);
                                 if(l.blink&&blink>4.5f)point.y=.225f+l.y+(point.y-.225f-l.y)*std::max(.08f,std::abs(blink-4.6f)*10.f);
                             }
                             if(l.face&&joint==10)point=identity::nose(point,identityLook.nose);
-                            auto mapped=(!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
+                            auto mapped=(!legModel&&!l.face&&l.slot<4&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             p[q]=worldPoint(mapped);
                         }
@@ -979,7 +988,7 @@ static bool wheelDragging=false;
 static int scrubRow=-1,scrubX=0;
 enum class EC{Race,Sex,Eyes,Hair,Iris,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig};
 static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","IRIS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR"};
-static bool ysmTab=false,showLayers=true;
+static bool legAdjust=false,showLayers=true;
 static size_t layerPage=0;
 static constexpr EC chapters[][6]={
     {EC::Race,EC::Base,EC::Sex,EC::Skin,EC::Voice},
@@ -1003,8 +1012,13 @@ static void switchECC(EC id){
     direct.clear();section=id;subIndex=0;layerPanel=false;
     if(!keepEye)layerIndex=0;
     if(workshop::modern)focusSection(id);
-    if(id==EC::Hair)ysmTab=!creator::instances(modelExtra,false,4).empty();
-    eccPage=id==EC::Hair&&!ysmTab?look.hair/8:id==EC::Motion?identityLook.motion/8:0;}
+    legAdjust=false;
+    eccPage=id==EC::Motion?identityLook.motion/8:0;
+    if(id==EC::Hair){
+        auto ids=creator::instances(modelExtra,false,4);
+        eccPage=(ids.empty()?look.hair:lowpoly::hairCount+modelExtra.layers[ids.front()].choice)/8;
+    }
+}
 static void importPrimary(){
     auto& m=modelExtra.layers;
     for(size_t i=0;i<identity::faceSlots&&m.size()<256;++i)if(identityLook.face[i]){
@@ -1313,13 +1327,14 @@ static void selectInstalled(size_t index){
     static constexpr EC parts[]={EC::Clothes,EC::Clothes,EC::Clothes,EC::Clothes,EC::Hair,EC::Ears,EC::Tail,EC::Wings,EC::Items,EC::Items,EC::Items,EC::Back,EC::Items,EC::Items,EC::Items,EC::Items};
     static constexpr int fs[]={0,1,0,1,0,0,2},ps[]={0,1,2,3,0,0,0,0,0,1,2,0,3,4,5,6};
     bool horn=!p.face&&p.slot==9&&hornChoice(p.choice);
-    switchECC(p.face?faces[p.slot]:horn?EC::Horns:parts[p.slot]);
+    bool legModel=!p.face&&p.slot==1&&mpm::alternative(*identityCatalog,p.choice);
+    switchECC(legModel?EC::Legs:p.face?faces[p.slot]:horn?EC::Horns:parts[p.slot]);
     subIndex=p.face?fs[p.slot]:horn?0:ps[p.slot];
-    auto eligible=[&](size_t c){return p.face||p.slot!=9||hornChoice(c)==horn;};
+    auto eligible=[&](size_t c){if(!p.face&&p.slot==1)return mpm::alternative(*identityCatalog,c)==legModel;return p.face||p.slot!=9||hornChoice(c)==horn;};
     layerIndex=workshop::ordinal(modelExtra,index,eligible);
     size_t position=0;
     for(size_t i=1;i<p.choice;++i)if(eligible(i))++position;
-    direct.selected=index;layerPage=index/6;eccPage=position/8;layerPanel=true;dock::layout.show(dock::Inspector);
+    direct.selected=index;layerPage=index/6;eccPage=(position+(!p.face&&p.slot==4?lowpoly::hairCount+1:0))/8;layerPanel=true;dock::layout.show(dock::Inspector);
 }
 static void pageECC(int d){
     size_t count=(catalogCount+7)/8;
@@ -2214,9 +2229,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         wheel(1176,447,112,[](int c){modelExtra.rgb=c;});
         label(1008,562,338,25,"SELECCIONA UN COLOR",muted);return;
     }
-    if(section==EC::Rig||section==EC::Head||section==EC::Body||section==EC::Legs){
+    if(section==EC::Rig||section==EC::Head||section==EC::Body||(section==EC::Legs&&legAdjust)){
         size_t k=section==EC::Head?1:section==EC::Body?2:section==EC::Legs?(regionIndex==6?6:5):regionIndex;
-        label(1007,79,330,28,creator::anatomy[k],white);
+        if(section==EC::Legs)button(1006,79,340,27,"< TIPOS DE PIERNAS",[](HWND){legAdjust=false;});
+        else label(1007,79,330,28,creator::anatomy[k],white);
         const char* fields[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ANCHO X","ALTO Y","PROF. Z"};
         for(int j=0;j<9;++j)step(114+j*35,fields[j],num(modelExtra.body[k].values[j]),[k,j](int d){
             auto& val=modelExtra.body[k].values[j];val=std::clamp(val+d*(j<3?.01f:j<6?15.f:.05f),j<3?-4.f:j<6?-360.f:.1f,j<3?4.f:j<6?360.f:4.f);
@@ -2311,41 +2327,22 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(1006,521,340,29,"< FORMA CORPORAL",[](HWND){switchECC(EC::Shape);});
         return;
     }
-    if(section==EC::Hair&&!layerPanel){
-        pick(77,0,"PEINADOS",[](HWND){ysmTab=false;eccPage=look.hair/8;layerIndex=0;},!ysmTab);
-        pick(77,1,"YSM",[](HWND){ysmTab=true;eccPage=layerIndex=0;},ysmTab);
-    }
-    if((section==EC::Hair&&!ysmTab)||section==EC::Motion||section==EC::Voice){
-        bool hair=section==EC::Hair,voice=section==EC::Voice;
-        size_t count=hair?lowpoly::hairCount+1:1+(voice?identityCatalog->voices.size():identityCatalog->motions.size());
-        pages(count,hair?235:219);
+    if(section==EC::Motion||section==EC::Voice){
+        bool voice=section==EC::Voice;
+        size_t count=1+(voice?identityCatalog->voices.size():identityCatalog->motions.size());
+        pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
-            std::string name=i?(hair?std::string(lowpoly::hairLabels[i-1]):voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
-            if(!hair&&!voice&&i){
+            std::string name=i?(voice?identityCatalog->voices[i-1].name:identityCatalog->motions[i-1].name):"NINGUNO";
+            if(!voice&&i){
                 auto split=name.find(' ');
                 if(split!=std::string::npos)name.erase(0,split+1);
                 name=std::to_string(i)+" "+name;
             }
-            pick(hair?108:86,i%8,name,[=](HWND){remember();if(hair){
-                look.hair=i;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});
-            }else if(voice){identityLook.voice=i;if(i)voiceSound(2);}else identityLook.motion=i;},i==(hair?look.hair:voice?identityLook.voice:identityLook.motion));
-            if(hair&&look.hair!=i)hits.back().tryOn=[i](creator::Snapshot& sample){
-                sample.look.hair=i;sample.identity.part[4]=0;
-                std::erase_if(sample.extra.layers,[](const auto& p){return !p.face&&p.slot==4;});
-            };
+            pick(86,i%8,name,[i,voice](HWND){
+                remember();if(voice){identityLook.voice=i;if(i)voiceSound(2);}else identityLook.motion=i;
+            },i==(voice?identityLook.voice:identityLook.motion));
         }
-        if(hair){
-            static const char* colors[]={"NEGRO","CAFE OSCURO","CASTANO","CAFE CLARO","RUBIO","RUBIO CLARO","ROJO","COBRIZO","BLANCO","GRIS","MORADO","AZUL"};
-            step(260,"COLOR",modelExtra.hairRGB>=0?"RGB":modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
-            fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
-            button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});});
-            wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
-            if(modelExtra.hairRGB>=0){
-                char hex[16];std::snprintf(hex,sizeof hex,"#%06X",unsigned(modelExtra.hairRGB));
-                label(1006,563,340,23,hex,cyan,true);
-            }
-        }
-        if(!hair&&!voice){
+        if(!voice){
             const auto& motions=identityCatalog->motions;
             if(identityLook.motion&&identityLook.motion<=motions.size()){
                 const auto& selected=motions[identityLook.motion-1];
@@ -2388,10 +2385,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         case EC::Face:slots={2,3,6};break;
         case EC::Tattoo:slots={4};break;
         case EC::Marks:slots={5,6};break;
-        case EC::Hair:
-            slots={4};
-
-            break;
+        case EC::Hair:slots={4};break;
+        case EC::Legs:slots={1};break;
         case EC::Ears:slots={5};break;
         case EC::Tail:slots={6};break;
         case EC::Wings:slots={7};break;
@@ -2406,6 +2401,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     size_t resource=linked?1:slot;
     auto ids=creator::instances(modelExtra,face,slot);
     auto eligible=[&](size_t choice){
+        if(!face&&slot==1)return mpm::alternative(*identityCatalog,choice)==(section==EC::Legs);
         if(face||slot!=9)return true;
         auto name=library::lower(identityCatalog->parts[slot][choice-1].name);
         bool horn=name.find("cuern")!=std::string::npos||name.find("horn")!=std::string::npos||name.find("asta ")!=std::string::npos;
@@ -2450,17 +2446,38 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     layerPanel=false;
-    if(eyes&&slots.size()==1){
+    if(section==EC::Legs){
+        button(1006,77,340,27,"AJUSTAR PIERNAS Y VISIBILIDAD",[](HWND){legAdjust=true;});
+    }else if(section==EC::Hair){
+        label(1006,77,340,25,"TODOS LOS PEINADOS",gold,true);
+    }else if(eyes&&slots.size()==1){
         pick(77,0,"OJOS",[](HWND){section=EC::Eyes;eccPage=0;},!irisTab);
         pick(77,1,"IRIS",[](HWND){section=EC::Iris;eccPage=0;},irisTab);
     }else if(slots.size()>1)step(79,"SECCION",eyes?(slot?"IRIS SUELTO":"VINCULADO"):labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
     size_t count=face?identityCatalog->faces[resource].size():identityCatalog->parts[slot].size();
     std::vector<size_t> options;
     for(size_t choice=1;choice<=count;++choice)if(eligible(choice))options.push_back(choice);
-    count=options.size();pages(count,236);
+    const size_t prefix=section==EC::Hair?lowpoly::hairCount+1:section==EC::Legs?1:0;
+    count=prefix+options.size();pages(count,236);
     size_t selected=equipped?(linked?modelExtra.layers[index].iris:modelExtra.layers[index].choice):0;
     for(size_t j=eccPage*8;j<std::min(count,eccPage*8+8);++j){
-        size_t choice=options[j];
+        if(j<prefix){
+            bool hair=section==EC::Hair;
+            auto applyBase=[hair,j](auto& app,auto& identity,auto& extra){
+                if(hair){app.hair=j;identity.part[4]=0;}
+                else if(mpm::alternative(*identityCatalog,identity.part[1]))identity.part[1]=0;
+                std::erase_if(extra.layers,[hair](const auto& p){
+                    return !p.face&&(hair?p.slot==4:p.slot==1&&mpm::alternative(*identityCatalog,p.choice));
+                });
+            };
+            bool currentBase=!equipped&&(!hair||j==look.hair);
+            pick(110,j%8,hair?(j?lowpoly::hairLabels[j-1]:"NINGUNO"):"BASE BLANK",[applyBase](HWND){
+                remember();applyBase(look,identityLook,modelExtra);layerIndex=0;direct.clear();
+            },currentBase);
+            if(!currentBase)hits.back().tryOn=[applyBase](creator::Snapshot& sample){applyBase(sample.look,sample.identity,sample.extra);};
+            continue;
+        }
+        size_t choice=options[j-prefix];
         auto apply=[face,slot,linked,choice,eyes,equipped,index](auto& app,auto& identity,auto& extra){
             if(!face&&slot==4){app.hair=0;identity.part[4]=0;}
             if(!equipped){
@@ -2474,7 +2491,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             if(equipped&&index>=extra.layers.size())return;
             auto& target=equipped?extra.layers[index]:extra.layers.back();
             if(linked)target.iris=choice;
-            else creator::replacePiece(target,choice);
+            else{
+                if(!face&&slot==10){
+                    auto& parts=identityCatalog->parts[slot];
+                    if(parts[choice-1].useSkin||parts[target.choice-1].useSkin)target.skin=parts[choice-1].useSkin;
+                }
+                creator::replacePiece(target,choice);
+            }
         };
         pick(110,j%8,nameAt(choice),[apply,equipped](HWND){
             if(!equipped&&modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
@@ -2484,6 +2507,18 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         if(selected!=choice)hits.back().tryOn=[apply](creator::Snapshot& sample){apply(sample.look,sample.identity,sample.extra);};
     }
     if(!count)label(1008,148,334,26,"SIN MODELOS DISPONIBLES",muted);
+    if(section==EC::Hair&&!equipped){
+        static const char* colors[]={"NEGRO","CAFE OSCURO","CASTANO","CAFE CLARO","RUBIO","RUBIO CLARO","ROJO","COBRIZO","BLANCO","GRIS","MORADO","AZUL"};
+        step(265,"COLOR",modelExtra.hairRGB>=0?"RGB":modelExtra.hairTone<0?"BASE":colors[modelExtra.hairTone],[](int d){modelExtra.hairRGB=-1;auto& t=modelExtra.hairTone;t=t<0?(d<0?11:0):(t+12+d)%12;});
+        fill(1008,301,335,25,material(modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone<0?appearance::hairPalette[look.hairColor]:creator::rgb(creator::hairColors[modelExtra.hairTone])));
+        button(1006,344,340,27,"QUITAR PEINADO",[](HWND){remember();look.hair=0;identityLook.part[4]=0;std::erase_if(modelExtra.layers,[](const auto& l){return !l.face&&l.slot==4;});});
+        wheel(1176,470,88,[](int c){modelExtra.hairRGB=c;});
+        if(modelExtra.hairRGB>=0){
+            char hex[16];std::snprintf(hex,sizeof hex,"#%06X",unsigned(modelExtra.hairRGB));
+            label(1006,563,340,23,hex,cyan,true);
+        }
+        return;
+    }
     bool pair=creator::pairedSlot(face,slot)&&(face||slot!=9||section==EC::Horns);
     if(pair&&count){
         size_t choice=options[eccPage*8];
@@ -2518,14 +2553,16 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             else copy.y=std::clamp(copy.y+(copy.face?.03f:.05f),-4.f,4.f);
             modelExtra.layers.push_back(copy);layerIndex=n;
         };
-        pick(321,0,"DUPLICAR",[duplicate](HWND){duplicate(false);});
+        if(section==EC::Legs)pick(321,0,"AJUSTAR",[](HWND){legAdjust=true;});
+        else pick(321,0,"DUPLICAR",[duplicate](HWND){duplicate(false);});
         pick(321,1,linked?"QUITAR IRIS":"QUITAR",[index,linked](HWND){
             remember();
             if(linked)modelExtra.layers[index].iris=0;
             else{modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;}
         });
         pick(351,0,"ESPEJO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.mirror=!p.mirror;},layer.mirror);
-        if(pair&&!layer.side){
+        if(section==EC::Legs)pick(351,1,"BASE BLANK",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;});
+        else if(pair&&!layer.side){
             pick(351,1,"SEPARAR PAR",[index,n=ids.size()](HWND){
                 if(modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
                 remember();auto& p=modelExtra.layers[index];
@@ -2656,6 +2693,11 @@ static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lo
     if(custom){app=templateData.look;selection=templateData.identity;}
  }else switch(e.preview){case Preview::Body:app.body=e.index;break;case Preview::Hair:app.hair=e.index;break;case Preview::Cloth:app.body=e.slot;app.cloth=e.index;break;case Preview::Part:selection.part[e.slot]=e.index+1;break;case Preview::Face:selection.face[e.slot]=e.index+1;face=true;break;case Preview::Motion:selection.motion=e.index+1;break;default:return;}
  static World mannequin;static AvatarCache cache;static std::vector<Vertex> mesh;mesh.clear();mannequin.player={0,0,0};mannequin.facing=3.14159f+(face?0.f:std::sin(identityClock*.65f)*.35f);
+ if(e.preview==Preview::Part){
+    bool rear=e.slot==6||e.slot==7||e.slot==11;
+    mannequin.facing=(rear?3.14159f:0.f)+.45f*std::sin(identityClock*.65f);
+    if(e.slot==1&&mpm::alternative(*identityCatalog,e.index+1))mannequin.facing+=.95f;
+ }
  if(scene){
     float a=identityClock*.35f;
     for(auto& q:scenePiece.boxes){
@@ -2740,7 +2782,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.46 Continuous Skin",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.47 Unified Wardrobe",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2751,6 +2793,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
         assetLibrary.rememberBank(*identityCatalog);
         original::append(*identityCatalog);
+        mpm::append(*identityCatalog,gameDirectory/L"assets"/L"identity"/L"mpm.edb");
         libraryGameDirectory=gameDirectory;
         workshop::init(gameDirectory);
         {std::ifstream saved(appearanceFile);creator::Snapshot active;
@@ -3069,7 +3112,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.46",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.47",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

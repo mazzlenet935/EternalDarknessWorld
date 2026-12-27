@@ -1,5 +1,6 @@
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
+#include "MPMParts.h"
 #include "CreatorUI.h"
 #include <chrono>
 #include <iostream>
@@ -10,6 +11,7 @@ int main(int argc,char** argv){
     const fs::path base=argv[1];
     identity::Catalog identity(base/"assets"/"identity");
     library::Catalog c;c.rememberBank(identity);original::append(identity);
+    mpm::append(identity,base/"assets"/"identity"/"mpm.edb");
     c.refresh(base,identity);
     if(argc==3){
         auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};
@@ -17,7 +19,7 @@ int main(int argc,char** argv){
         if(std::string(argv[2])=="--local")return c.fxReady==c.package.size()?0:22;
         return c.fxReady==979&&c.package.size()==979&&count(library::Particles)==331&&count(library::Sounds)==592&&count(library::Textures)==56?0:21;
     }
-    if(identity.parts[4].size()!=24||c.filter(library::Hair,"YSM").size()!=24)return 49;
+    if(identity.parts[4].size()!=26||c.filter(library::Hair,"YSM").size()!=24)return 49;
     for(const auto& hair:identity.parts[4]){
         if(hair.triangles.empty())return 50;
         for(auto& tri:hair.triangles){
@@ -25,6 +27,25 @@ int main(int argc,char** argv){
             for(auto& p:tri.points)if(!std::isfinite(p.x+p.y+p.z))return 52;
         }
     }
+    size_t records=0,alternatives=0,hats=0,packs=0;
+    creator::Snapshot mixed,restored;
+    for(size_t s=0;s<identity.parts.size();++s){
+        auto& list=identity.parts[s];
+        for(size_t i=0;i<list.size();++i){
+            auto& part=list[i];if(!part.mpm)continue;
+            ++records;alternatives+=part.replacesLegs;hats+=s==8;packs+=s==11;
+            if(part.triangles.empty()||(part.replacesLegs&&s!=1))return 53;
+            for(auto& t:part.triangles){
+                if(t.bone<0||t.bone>=blank::boneCount)return 54;
+                for(auto q:t.points)if(!std::isfinite(q.x+q.y+q.z)||lowpoly::dot(q,q)>16)return 55;
+            }
+            mixed.extra.layers.push_back({false,s,i+1});
+        }
+    }
+    if(records!=91||alternatives!=6||hats!=19||packs!=5)return 56;
+    if(std::count_if(c.entries.begin(),c.entries.end(),[](const auto& e){return e.origin=="MPM"&&e.preview==library::Preview::Part;})!=91)return 57;
+    std::stringstream parts;
+    if(!creator::writeModel(parts,mixed)||!creator::readModel(parts,restored,identity)||!creator::same(mixed,restored))return 58;
     std::set<size_t> styles;
     for(auto& e:c.entries)if(e.preview==library::Preview::Hair)styles.insert(e.index);
     if(styles.size()!=lowpoly::hairCount||*styles.begin()!=1||*styles.rbegin()!=lowpoly::hairCount)return 48;

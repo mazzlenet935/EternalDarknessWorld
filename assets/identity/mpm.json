@@ -1,0 +1,639 @@
+[
+  {
+    "file": "assets/moreplayermodels/parts/accessories/back_quiver.json",
+    "slot": 11,
+    "title": "CARCAJ ESPALDA",
+    "author": "Ruvy",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/quiver.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/accessories/backpack.json",
+    "slot": 11,
+    "title": "MOCHILA",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/backpack.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/accessories/backpack_1.json",
+    "slot": 11,
+    "title": "MOCHILA 1",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/backpack_1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/accessories/backpack_2.json",
+    "slot": 11,
+    "title": "MOCHILA 2",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/backpack_2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/accessories/backpack_turtle.json",
+    "slot": 11,
+    "title": "CAPARAZON",
+    "author": "Cherry",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/backpack_turtle.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/accessories/hip_quiver.json",
+    "slot": 14,
+    "title": "CARCAJ CADERA",
+    "author": "Ruvy",
+    "texture": "assets/moreplayermodels/textures/parts/accessories/quiver.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/claws.json",
+    "slot": 10,
+    "title": "GARRAS",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/parts/arms/claws.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/claws_left.json",
+    "slot": 10,
+    "title": "GARRA IZQ",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/parts/arms/claws.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/claws_right.json",
+    "slot": 10,
+    "title": "GARRA DER",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/parts/arms/claws.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/knight_armor_arms.json",
+    "slot": 10,
+    "title": "BRAZOS CABALLERO",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/knight_armor_left_arm.json",
+    "slot": 10,
+    "title": "BRAZO CAB IZQ",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/knight_armor_right_arm.json",
+    "slot": 10,
+    "title": "BRAZO CAB DER",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/samurai_armor_arms.json",
+    "slot": 10,
+    "title": "BRAZOS SAMURAI",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/samurai_armor_left_arm.json",
+    "slot": 10,
+    "title": "BRAZO SAM IZQ",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/arms/samurai_armor_right_arm.json",
+    "slot": 10,
+    "title": "BRAZO SAM DER",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/breasts.json",
+    "slot": 10,
+    "title": "PECTORAL 1",
+    "author": "Noppes",
+    "texture": null
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/breasts2.json",
+    "slot": 10,
+    "title": "PECTORAL 2",
+    "author": "Noppes",
+    "texture": null
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/breasts3.json",
+    "slot": 10,
+    "title": "PECTORAL 3",
+    "author": "Noppes",
+    "texture": null
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/fin.json",
+    "slot": 10,
+    "title": "ALETA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/fin/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/fin2.json",
+    "slot": 10,
+    "title": "ALETA LARGA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/fin/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/skirt.json",
+    "slot": 3,
+    "title": "FALDA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/skirt/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail.json",
+    "slot": 6,
+    "title": "COLA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_bird.json",
+    "slot": 6,
+    "title": "AVE",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/6.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_cow.json",
+    "slot": 6,
+    "title": "VACA",
+    "author": "DaniUwU",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_dragon.json",
+    "slot": 6,
+    "title": "DRAGON",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_fin.json",
+    "slot": 6,
+    "title": "PEZ",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/4.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_fox.json",
+    "slot": 6,
+    "title": "ZORRO",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/tail/7.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_horse.json",
+    "slot": 6,
+    "title": "CABALLO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_lizard.json",
+    "slot": 6,
+    "title": "LAGARTO",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/tail/lizard.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_rodent.json",
+    "slot": 6,
+    "title": "ROEDOR",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/5.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_squirrel.json",
+    "slot": 6,
+    "title": "ARDILLA",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/tail/3.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/tail_two.json",
+    "slot": 6,
+    "title": "DOBLE",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/tail/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_angel.json",
+    "slot": 7,
+    "title": "ANGEL",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/wings/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_fairy.json",
+    "slot": 7,
+    "title": "HADA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/wings/3.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_large.json",
+    "slot": 7,
+    "title": "GRANDES",
+    "author": "SickSnipes",
+    "texture": "assets/moreplayermodels/textures/wings/angel.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_monarch.json",
+    "slot": 7,
+    "title": "MONARCA",
+    "author": "Ruvy",
+    "texture": "assets/moreplayermodels/textures/parts/wings/monarch.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_reaper.json",
+    "slot": 7,
+    "title": "SEGADOR",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/wings/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/body/wings_reptile.json",
+    "slot": 7,
+    "title": "REPTIL",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/wings/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_cowboy.json",
+    "slot": 8,
+    "title": "VAQUERO",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_maid.json",
+    "slot": 8,
+    "title": "DONCELLA",
+    "author": "DaniUwU",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom2.json",
+    "slot": 8,
+    "title": "HONGO 2",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_propeller.json",
+    "slot": 8,
+    "title": "HELICE",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/parts/hats/propeller_hat.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_tophat.json",
+    "slot": 8,
+    "title": "COPA",
+    "author": "AnxiousChilds",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/witch_hat.json",
+    "slot": 8,
+    "title": "BRUJA",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/hats/witch_hat.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/witch_hat_2.json",
+    "slot": 8,
+    "title": "BRUJA 2",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/hats/witch_hat_2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/witch_hat_3.json",
+    "slot": 8,
+    "title": "BRUJA 3",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/hats/witch_hat_3.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/witch_hat_4.json",
+    "slot": 8,
+    "title": "BRUJA 4",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/hats/witch_hat_4.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1A",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1a.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1B",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1b.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1C",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1c.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1D",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1d.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom.json",
+    "slot": 8,
+    "title": "HONGO 1E",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom1e.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom2.json",
+    "slot": 8,
+    "title": "HONGO 2A",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom2a.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom2.json",
+    "slot": 8,
+    "title": "HONGO 2B",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom2b.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom2.json",
+    "slot": 8,
+    "title": "HONGO 2D",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom2d.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/hats/hat_mushroom2.json",
+    "slot": 8,
+    "title": "HONGO 2E",
+    "author": "Marvernator",
+    "texture": "assets/moreplayermodels/textures/parts/hats/mushroom/mushroom2e.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/beard.json",
+    "slot": 9,
+    "title": "BARBA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/beard/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/beard_braided.json",
+    "slot": 9,
+    "title": "BARBA TRENZA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/beard/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/beard_long.json",
+    "slot": 9,
+    "title": "BARBA LARGA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/beard/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/beard_small.json",
+    "slot": 9,
+    "title": "PERILLA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/beard/3.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/ears_bunny.json",
+    "slot": 5,
+    "title": "CONEJO",
+    "author": "AnxiousChilds",
+    "texture": "assets/moreplayermodels/textures/ears/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/ears_cow.json",
+    "slot": 5,
+    "title": "VACA",
+    "author": "DaniUwU",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/ears_mouse.json",
+    "slot": 5,
+    "title": "RATON",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/ears/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/mohawk.json",
+    "slot": 4,
+    "title": "CRESTA 1",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/mohawk/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/mohawk2.json",
+    "slot": 4,
+    "title": "CRESTA 2",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/mohawk/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/snout_beak.json",
+    "slot": 9,
+    "title": "PICO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/snout/4.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/snout_bunny.json",
+    "slot": 9,
+    "title": "HOCICO CONEJO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/snout/3.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/snout_large.json",
+    "slot": 9,
+    "title": "HOCICO GRANDE",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/snout/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/snout_medium.json",
+    "slot": 9,
+    "title": "HOCICO MEDIO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/snout/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/head/snout_small.json",
+    "slot": 9,
+    "title": "HOCICO PEQ",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/snout/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_antenna_backwards.json",
+    "slot": 9,
+    "title": "ASTA ATRAS",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/horns/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_antenna_forwards.json",
+    "slot": 9,
+    "title": "ASTA FRENTE",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/horns/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_antlers.json",
+    "slot": 9,
+    "title": "ASTA CIERVO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/horns/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_bull.json",
+    "slot": 9,
+    "title": "CUERNO TORO",
+    "author": "AnxiousChilds",
+    "texture": "assets/moreplayermodels/textures/horns/0.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_cow.json",
+    "slot": 9,
+    "title": "CUERNO VACA",
+    "author": "DaniUwU",
+    "texture": "assets/moreplayermodels/textures/entity/white_noise.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_demon.json",
+    "slot": 9,
+    "title": "CUERNO DEMONIO",
+    "author": "Crystaldark64",
+    "texture": "assets/moreplayermodels/textures/parts/horns/demon.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_demon_left.json",
+    "slot": 9,
+    "title": "CUERNO DEM IZQ",
+    "author": "Crystaldark64",
+    "texture": "assets/moreplayermodels/textures/parts/horns/demon.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/horns/horns_demon_right.json",
+    "slot": 9,
+    "title": "CUERNO DEM DER",
+    "author": "Crystaldark64",
+    "texture": "assets/moreplayermodels/textures/parts/horns/demon.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/knight_armor_left_leg.json",
+    "slot": 1,
+    "title": "PIERNA CAB IZQ",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/knight_armor_legs.json",
+    "slot": 1,
+    "title": "PIERNAS CAB",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/knight_armor_right_leg.json",
+    "slot": 1,
+    "title": "PIERNA CAB DER",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/knight_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_chicken.json",
+    "slot": 1,
+    "title": "PATAS AVE",
+    "author": "Karltoffelchen",
+    "texture": "assets/moreplayermodels/textures/legs/chicken.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_digitigrade.json",
+    "slot": 1,
+    "title": "DIGITIGRADO",
+    "author": "Limit1997",
+    "texture": "assets/moreplayermodels/textures/parts/legs/digitigrade.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_horse.json",
+    "slot": 1,
+    "title": "EQUINO",
+    "author": "Noppes",
+    "texture": null
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_mermaid.json",
+    "slot": 1,
+    "title": "SIRENA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/legs/4.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_naga.json",
+    "slot": 1,
+    "title": "NAGA",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/legs/1.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/legs_spider.json",
+    "slot": 1,
+    "title": "ARACNIDO",
+    "author": "Noppes",
+    "texture": "assets/moreplayermodels/textures/legs/2.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/samurai_armor_left_leg.json",
+    "slot": 1,
+    "title": "PIERNA SAM IZQ",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/samurai_armor_legs.json",
+    "slot": 1,
+    "title": "PIERNAS SAM",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  },
+  {
+    "file": "assets/moreplayermodels/parts/legs/samurai_armor_right_leg.json",
+    "slot": 1,
+    "title": "PIERNA SAM DER",
+    "author": "Anfauglir/Valaron/Jakob",
+    "texture": "assets/moreplayermodels/textures/parts/armor/samurai_armor.png"
+  }
+]

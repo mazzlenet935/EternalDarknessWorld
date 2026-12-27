@@ -228,6 +228,10 @@ public:
             bool generated=(i<4&&p.fittedSlot>=0);
             // Caller supplies the original bank counts captured before procedural augmentation below.
             const auto index=size_t(&p-c.parts[i].data());
+            if(p.mpm){
+                add(p.replacesLegs?Accessories:cat,p.name,p.replacesLegs?"PIERNAS":identity::partLabels[i],"MPM",bank/"mpm.edb",false,Preview::Part,i,index);
+                continue;
+            }
             if(i==4){
                 bool native=!c.originalYsm&&index>=2;
                 add(Hair,p.name,"YSM",native?"NATIVO":"BANCO",native?fs::path{}:bank/(c.originalYsm?"ysm-hair.edb":"parts.edb"),false,Preview::Part,i,index);
