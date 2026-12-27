@@ -210,6 +210,18 @@ int main(int argc,char** argv){
         if(samples<100)return 59;
         original::Builder ornament("ADORNO TEST");ornament.box(21,{-4,25,0},{1,1,.4f},original::gold);original::placeForehead(ornament.part.triangles,body);
         for(auto& f:ornament.part.triangles)if(f.bone!=10)return 60;
+        for(int bone:{4,21,15,39,36,10}){
+            original::placeForehead(ornament.part.triangles,body,bone);
+            for(auto& f:ornament.part.triangles)if(f.bone!=bone)return 62;
+        }
+        original::ContactDepth raisedDepth;
+        for(auto f:obsPeto){
+            original::editTriangle(f,{0,0,.0625f},{},1.f);
+            raisedDepth.add(anatomy::rest(f.bone,f.points[0]),anatomy::rest(f.bone,f.points[1]),anatomy::rest(f.bone,f.points[2]));
+        }
+        if(depth.depth(0,25,true)<=0||std::abs(raisedDepth.depth(0,25,true)-depth.depth(0,25,true)-1.f)>.002f)return 63;
+        for(auto& f:obs)original::editTriangle(f,{.015f,0,.01f},{},1.02f);
+        if(!obsPatch.build(obsCape,obs,2,false)||obsPatch.nodes.size()!=cp.nodes.size())return 64;
         creator::Layer accessory{true,6,1};auto layout=surface::layout(body,accessory);if(layout.bone!=10||layout.centerY<layout.low+(layout.high-layout.low)*.65f)return 61;
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }

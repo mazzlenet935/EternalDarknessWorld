@@ -194,16 +194,34 @@ struct ContactDepth {
 inline bool foreheadAccessory(const Part& p,size_t slot){
     return !identity::armor(p)&&(slot==9||slot==10)&&p.name.find("CUERN")==std::string::npos&&p.name.find("HORN")==std::string::npos&&p.name.find("DIADEMA")==std::string::npos&&p.name.find("PASADOR")==std::string::npos&&p.name.find("BRAZALET")==std::string::npos&&p.name.find("PROTECTORES")==std::string::npos;
 }
-inline void placeForehead(std::vector<Triangle>& mesh,const lowpoly::Mesh& body){
+inline void editTriangle(Triangle& t,Vec offset,Vec angles,float scale){
+    auto linear=[&](Vec v){return blank::rotate(blank::mul(v,scale),angles);};
+    t.detailAnchor=blank::add(linear(t.detailAnchor),offset);
+    for(int i=0;i<3;++i){
+        t.points[i]=blank::add(linear(t.points[i]),offset);
+        t.shellOffset[i]=linear(t.shellOffset[i]);
+    }
+}
+inline void placeForehead(std::vector<Triangle>& mesh,const lowpoly::Mesh& body,int bone=10){
     if(mesh.empty())return;
     Vec lo{100,100,100},hi{-100,-100,-100};
     for(auto& t:mesh)for(auto v:t.points){auto q=anatomy::rest(t.bone,v);lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};}
     Vec center=blank::mix(lo,hi,.5f);center.z=hi.z;
-    float top=0,bottom=100;for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);top=std::max(top,q.y);bottom=std::min(bottom,q.y);}
-    float y=bottom+(top-bottom)*.73f,depth=0;
-    for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);if(std::abs(q.y-y)<1.f&&std::abs(q.x)<1.4f)depth=std::max(depth,-q.z);}
-    Vec dest{0,y,-depth-.10f};float scale=std::min(1.f,1.55f/std::max({.1f,hi.x-lo.x,hi.y-lo.y}));
-    for(auto& t:mesh){int b=t.bone;for(auto& v:t.points)v=local(10,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,v),center),scale)));if(t.rigidDetail)t.detailAnchor=local(10,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,t.detailAnchor),center),scale)));t.bone=10;t.joints={};t.shellOffset={};}
+    float top=-100,bottom=100,left=100,right=-100,front=100;
+    for(auto& t:body)if(t.bone==bone)for(auto v:t.points){
+        auto q=anatomy::rest(bone,v);
+        top=std::max(top,q.y);bottom=std::min(bottom,q.y);
+        left=std::min(left,q.x);right=std::max(right,q.x);front=std::min(front,q.z);
+    }
+    if(top<bottom)return;
+    float x=(left+right)*.5f,y=bottom+(top-bottom)*(bone==10?.73f:.5f);
+    float z=100;
+    for(auto& t:body)if(t.bone==bone)for(auto v:t.points){
+        auto q=anatomy::rest(bone,v);
+        if(std::abs(q.y-y)<1.f&&std::abs(q.x-x)<1.4f)z=std::min(z,q.z);
+    }
+    Vec dest{x,y,(z==100?front:z)-.10f};float scale=std::min(1.f,1.55f/std::max({.1f,hi.x-lo.x,hi.y-lo.y}));
+    for(auto& t:mesh){int b=t.bone;for(auto& v:t.points)v=local(bone,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,v),center),scale)));if(t.rigidDetail)t.detailAnchor=local(bone,blank::add(dest,blank::mul(blank::sub(anatomy::rest(b,t.detailAnchor),center),scale)));t.bone=bone;t.joints={};t.shellOffset={};}
 }
 inline void mountedHeart(Builder& b,const std::vector<Triangle>& shell,int bone,float x,float y,float size,float direction,float extra=0){
     float center=0;if(!shellDepth(shell,x,y,direction,center)||center<=0)return;
