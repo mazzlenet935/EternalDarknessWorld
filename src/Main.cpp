@@ -44,6 +44,7 @@
 #include "Identity.h"
 #include "OriginalParts.h"
 #include "MPMParts.h"
+#include "YsmTails.h"
 #include "CreatorUI.h"
 #include "RaceCatalog.h"
 #include "CharacterStates.h"
@@ -590,7 +591,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         }
                         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
                         float light=l.face?1.f:.5f+.5f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
-                        Vec color=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({l.face?.32f:0.f,t.color.x,t.color.y,t.color.z})):original::tint(t.color,l.tint);
+                        Vec color=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({l.face?.32f:(l.slot==6?.30f:0.f),t.color.x,t.color.y,t.color.z})):original::tint(t.color,l.tint);
                         bool iris=l.iris&&size_t(&t-stored.mesh.data())>=stored.irisStart;
                         if(iris){
                             color=t.color;
@@ -2450,6 +2451,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(1006,77,340,27,"AJUSTAR PIERNAS Y VISIBILIDAD",[](HWND){legAdjust=true;});
     }else if(section==EC::Hair){
         label(1006,77,340,25,"TODOS LOS PEINADOS",gold,true);
+    }else if(section==EC::Tail){
+        const auto& list=identityCatalog->parts[6];
+        auto first=std::find_if(list.begin(),list.end(),[](const auto& p){return p.ysmTail!=0;});
+        if(first!=list.end()){
+            const size_t page=size_t(first-list.begin())/8;
+            button(1006,77,340,26,"IR A COLAS YSM",[page](HWND){eccPage=page;});
+        }
     }else if(eyes&&slots.size()==1){
         pick(77,0,"OJOS",[](HWND){section=EC::Eyes;eccPage=0;},!irisTab);
         pick(77,1,"IRIS",[](HWND){section=EC::Iris;eccPage=0;},irisTab);
@@ -2583,8 +2591,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         }else pick(351,1,"COPIA ESPEJO",[duplicate](HWND){duplicate(true);});
         pick(381,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
         pick(381,1,eyes?"EDITAR OJO":"TRANSFORMAR",[](HWND){layerPanel=true;},true);
-        if(section==EC::Hair){
-            button(1006,415,340,26,"BLANCO / SIN TINTE",[index](HWND){
+        if(section==EC::Hair||section==EC::Tail){
+            button(1006,415,340,26,section==EC::Tail?"COLOR ORIGINAL":"BLANCO / SIN TINTE",[index](HWND){
                 remember();auto& piece=modelExtra.layers[index];piece.customRGB=-1;piece.tint=0;piece.skin=false;
             });
             wheel(1176,501,55,[index](int c){auto& piece=modelExtra.layers[index];piece.customRGB=c;piece.skin=false;});
@@ -2782,7 +2790,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.47 Unified Wardrobe",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.48 YSM Tails",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -2794,6 +2802,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         assetLibrary.rememberBank(*identityCatalog);
         original::append(*identityCatalog);
         mpm::append(*identityCatalog,gameDirectory/L"assets"/L"identity"/L"mpm.edb");
+        tails::append(*identityCatalog,gameDirectory/L"assets"/L"identity");
         libraryGameDirectory=gameDirectory;
         workshop::init(gameDirectory);
         {std::ifstream saved(appearanceFile);creator::Snapshot active;
@@ -3112,7 +3121,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.47",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.48",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

@@ -228,6 +228,10 @@ public:
             bool generated=(i<4&&p.fittedSlot>=0);
             // Caller supplies the original bank counts captured before procedural augmentation below.
             const auto index=size_t(&p-c.parts[i].data());
+            if(p.ysmTail){
+                add(Accessories,p.name,"COLA","YSM",bank/(p.ysmTail==2?"ysm-tails-local.edb":"ysm-tails.edb"),false,Preview::Part,i,index);
+                continue;
+            }
             if(p.mpm){
                 add(p.replacesLegs?Accessories:cat,p.name,p.replacesLegs?"PIERNAS":identity::partLabels[i],"MPM",bank/"mpm.edb",false,Preview::Part,i,index);
                 continue;

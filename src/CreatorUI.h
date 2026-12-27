@@ -80,7 +80,12 @@ inline void applyRig(lowpoly::Matrices& m,const Extras& e,const appearance::Appe
         }
     }
 }
-inline void replacePiece(Layer& l,size_t choice){l.choice=choice;}
+inline void replacePiece(Layer& l,size_t choice){
+    if(!l.face&&l.slot==6&&l.choice!=choice){
+        l.customRGB=-1;l.tint=0;l.skin=false;
+    }
+    l.choice=choice;
+}
 inline std::vector<size_t> instances(const Extras& e,bool face,size_t slot){
     std::vector<size_t> ids;
     for(size_t i=0;i<e.layers.size();++i)if(e.layers[i].face==face&&e.layers[i].slot==slot)ids.push_back(i);

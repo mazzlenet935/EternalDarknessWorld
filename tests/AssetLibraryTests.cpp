@@ -1,6 +1,7 @@
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
 #include "MPMParts.h"
+#include "YsmTails.h"
 #include "CreatorUI.h"
 #include <chrono>
 #include <iostream>
@@ -12,7 +13,21 @@ int main(int argc,char** argv){
     identity::Catalog identity(base/"assets"/"identity");
     library::Catalog c;c.rememberBank(identity);original::append(identity);
     mpm::append(identity,base/"assets"/"identity"/"mpm.edb");
+    const size_t oldTails=identity.parts[6].size();
+    tails::append(identity,base/"assets"/"identity");
     c.refresh(base,identity);
+    const size_t added=identity.parts[6].size()-oldTails;
+    if((added!=18&&added!=20)||c.filter(library::Accessories,"YSM").size()!=added)return 81;
+    for(size_t i=oldTails;i<oldTails+added;++i){
+        const auto& tail=identity.parts[6][i];
+        if(tail.triangles.empty()||tail.ysmTail!=(i<oldTails+18?1:2))return 82;
+        for(const auto& tri:tail.triangles)if(tri.bone!=33)return 83;
+    }
+    creator::Layer dyed{false,6,oldTails+1};
+    dyed.customRGB=0x345678;
+    auto other=dyed;
+    creator::replacePiece(other,oldTails+2);
+    if(other.customRGB!=-1||other.tint||other.skin||dyed.customRGB!=0x345678)return 84;
     if(argc==3){
         auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};
         std::cout<<"Installed FX V2: "<<c.fxReady<<" / "<<c.package.size()<<" files, "<<count(library::Particles)<<" particles, "<<count(library::Sounds)<<" sounds, "<<count(library::Textures)<<" textures\n";
