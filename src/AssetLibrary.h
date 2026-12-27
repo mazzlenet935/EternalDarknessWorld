@@ -17,9 +17,9 @@
 #endif
 namespace edw::library {
 namespace fs=std::filesystem;
-enum Category : size_t { All, Bodies, Hair, Face, Clothes, Accessories, Equipment, Animations, Sounds, Textures, Materials, Particles, WorldAssets, Models, Other, Items, Review, Count };
-inline constexpr const char* labels[]={"TODO","CUERPOS","CABELLO","ROSTRO","VESTIMENTA","ACCESORIOS","EQUIPO","ANIMACIONES","SONIDOS","TEXTURAS","MATERIALES","PARTICULAS","MUNDO","MODELOS","OTROS","ITEMS","REVISION"};
-inline constexpr const char* folders[]={"","cuerpos","cabello","rostro","vestimenta","accesorios","equipo","animaciones","sonidos","texturas","materiales","particulas","mundo","modelos","otros","items","revision"};
+enum Category : size_t { All, Bodies, Hair, Face, Clothes, Accessories, Equipment, Animations, Sounds, Textures, Materials, Particles, WorldAssets, Models, Other, Items, Review, Armor, Count };
+inline constexpr const char* labels[]={"TODO","CUERPOS","CABELLO","ROSTRO","VESTIMENTA","ACCESORIOS","EQUIPO","ANIMACIONES","SONIDOS","TEXTURAS","MATERIALES","PARTICULAS","MUNDO","MODELOS","OTROS","ITEMS","REVISION","ARMADURA"};
+inline constexpr const char* folders[]={"","cuerpos","cabello","rostro","vestimenta","accesorios","equipo","animaciones","sonidos","texturas","materiales","particulas","mundo","modelos","otros","items","revision","armadura"};
 inline std::string lower(std::string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
 inline std::string nameOf(const fs::path& p){auto s=p.u8string();return {s.begin(),s.end()};}
 inline Category classify(const fs::path& relative){
@@ -223,7 +223,7 @@ public:
         }
         for(size_t i=0;i<c.faces.size();++i)for(const auto& f:c.faces[i])add(Face,f.name,identity::faceLabels[i],"BANCO",bank/"faces.edb",false,Preview::Face,i,size_t(&f-c.faces[i].data()));
         for(size_t i=0;i<c.parts.size();++i)for(const auto& p:c.parts[i]){
-            Category cat=i<4?Clothes:i==4?Hair:i<11?Accessories:Equipment;
+            Category cat=identity::armor(p)?Armor:i<4?Clothes:i==4?Hair:i<11?Accessories:Equipment;
             // Original procedural items occupy a suffix of each slot, with no external mesh file.
             bool generated=(i<4&&p.fittedSlot>=0);
             // Caller supplies the original bank counts captured before procedural augmentation below.
@@ -274,7 +274,7 @@ public:
                     model.getline(header,sizeof header);
                     std::istringstream info(header);std::string tag,race;
                     auto& group=entries.back().group;group="PERSONAJE / MODELO";
-                    if(info>>tag>>std::quoted(race)&&(tag=="EDW_MODEL_1"||tag=="EDW_MODEL_2"||tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6")&&!race.empty())group="RAZA / "+race;
+                    if(info>>tag>>std::quoted(race)&&(tag=="EDW_MODEL_1"||tag=="EDW_MODEL_2"||tag=="EDW_MODEL_3"||tag=="EDW_MODEL_4"||tag=="EDW_MODEL_5"||tag=="EDW_MODEL_6"||tag=="EDW_MODEL_7")&&!race.empty())group="RAZA / "+race;
                 }
                 if(entries.size()>before&&rel.extension()==".edscene")entries.back().group="ESCENARIO";
                 if(entries.size()>before&&rel.extension()==".edwlink"&&entries.back().bytes<2048){
@@ -313,3 +313,4 @@ struct View {
     void select(size_t i){if(i<filtered.size())selected=filtered[i];}
 };
 }
+

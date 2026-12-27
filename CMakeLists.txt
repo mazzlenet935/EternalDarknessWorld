@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.0.50 LANGUAGES CXX)
+project(EternalDarknessWorld VERSION 0.0.54 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -130,3 +130,4 @@ add_test(NAME SecondaryMotion COMMAND SecondaryMotionTests)
 add_executable(CharacterStudioTests tests/CharacterStudioTests.cpp)
 target_include_directories(CharacterStudioTests PRIVATE src)
 add_test(NAME CharacterStudio COMMAND CharacterStudioTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/identity")
+

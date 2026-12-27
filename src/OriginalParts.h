@@ -39,38 +39,151 @@ struct Builder{
     void add(identity::Catalog& c,size_t slot){c.parts[slot].push_back(std::move(part));}
 };
 inline Part fitted(const char* name,int slot,int style,Vec color){Part p{name,{}};p.fittedSlot=slot;p.style=style;p.garmentColor=color;return p;}
-// Derive close-fitting garments from the user's base-body mesh and its rig.
-// New vertex offset/color masks are original, not copied clothing geometry.
+// Raised material patches are cut from the same triangulated shell as the cloth.
+struct CutVertex{Vec p,n;};
+using Polygon=std::vector<CutVertex>;
+inline Polygon clip(Polygon in,float a,float b,float c){
+    Polygon out;
+    if(in.empty())return out;
+    auto distance=[&](const CutVertex& v){return a*v.p.x+b*v.p.y+c;};
+    for(size_t i=0;i<in.size();++i){
+        auto u=in[i],v=in[(i+1)%in.size()];float du=distance(u),dv=distance(v);
+        if(du>=0)out.push_back(u);
+        if((du>=0)!=(dv>=0)){float t=du/(du-dv);out.push_back({blank::mix(u.p,v.p,t),blank::mix(u.n,v.n,t)});}
+    }
+    return out;
+}
+inline void relief(Builder& b,int bone,const Polygon& poly,Vec color,float lift){
+    if(poly.size()<3)return;
+    auto top=[&](CutVertex u){return blank::add(u.p,blank::mul(lowpoly::unit(u.n),lift));};
+    auto base=[&](CutVertex u){return blank::sub(u.p,blank::mul(lowpoly::unit(u.n),.035f));};
+    size_t first=b.part.triangles.size();
+    for(size_t i=1;i+1<poly.size();++i)b.tri(bone,top(poly[0]),top(poly[i]),top(poly[i+1]),color);
+    for(size_t i=0;i<poly.size();++i){auto a=poly[i],d=poly[(i+1)%poly.size()];b.quad(bone,base(a),base(d),top(d),top(a),blank::mul(color,.68f));}
+    for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+}
+inline Polygon band(Polygon p,float lo,float hi){return clip(clip(std::move(p),0,1,-lo),0,-1,hi);}
+inline Polygon stripe(Polygon p,float slope,float center,float width){
+    return clip(clip(std::move(p),1,-slope,-center+width),-1,slope,center+width);
+}
+inline Polygon diamond(Polygon p,float x,float y,float w,float h){
+    for(float a:{-1.f,1.f})for(float b:{-1.f,1.f})p=clip(std::move(p),a/w,b/h,1-a*x/w-b*y/h);
+    return p;
+}
+// Closed chamfered boot envelope, measured from the actual foot instead of
+// the toes. The broad outsole extends beneath the entire original mesh.
+inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body){
+    bool armor=identity::armor(p);
+    for(int bone:{38,41}){
+        Vec lo{100,100,100},hi{-100,-100,-100};
+        for(auto& t:body)if(t.bone==bone)for(auto q:t.points){
+            q=blank::add(blank::bones[bone].pivot,blank::mul(q,16.f));
+            lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};
+            hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};
+        }
+        if(lo.x>hi.x)continue;
+        float x=(lo.x+hi.x)*.5f,z=(lo.z+hi.z)*.5f, pad=armor?.58f:.32f;
+        float rx=(hi.x-lo.x)*.5f+pad,rz=(hi.z-lo.z)*.5f+pad+.13f;
+        // Rounded rectangular profile; flat toe box, distinct heel and sole.
+        auto ring=[&](float y,float a,float d,float cz){
+            std::array<Vec,8> points{};constexpr float ux[]={-.72f,.72f,1,1,.72f,-.72f,-1,-1},uz[]={-1,-1,-.73f,.73f,1,1,.73f,-.73f};
+            for(int i=0;i<8;++i)points[i]={x+ux[i]*a,y,cz+uz[i]*d};return points;
+        };
+        auto sole=ring(lo.y-.34f,rx,rz,z),rim=ring(lo.y+.22f,rx,rz,z);
+        auto vamp=ring(lo.y+1.16f,rx*.96f,rz*.96f,z),ankle=ring(hi.y+.26f,rx*.78f,1.24f+pad,.01f);
+        size_t first=b.part.triangles.size();
+        for(int i=0;i<8;++i){int j=(i+1)%8;
+            b.tri(bone,{x,lo.y-.34f,z},sole[j],sole[i],ink);
+            b.quad(bone,sole[i],sole[j],rim[j],rim[i],leather);
+        }
+        for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+        for(int i=0;i<8;++i){int j=(i+1)%8;
+            b.quad(bone,rim[i],rim[j],vamp[j],vamp[i],p.garmentColor);
+            b.quad(bone,vamp[i],vamp[j],ankle[j],ankle[i],p.garmentColor);
+        }
+        // Inward lip closes the ankle edge without a visible skin gap.
+        auto lip=ring(hi.y+.26f,rx*.62f,.94f+pad,.01f);
+        for(int i=0;i<8;++i){int j=(i+1)%8;b.quad(bone,ankle[i],ankle[j],lip[j],lip[i],p.garmentColor);}
+    }
+}
+// The fitted shell and its relief share bind positions and follow all body morphs.
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
+    bool armored=identity::armor(p), lunar=p.fittedSlot==0&&p.style==2;
+    float thickness=p.fittedSlot==2?(armored?.087f:.038f):armored?.064f:lunar?.025f:.016f;
+    Builder raised("RAISED DETAILS");
+    if(p.fittedSlot==2)footwear(raised,p,body);
     auto is=[&](int b,std::initializer_list<int> l){return std::find(l.begin(),l.end(),b)!=l.end();};
     for(auto& t:body){
         int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;bool include=false;
         if(p.fittedSlot==0)include=b==4||((p.style!=1)&&is(b,{15,21}))||((p.style==2)&&is(b,{16,22}));
         if(p.fittedSlot==1)include=is(b,{33,36,39})||(p.style!=1&&is(b,{37,40})&&y>2.6f);
-        if(p.fittedSlot==2)include=is(b,{38,41})||(p.style>0&&is(b,{37,40})&&y<(p.style==1?4.8f:7.4f));
+        if(p.fittedSlot==2)include=p.style>0&&is(b,{37,40})&&y<(p.style==1?4.8f:7.4f);
         if(!include)continue;
-        Triangle q{b,{},p.garmentColor,t.joints};
-        float z=(t.points[0].z+t.points[1].z+t.points[2].z)/3*16+blank::bones[b].pivot.z;
-        if(p.fittedSlot==0&&b==4&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f||((p.style==2)&&z<0&&std::abs(t.points[0].x*16)<.20f)))q.color=gold;
-        if(p.fittedSlot==1&&b==33&&y>19.3f)q.color=leather;
-        if(p.fittedSlot==2&&y<1.0f)q.color=ink;
-        for(size_t i=0;i<3;++i){auto v=t.points[i];auto normal=t.normals[i];if(!t.joints[i]&&lowpoly::dot(normal,Vec{v.x,0,v.z})<0)normal=blank::mul(normal,-1.f);
-            q.points[i]=blank::add(v,blank::mul(normal,p.style==2?.024f:.014f));}
-        out.push_back(q);
-    }
-    // Raised collar, overlapping lapels and embroidered metal clasps.
-    if(p.fittedSlot==0&&p.style==2){
-        Builder b("LUNAR RELIEF");
-        for(float side:{-1.f,1.f}){
-            Vec a{side*1.4f,29.8f,-1.8f},m{side*2.1f,26.7f,-3.1f},d{0,21.3f,-2.9f};
-            b.rod(4,a,m,.24f,.32f,gold,6);b.rod(4,m,d,.32f,.19f,gold,6);
+        Triangle q{b,{},p.garmentColor,t.joints};Polygon surface;
+        for(size_t i=0;i<3;++i){
+            auto v=t.points[i];auto normal=t.normals[i];
+            if(!t.joints[i]&&lowpoly::dot(normal,Vec{v.x,0,v.z})<0)normal=blank::mul(normal,-1.f);
+            q.points[i]=blank::add(v,blank::mul(normal,thickness));
+            surface.push_back({blank::add(blank::bones[b].pivot,blank::mul(q.points[i],16.f)),normal});
         }
-        for(int j=0;j<3;++j){float y=25.f-j*1.25f;b.leaf(4,{0,y+.5f,-3.25f},{0,y,-3.45f},{0,y-.5f,-3.25f},.38f,gold);}
-        out.insert(out.end(),b.part.triangles.begin(),b.part.triangles.end());
+        if(!lunar&&!armored&&p.fittedSlot==0&&b==4&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f)){q.color=gold;q.channel=1;}
+        if(p.fittedSlot==1&&b==33&&y>19.3f){q.color=leather;q.channel=1;}
+        if(p.fittedSlot==2&&y>(p.style==1?4.1f:6.6f)){q.color=leather;q.channel=1;}
+        out.push_back(q);
+        if(lunar&&b==4){
+            relief(raised,b,band(surface,20.05f,21.05f),gold,.13f);
+            relief(raised,b,band(surface,28.85f,29.55f),gold,.12f);
+            if(surface[0].p.z+surface[1].p.z+surface[2].p.z<-.4f){
+                // The two lapels run flush with the chest, including its changed curvature.
+                auto front=band(surface,21.15f,29.f);
+                for(float side:{-1.f,1.f})relief(raised,b,stripe(front,side*.235f,-side*4.9f,.27f),gold,.19f);
+                for(int j=0;j<4;++j)relief(raised,b,diamond(surface,0,24.f+1.12f*j,.43f,.43f),gold,.22f);
+            }
+        }
+        if(lunar&&is(b,{16,22}))relief(raised,b,band(surface,18.05f,18.75f),gold,.13f);
+        if(armored&&p.fittedSlot==0&&b==4){
+            if(surface[0].p.z+surface[1].p.z+surface[2].p.z<-.35f){
+                for(float side:{-1.f,1.f})for(int j=0;j<3;++j)
+                    relief(raised,b,diamond(surface,side*1.6f,22.1f+j*1.8f,1.22f,.73f),leather,.25f);
+                for(float side:{-1.f,1.f})relief(raised,b,stripe(band(surface,21.f,29.f),side*.17f,-side*2.8f,.17f),wine,.21f);
+                for(int j=0;j<4;++j)relief(raised,b,diamond(surface,0,22.3f+j*1.48f,.32f,.24f),silver,.29f);
+            }
+        }
     }
+    out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
+}
+// Imported garments retain their source colors. Split the material using its
+// dominant color family, with a geometric fallback for single-color meshes.
+inline void assignChannels(identity::Part& p){
+    if(p.triangles.empty())return;
+    if(identity::armor(p)||(!p.mpm&&p.name.starts_with("FALDA"))){
+        for(auto& t:p.triangles)t.channel=identity::armor(p)?(t.color.x>t.color.z*1.25f||t.color.x>.5f):(t.color.x==gold.x&&t.color.y==gold.y&&t.color.z==gold.z);
+        return;
+    }
+    std::map<int,size_t> freq;
+    auto key=[](Vec c){return int(c.x*7.99f)*64+int(c.y*7.99f)*8+int(c.z*7.99f);};
+    for(auto& t:p.triangles)++freq[key(t.color)];
+    int primary=std::max_element(freq.begin(),freq.end(),[](auto a,auto b){return a.second<b.second;})->first;
+    Vec base{float(primary/64)/7,float(primary/8%8)/7,float(primary%8)/7};
+    auto dist=[&](Vec c){return lowpoly::dot(blank::sub(c,base),blank::sub(c,base));};
+    float largest=0;for(auto& t:p.triangles)largest=std::max(largest,dist(t.color));
+    float minY=1000,maxY=-1000;for(auto& t:p.triangles)for(auto v:t.points){float y=v.y*16+blank::bones[t.bone].pivot.y;minY=std::min(minY,y);maxY=std::max(maxY,y);}
+    for(auto& t:p.triangles){float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[t.bone].pivot.y;
+        t.channel=largest>.07f?dist(t.color)>largest*.45f:y>minY+(maxY-minY)*.83f;}
+    if(p.triangles.size()>1){
+        if(std::none_of(p.triangles.begin(),p.triangles.end(),[](const auto& t){return t.channel==1;}))p.triangles.back().channel=1;
+        if(std::none_of(p.triangles.begin(),p.triangles.end(),[](const auto& t){return t.channel==0;}))p.triangles.front().channel=0;
+    }
+}
+inline Vec materialColor(const Triangle& t,int primary,int secondary,size_t palette){
+    int color=t.channel?secondary:primary;
+    if(color>=0){Vec c{float((color>>16)&255)/255,float((color>>8)&255)/255,float(color&255)/255};
+        return blank::mul(c,.55f+.45f*std::max({t.color.x,t.color.y,t.color.z}));}
+    if(!t.channel&&palette&&palette<=8)return blank::mul(appearance::clothPalette[palette-1],.45f+.55f*std::max({t.color.x,t.color.y,t.color.z}));
+    return t.color;
 }
 inline void append(identity::Catalog& c){
     // Three original fitted options per garment slot.
@@ -123,15 +236,7 @@ inline void append(identity::Catalog& c){
     for(int i=0;i<2;++i){Builder b(i==0?"CINTURON DE CUERO":"FAJA CEREMONIAL");b.rings(33,{{19.3f,4.05f,2.54f},{20.4f,4.05f,2.54f}},i==0?leather:wine,16,false);b.box(33,{0,19.85f,-2.68f},{1.5f,1.1f,.4f},gold);b.add(c,14);}
     for(int i=0;i<2;++i){Builder b(i==0?"COLLAR DE JADE":"AMULETO LUNAR");b.rod(4,{-1.7f,30.1f,-1.15f},{0,26.5f,-2.65f},.17f,.12f,gold);b.rod(4,{1.7f,30.1f,-1.15f},{0,26.5f,-2.65f},.17f,.12f,gold);b.leaf(4,{0,26.5f,-2.9f},{0,25.7f,-3.f},{0,24.9f,-2.9f},.65f,i==0?jade:silver);b.add(c,15);}
     // Crimson Shadow: independently selectable leather and metal equipment.
-    {Builder b("SOMBRA CARMESI - PETO");
-        b.rings(4,{{20.4f,3.35f,2.55f},{22.1f,3.45f,2.65f},{25.4f,4.05f,3.15f},{28.2f,4.15f,2.65f},{29.4f,3.15f,2.15f}},ink,20,false);
-        for(float side:{-1.f,1.f}){
-            for(int j=0;j<3;++j){float y=22.4f+j*1.6f;
-                b.leaf(4,{side*.15f,y-.7f,-2.95f},{side*1.7f,y,-3.25f},{side*3.1f,y+.8f,-2.05f},.72f,leather);}
-            b.rod(4,{side*2.5f,29.f,-1.8f},{side*1.3f,21.f,-2.85f},.22f,.25f,wine,8);
-        }
-        for(int j=0;j<4;++j){float y=22.4f+j*1.35f;b.box(4,{0,y,-3.35f},{.75f,.35f,.26f},silver);}
-        b.add(c,0);}
+    c.parts[0].push_back(fitted("SOMBRA CARMESI - PETO",0,1,ink));
     c.parts[1].push_back(fitted("SOMBRA CARMESI - PANTALON",1,0,ink));
     c.parts[2].push_back(fitted("SOMBRA CARMESI - BOTAS",2,2,ink));
     {Builder b("SOMBRA CARMESI - HOMBRERAS");
@@ -159,3 +264,4 @@ inline void append(identity::Catalog& c){
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }
+

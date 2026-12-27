@@ -169,6 +169,45 @@ int main(int argc,char** argv){
         auto selected=workshop::ordinal(many,index,[](size_t){return true;});
         if(selected>=ids.size()||ids[selected]!=index)return 32;
     }
+    // The same physical slot may contain a garment and its armor overlay.
+    size_t kimono=0,armor=0,boots=0;
+    for(size_t i=0;i<bank.parts[0].size();++i){
+        if(bank.parts[0][i].name=="KIMONO LUNAR")kimono=i+1;
+        if(identity::armor(bank.parts[0][i]))armor=i+1;
+    }
+    for(size_t i=0;i<bank.parts[2].size();++i)if(identity::armor(bank.parts[2][i]))boots=i+1;
+    if(!kimono||!armor||!boots)return 91;
+    creator::Snapshot wardrobe;
+    wardrobe.extra.layers={{false,0,kimono},{false,0,armor},{false,2,boots}};
+    wardrobe.extra.layers[0].customRGB=0x1733bb;wardrobe.extra.layers[0].secondaryRGB=0xdeb132;
+    wardrobe.extra.layers[1].customRGB=0x541100;wardrobe.extra.layers[1].secondaryRGB=0xcceeff;
+    wardrobe.extra.clothSecondaryRGB=0x556677;
+    std::stringstream wardrobeFile;
+    if(!creator::writeModel(wardrobeFile,wardrobe)||!creator::readModel(wardrobeFile,restored,bank)||!creator::same(wardrobe,restored))return 92;
+    for(auto sex:{"male","female"}){
+        auto body=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/(std::string(sex)+".bin"));
+        anatomy::prepare(body,std::string(sex)=="female",true);
+        for(auto key:{std::pair<size_t,size_t>{0,kimono},{0,armor},{2,boots}}){
+            auto& part=bank.parts[key.first][key.second-1];
+            auto mesh=original::fit(part,body);
+            size_t primary=0,accent=0;
+            for(auto& t:mesh){
+                for(auto v:t.points)if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return 93;
+                if(t.channel==0)++primary;else if(t.channel==1)++accent;
+                auto a=original::materialColor(t,0xff0000,0x00ff00,0),b=original::materialColor(t,0xff0000,0x0000ff,0);
+                if(t.channel?(a.y<=0||b.z<=0||a.x||b.x):(a.x<=0||b.x!=a.x||a.y||b.z))return 94;
+            }
+            if(!primary||!accent||mesh.size()>80000)return 95;
+            if(key.first==2)for(int bone:{38,41}){
+                float skinFloor=1e6f,bootFloor=1e6f;size_t sole=0;
+                for(auto& t:body)if(t.bone==bone)for(auto v:t.points)skinFloor=std::min(skinFloor,v.y);
+                for(auto& t:mesh)if(t.bone==bone)for(auto v:t.points)bootFloor=std::min(bootFloor,v.y);
+                for(auto& t:mesh)if(t.bone==bone&&t.channel==1&&std::all_of(t.points.begin(),t.points.end(),[&](Vec v){return std::abs(v.y-bootFloor)<1e-5f;}))++sole;
+                if(bootFloor>=skinFloor-.01f||sole!=8)return 96;
+            }
+        }
+    }
+    std::cout<<"Modular armor layering, independent palettes and closed boot soles for both bodies passed\n";
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){
         auto b=fresh.get(i);
@@ -208,3 +247,4 @@ int main(int argc,char** argv){
     std::cout<<"Eye isolation, iris masks, reflection and model persistence passed\n";
     std::cout<<"Character Studio migration, races, physics and state bindings passed\n";
 }
+
