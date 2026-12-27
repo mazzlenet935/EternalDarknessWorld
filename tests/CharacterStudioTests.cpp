@@ -282,17 +282,17 @@ int main(int argc,char** argv){
             if(socket==identity::SkirtArmor&&minY>13.5f)return 116;
         }
     }
-    if(umbralCount!=identity::ArmorSocketCount)return 117;
+    if(umbralCount!=identity::ShieldArmor)return 117;
     creator::Extras wardrobeSockets;
-    for(size_t i=0;i<identity::ArmorSocketCount;++i){
+    for(size_t i=0;i<identity::ShieldArmor;++i){
         wardrobeSockets.layers.push_back({false,identity::armorBanks[i],newChoices[i]});
         creator::exclusiveArmor(wardrobeSockets,bank,wardrobeSockets.layers.size()-1);
     }
-    if(wardrobeSockets.layers.size()!=identity::ArmorSocketCount)return 118;
+    if(wardrobeSockets.layers.size()!=identity::ShieldArmor)return 118;
     wardrobeSockets.layers.push_back({false,10,newChoices[identity::Shoulders]});
     creator::exclusiveArmor(wardrobeSockets,bank,wardrobeSockets.layers.size()-1);
-    if(wardrobeSockets.layers.size()!=identity::ArmorSocketCount)return 119;
-    for(size_t socket=0;socket<identity::ArmorSocketCount;++socket){
+    if(wardrobeSockets.layers.size()!=identity::ShieldArmor)return 119;
+    for(size_t socket=0;socket<identity::ShieldArmor;++socket){
         size_t n=0;for(auto& l:wardrobeSockets.layers)if(identity::armorSocket(l.slot,bank.parts[l.slot][l.choice-1])==socket)++n;
         if(n!=1)return 120;
     }

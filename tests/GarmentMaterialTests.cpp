@@ -36,6 +36,18 @@ int main(int argc,char** argv){
     auto part=[&](size_t slot,const char* n)->const identity::Part&{for(auto& p:bank.parts[slot])if(p.name==n)return p;throw std::runtime_error(n);};
     for(auto sex:{"male","female"}){
         auto body=lowpoly::load(root/"assets/lowpoly"/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
+        creator::Extras suit;
+        for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
+            auto& item=bank.parts[slot][i];if(!original::vespero(item))continue;
+            auto mesh=original::fit(item,body,true);
+            if(mesh.empty()||mesh.size()>80000)return 65;
+            for(auto& t:mesh){
+                if((item.name=="VESPERO - MAZA"&&t.bone!=23)||(item.name=="VESPERO - ESCUDO"&&t.bone!=17))return 66;
+                for(auto v:t.points)if(!std::isfinite(v.x+v.y+v.z))return 67;
+            }
+            suit.layers.push_back({false,slot,i+1});creator::exclusiveArmor(suit,bank,suit.layers.size()-1);
+        }
+        if(suit.layers.size()!=12)return 68;
         auto h=original::fit(part(8,"CORAZON UMBRIO - CAPUCHA"),body,true);
         // Check head vertices in the enclosed rear/side sector against the
         // actual hood surface, rather than relying only on its bounding box.

@@ -14,7 +14,8 @@ static_assert(fabricCount==materials::count);
 inline Fabric fabricPreset(int n){return n>0&&n<fabricCount?Fabric(1000+n):Plain;}
 inline bool obsidian(const Part& p){return p.name.starts_with("VIGILIA OBSIDIANA - ");}
 inline bool umbral(const Part& p){return p.name.starts_with("CORAZON UMBRIO - ");}
-inline bool heraldic(const Part& p){return obsidian(p)||umbral(p);}
+inline bool vespero(const Part& p){return p.name.starts_with("VESPERO - ");}
+inline bool heraldic(const Part& p){return obsidian(p)||umbral(p)||vespero(p);}
 inline constexpr float pi=3.14159265358979323846f;
 inline constexpr Vec ink{.12f,.16f,.19f},jade{.17f,.40f,.35f},gold{.78f,.59f,.26f},wine{.48f,.15f,.19f},ivory{.85f,.80f,.66f},leather{.35f,.20f,.12f},wood{.48f,.29f,.13f},fur{.65f,.36f,.19f},pink{.64f,.34f,.36f},silver{.62f,.68f,.73f};
 inline Vec local(int bone,Vec p){return blank::mul(blank::sub(p,blank::bones[bone].pivot),1.f/16);}
@@ -501,6 +502,7 @@ inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body,bool und
 }
 // Consistent coverage is shared by the shell generator and the skin renderer.
 inline bool covers(const Part& p,const lowpoly::Triangle& t){
+    if(vespero(p)&&p.fittedSlot==10&&p.style>=3)return false;
     int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
     auto is=[&](std::initializer_list<int> l){return std::find(l.begin(),l.end(),b)!=l.end();};
     if(p.fittedSlot==0)return b==4||((p.style!=1)&&is({15,21}))||((p.style==2)&&is({16,22}));
@@ -607,11 +609,100 @@ inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool u
     }
 }
 // The fitted shell and its relief share bind positions and follow all body morphs.
+inline constexpr Vec gunmetal{.145f,.14f,.165f},polish{.54f,.53f,.56f},velvet{.27f,.045f,.145f};
+inline void vesperoHand(Builder& b,bool shield){
+    int bone=shield?17:23;
+    auto at=[&](float x,float y,float z){return blank::add(blank::bones[bone].pivot,{x,y-1.2f,z});};
+    if(shield){
+        b.rod(bone,at(0,0,-1),at(0,0,1),.22f,.22f,leather);
+        for(float s:{-1.f,1.f})b.rod(bone,at(0,0,s),at(1.8f,0,s),.17f,.17f,gunmetal);
+        // Curved kite shield with a raised keel and swept double rim.
+        auto pt=[&](float a,float r){
+            float u=std::sin(a),v=std::cos(a);
+            return at(1.75f+.72f*r*u+1.15f*(1-r*r),r*(v>0?5.2f:6.2f)*v,r*3.3f*u*(1+.23f*v));
+        };
+        for(int i=0;i<24;++i){
+            float a=i*pi/12,d=(i+1)*pi/12;
+            b.tri(bone,pt(0,0),pt(a,.77f),pt(d,.77f),{.065f,.065f,.08f});
+            for(float r:{.77f,.84f,.96f}){
+                float h=r<.8f?.84f:r<.9f?.96f:1.f;
+                b.quad(bone,pt(a,r),pt(a,h),pt(d,h),pt(d,r),r==.84f?gunmetal:polish);
+            }
+            b.tri(bone,at(1.8f,0,0),pt(d,1),pt(a,1),gunmetal);
+        }
+        for(float s:{-1.f,1.f})b.rod(bone,pt(0,0),pt(s>0?0:pi,1),.34f,.05f,silver,6);
+        b.rod(bone,at(2.8f,0,0),at(3.3f,0,0),.72f,.32f,gold,6);
+    }else{
+        auto axis=[&](float t){return at(-.37f*t,-.63f*t,-.68f*t);};
+        b.rod(bone,axis(-2),axis(13),.18f,.24f,gunmetal);
+        b.rod(bone,axis(-1.6f),axis(1.6f),.25f,.25f,leather);
+        for(float t:{-2.f,1.6f,9.f,13.f})b.rod(bone,axis(t),axis(t+.35f),.39f,.33f,polish);
+        b.rod(bone,axis(13),axis(14.5f),.45f,.025f,silver);
+        Vec n=lowpoly::unit(blank::sub(axis(1),axis(0))),u=lowpoly::unit(lowpoly::cross(n,{0,1,0})),v=lowpoly::cross(n,u);
+        for(int i=0;i<6;++i){
+            float a=i*pi/3;
+            Vec radial=blank::add(blank::mul(u,std::cos(a)),blank::mul(v,std::sin(a)));
+            auto tip=[&](float t,float r){return blank::add(axis(t),blank::mul(radial,r));};
+            for(float s:{-1.f,1.f}){
+                auto ridge=blank::add(tip(11,.82f),blank::mul(lowpoly::cross(n,radial),s*.2f));
+                b.tri(bone,axis(9),tip(9.7f,1.52f),ridge,silver);
+                b.tri(bone,tip(9.7f,1.52f),tip(11,1.24f),ridge,gunmetal);
+                b.tri(bone,tip(11,1.24f),tip(12.5f,1.65f),ridge,gunmetal);
+                b.tri(bone,tip(12.5f,1.65f),axis(13.25f),ridge,polish);
+                b.tri(bone,axis(9),ridge,axis(13.25f),gunmetal);
+            }
+        }
+    }
+    for(auto& t:b.part.triangles){t.channel=t.color.x>.3f;t.materialPreset=t.color.x>.65f?10:3;}
+}
+inline void vesperoSkirt(Builder& b,const lowpoly::Mesh& body,bool under){
+    auto shape=skirtShape(body,under);
+    // Open sides leave the articulated thigh plates visible.
+    for(bool front:{false,true}){
+        auto point=[&](float u,float t){
+            float a=(front?pi:0.f)+u*(front?.33f:1.43f);
+            auto q=shape.point(a,std::min(1.f,t*2),.12f);
+            q.y=19.65f-t*(16.f-std::abs(u)*(front?1.9f:2.4f));
+            q.z+=(front?-1:1)*(.13f*std::cos(u*9)*t+.3f*t);
+            return q;
+        };
+        for(int j=0;j<22;++j)for(int i=-8;i<8;++i){
+            float u=i/8.f,t=j/22.f;
+            bool trim=i==-8||i==7||j==21||(front&&(j%5==2)&&j>3);
+            b.quad(33,point(u,t),point(u+.125f,t),point(u+.125f,t+1.f/22),point(u,t+1.f/22),trim?gold:velvet);
+            if(trim)for(int k=1;k<=2;++k){auto& f=b.part.triangles[b.part.triangles.size()-k];f.channel=1;f.materialPreset=1;}
+        }
+    }
+}
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under,bool hideRear,bool skirt){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
     bool armored=identity::armor(p), forged=heraldic(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
+    if(vespero(p)){
+        if(p.fittedSlot==10&&p.style>=3){vesperoHand(raised,p.style==3);return raised.part.triangles;}
+        if(p.fittedSlot==3){vesperoSkirt(raised,body,under);return raised.part.triangles;}
+        if(p.fittedSlot==10&&p.style<2)for(float side:{-1.f,1.f}){
+            bool shoulder=p.style==0;int bone=(side>0?15:21)+(shoulder?0:1);
+            float x=std::abs(blank::bones[bone].pivot.x);
+            auto pt=[&](float dx,float y,float z){return Vec{side*(x+dx),y,z};};
+            for(int j=0;j<3;++j){
+                float y=shoulder?29.f-j*1.03f:22.6f-j*1.25f;
+                float w=shoulder?3.45f-.24f*j:1.95f-.17f*j;
+                Vec root=pt(-.5f,y-.6f,-1.18f),tip=pt(w,y+1.18f,0),mid=pt(w*.55f,y,-1.46f);
+                raised.leaf(bone,root,mid,tip,shoulder?1.05f:.73f,gunmetal);
+                raised.rod(bone,root,mid,.12f,.16f,polish,5);
+                raised.rod(bone,mid,tip,.16f,.02f,silver,5);
+                raised.tri(bone,root,tip,pt(.2f,y+.25f,1.32f),silver);
+                raised.tri(bone,mid,pt(.2f,y-.9f,1.32f),tip,gunmetal);
+            }
+            if(shoulder){
+                raised.leaf(bone,pt(-.65f,28,-1.52f),pt(-.2f,30,-1.15f),pt(.85f,32.55f,-.7f),.55f,silver);
+                raised.rod(bone,pt(0,28,-1.42f),pt(0,28,-1.85f),.42f,.23f,gold,8);
+            }
+        }
+        for(auto& t:raised.part.triangles)t.channel=t.color.x>.25f;
+    }
     // Scale authored loose garments against actual body geometry before
     // applying the user's morphs / rig. Preserve silhouettes and material IDs.
     if(!forged&&(p.fittedSlot==3||p.fittedSlot==14)&&!p.triangles.empty()){
@@ -693,10 +784,20 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                         addRidge(stripe(band(front,27.7f,29.f),-side*.40f,side*13.1f,.12f),.18f);
                     }
                     if(umbral(p)){addRidge(diamond(front,0,23.0f,.52f,.90f),.22f);}
-                    else dragonCrest(raised,b,front,0,25.4f,1.15f,edge);
+                    else if(vespero(p)){
+                        for(float side:{-1.f,1.f}){
+                            for(int j=0;j<4;++j){
+                                float h=20.6f+j*1.04f;
+                                addRidge(clip(clip(front,-side*.46f,1,-h),side*.46f,-1,h+.15f),.24f);
+                            }
+                            for(int j=0;j<5;++j)for(int k=0;k<4;++k)
+                                addRidge(diamond(front,side*(.47f+.56f*k+.21f*(j%2)),25.35f+j*.56f,.22f,.24f),.14f);
+                        }
+                        relief(raised,b,diamond(front,0,28.15f,.42f,.67f),gold,.32f,1);
+                    }else dragonCrest(raised,b,front,0,25.4f,1.15f,edge);
                 }else if(depth>.25f){
                     if(umbral(p)){}
-                    else dragonCrest(raised,b,front,0,25.9f,.83f,edge);
+                    else if(!vespero(p))dragonCrest(raised,b,front,0,25.9f,.83f,edge);
                 }
                 addRidge(band(surface,20.2f,20.65f),.19f);
                 addRidge(band(surface,28.65f,29.1f),.18f);
@@ -729,8 +830,14 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                     if(b==17||b==23)addRidge(band(surface,17.35f,17.49f),.045f);
                 }
             }else if(p.fittedSlot==1||p.fittedSlot==3){
+                if(vespero(p)&&!p.name.ends_with("MUSLERAS")&&surface[0].p.z<0){
+                    float cx=blank::bones[b].pivot.x;
+                    relief(raised,b,diamond(surface,cx,10.1f,1.5f,1.75f),silver,.37f,1);
+                    relief(raised,b,diamond(surface,cx,10.1f,1.23f,1.46f),gunmetal,.43f,0);
+                    for(float side:{-1.f,1.f})relief(raised,b,diamond(surface,cx+side*.72f,10.1f,.15f,.2f),gold,.48f,1);
+                }
                 float lower=p.name.ends_with("MUSLERAS")?11.3f:5.1f,upper=p.name.ends_with("MUSLERAS")?17.8f:11.1f;
-                for(float y=lower;y<upper;y+=2.25f){
+                for(float y=lower;y<(vespero(p)?upper-1.f:upper);y+=2.25f){
                     relief(raised,b,band(surface,y,y+1.1f),p.garmentColor,.16f,0);
                     addRidge(band(surface,y,y+.15f),.24f);
                 }
@@ -938,6 +1045,18 @@ inline void appendTailoring(identity::Catalog& c){
     add("UMBRIO - CALZAS DE TELA",1,0,{.15f,.10f,.15f},6,4);
     add("VIGILIA OBSIDIANA - MUSLERAS",1,3,{.085f,.095f,.115f},3,3);
     add("CORAZON UMBRIO - MUSLERAS",1,3,{.105f,.115f,.14f},3,3);
+    add("VESPERO - PETO",0,0,gunmetal,3,12);
+    add("VESPERO - MUSLERAS",1,3,gunmetal,3,12);
+    add("VESPERO - GREBAS",1,0,gunmetal,3,12);
+    add("VESPERO - ESCARPES",2,2,gunmetal,3,12);
+    add("VESPERO - FALDON",3,0,velvet,1,1);
+    add("VESPERO - HOMBRERAS",10,0,gunmetal,3,12);
+    add("VESPERO - BRAZALES",10,1,gunmetal,3,12);
+    add("VESPERO - GUANTELETES",10,2,gunmetal,3,12);
+    add("VESPERO - CINTURON",14,0,gunmetal,3,12);
+    add("VESPERO - GORJAL",15,0,gunmetal,3,12);
+    add("VESPERO - ESCUDO",10,3,gunmetal,3,12);
+    add("VESPERO - MAZA",10,4,gunmetal,3,12);
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }
