@@ -3816,8 +3816,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     auto occlusion=terrain.surfaceField.ray(o,dd,5.f);aimedPlan=buildingSite.target(o,dd,occlusion.hit?building::distance(o,occlusion.p)+.1f:5.f);
                     planPreview.reset();planValid=false;
                     if(selectedPlan>=0&&!spectator){
-                        auto hit=terrain.surfaceField.ray(o,dd,8.f);float near=hit.hit?building::distance(o,hit.p):8.f;bool found=hit.hit;
-                        auto at=hit.p;for(auto b:terrain.dynamicBoxes){float k=building::rayBox(o,dd,b,near);if(k>=0&&k<near){near=k;at=o+dd*k;found=true;if(std::abs(at.y-b.y-b.h)<.12f)at.y=b.y+b.h;}}
+                        auto hit=terrain.surfaceField.ray(o,dd,8.f);float nearestDistance=hit.hit?building::distance(o,hit.p):8.f;bool found=hit.hit;
+                        auto at=hit.p;for(auto b:terrain.dynamicBoxes){float k=building::rayBox(o,dd,b,nearestDistance);if(k>=0&&k<nearestDistance){nearestDistance=k;at=o+dd*k;found=true;if(std::abs(at.y-b.y-b.h)<.12f)at.y=b.y+b.h;}}
                         if(found){building::Plan p;p.type=selectedPlan;p.rotation=planRotation;p.p={std::round(at.x*4.f)*.25f,at.y,std::round(at.z*4.f)*.25f};
                             planValid=buildingSite.valid(p,terrain,{world.player.x,world.player.y,world.player.z},world.bodyHeight());planPreview=p;
                             if(planPlace){if(planValid){buildingSite.plans.push_back(p);worldNotice="PLANO COLOCADO / APORTA MATERIALES CON E";rpgDirty=true;selectedPlan=-1;planPreview.reset();}else worldNotice="EL PLANO NECESITA APOYO Y ESPACIO LIBRE";noticeTime=2;}}

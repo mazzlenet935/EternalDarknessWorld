@@ -140,11 +140,11 @@ public:
        for(int my=15;my>=0;--my)if(m->second.test(idx(mx,my,mz)))return by+(my+1)/16.f;}return Bottom;
  }
  Hit ray(float x,float y,float z,float dx,float dy,float dz,float length=6,bool includeLiquids=true)const{
-    if(smooth){auto r=surfaceField.ray({x,y,z},{dx,dy,dz},length);float near=r.hit?surfaceworld::length(r.p-surfaceworld::Point{x,y,z}):length;bool hit=r.hit;
-      for(auto& b:dynamicBoxes){float lo=0,hi=near;float p[]={x,y,z},d[]={dx,dy,dz},mn[]={b.x-b.w*.5f,b.y,b.z-b.d*.5f},mx[]={b.x+b.w*.5f,b.y+b.h,b.z+b.d*.5f};bool valid=true;
+    if(smooth){auto r=surfaceField.ray({x,y,z},{dx,dy,dz},length);float nearestDistance=r.hit?surfaceworld::length(r.p-surfaceworld::Point{x,y,z}):length;bool hit=r.hit;
+      for(auto& b:dynamicBoxes){float lo=0,hi=nearestDistance;float p[]={x,y,z},d[]={dx,dy,dz},mn[]={b.x-b.w*.5f,b.y,b.z-b.d*.5f},mx[]={b.x+b.w*.5f,b.y+b.h,b.z+b.d*.5f};bool valid=true;
         for(int i=0;i<3;++i){if(std::abs(d[i])<.00001f){if(p[i]<mn[i]||p[i]>mx[i]){valid=false;break;}continue;}float a=(mn[i]-p[i])/d[i],c=(mx[i]-p[i])/d[i];if(a>c)std::swap(a,c);lo=std::max(lo,a);hi=std::min(hi,c);if(lo>hi){valid=false;break;}}
-        if(valid&&lo<near){near=lo;hit=true;}}
-      if(!hit)return {};I p{int(std::floor(x+dx*near)),int(std::floor(y+dy*near)),int(std::floor(z+dz*near))};return {p,p,{}, {},Grass,true};}
+        if(valid&&lo<nearestDistance){nearestDistance=lo;hit=true;}}
+      if(!hit)return {};I p{int(std::floor(x+dx*nearestDistance)),int(std::floor(y+dy*nearestDistance)),int(std::floor(z+dz*nearestDistance))};return {p,p,{}, {},Grass,true};}
     // Exact grid traversal at microvoxel resolution; every crossing has a single face.
     float v[3]={x,y,z},d[3]={dx,dy,dz};int g[3],step[3];float next[3],delta[3];
     for(int i=0;i<3;++i){g[i]=int(std::floor(v[i]*Micro));step[i]=d[i]>=0?1:-1;

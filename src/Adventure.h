@@ -74,7 +74,7 @@ inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI
 inline bool armed(const voxel::Terrain& t,size_t i){return i<t.mobs.size()&&(t.mobs[i].kind==3?(i%7!=0):(i%6==2));}
 inline void populate(voxel::Terrain& t){
  if(!t.mobs.empty())return;
- for(int i=0;i<12;++i){float a=i*6.2831853f/(t.smooth?6:12),r=m.kind==0?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
+ for(int i=0;i<12;++i){float a=i*6.2831853f/12,r=i<6?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
 }
 inline status::ProcList meleeProcs(int item,float charge){status::ProcList p;
  if(item==Sword)p.add(status::Bleed,charge>.65f?.70f:.22f);

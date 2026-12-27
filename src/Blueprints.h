@@ -59,8 +59,8 @@ struct Site{
         return supported;
     }
     int target(Point o,Point d,float limit)const{
-        int best=-1;float near=limit;
-        for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,near,.12f);if(s>=0&&s<near){near=s;best=int(i);}}return best;
+        int best=-1;float nearestDistance=limit;
+        for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,nearestDistance,.12f);if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}}return best;
     }
     bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_1 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<'\n';return bool(o);}
     bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||tag!="EDW_BLUEPRINTS_1"||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||!surfaceworld::Terrain::inBounds(p.p)||p.p.y<voxel::Bottom||p.p.y>40)return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
