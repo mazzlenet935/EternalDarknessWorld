@@ -55,6 +55,7 @@
 #include "ColorWheel.h"
 #include "AssetLibrary.h"
 #include "RenderShader.h"
+#include "AdaptiveMesh.h"
 #include <type_traits>
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
@@ -361,13 +362,22 @@ static size_t layerIndex=0;
 static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
-struct LayerCache{bool under=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
-struct AvatarCache{bool overBudget=false;states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
+struct LayerCache{adaptive::Plan<identity::Triangle> meshPlan;size_t meshRevision=0;bool under=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
+struct AvatarCache{
+ adaptive::Coverage coverage;
+ adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
+ std::array<adaptive::Plan<identity::Triangle>,identity::partSlots> partPlans;
+ struct Occluder{size_t owner,slot;int priority;adaptive::Volume volume;};
+ std::vector<Occluder> occluders;
+ size_t geometryEpoch=0;
+ bool overBudget=false;states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
- std::array<size_t,identity::partSlots> fittedChoice{};std::array<bool,identity::partSlots> fittedUnder{};std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
+ std::array<size_t,identity::partSlots> fittedChoice{};std::array<bool,identity::partSlots> fittedUnder{};std::array<std::shared_ptr<const std::vector<identity::Triangle>>,identity::partSlots> fittedMeshes;
  std::array<size_t,identity::faceSlots> cached{};std::array<std::vector<surface::Patch>,identity::faceSlots> decals;int decalBlink=-1;
 };
 static AvatarCache playerAvatarCache;
+static adaptive::Stats adaptiveFrame;
+static adaptive::FittedCache sharedFitted;
 struct DirectEdit {
     size_t selected=gizmo::none,base=0;
     gizmo::Tool tool=gizmo::Select;
@@ -387,7 +397,9 @@ static DirectEdit direct;
 static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly::Catalog& catalog,
  const appearance::Appearance& look,const identity::Selection& identityLook,AvatarCache& cache,bool preview=false,
- const voxel::Terrain* terrain=nullptr,float clockOffset=0,const blank::Pose* authoredPose=nullptr,int heldItem=adventure::Empty,int leftItem=adventure::Empty,bool detail=true,const creator::Extras* extra=nullptr){
+ const voxel::Terrain* terrain=nullptr,float clockOffset=0,const blank::Pose* authoredPose=nullptr,int heldItem=adventure::Empty,int leftItem=adventure::Empty,bool detail=true,const creator::Extras* extra=nullptr,int lod=0){
+    if(preview||first)lod=0;
+    ++adaptiveFrame.actors;
     size_t bodyChoice=look.body,hairChoice=look.hair,clothChoice=look.cloth;bool eyesEnabled=look.eyes;
     float clock=identityClock+clockOffset;
     auto p=w.player;float yaw=w.facing;auto part=[&](float x,float y,float z,Vec s,Color c){box(v,{p.x+x*cosf(yaw)+z*sinf(yaw),p.y+y,p.z-x*sinf(yaw)+z*cosf(yaw)},s,c,yaw);};
@@ -437,11 +449,21 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         Vec windWorld{1.5f+.8f*std::sin(clock*.71f+p.z*.13f),.12f*std::sin(clock*1.3f),.7f*std::cos(clock*.49f+p.x*.17f)};
         Vec windLocal{windWorld.x*std::cos(yaw)-windWorld.z*std::sin(yaw),windWorld.y,windWorld.x*std::sin(yaw)+windWorld.z*std::cos(yaw)};
         auto windFlex=[&](Vec q,float weight,float mass){return blank::add(q,blank::mul(windLocal,.012f*weight/std::max(.1f,mass)));};
-        auto deformPart=[&](int bone,Vec point,bool hair,bool torso){
+        bool chestLocked=false,glutesLocked=false;
+        auto restrictBody=[&](size_t slot,size_t choice){
+            if(!identityCatalog||!choice)return;
+            const auto& part=identityCatalog->parts[slot][choice-1];
+            chestLocked|=adaptive::restrainsChest(part,slot);glutesLocked|=adaptive::restrainsGlutes(part,slot);
+        };
+        if(identityCatalog){
+            for(size_t i=0;i<identity::partSlots;++i)restrictBody(i,identityLook.part[i]);
+            if(extra&&!first)for(auto& l:extra->layers)if(!l.face&&!l.anchor&&!l.x&&!l.y&&!l.z&&!l.rx&&!l.ry&&!l.angle&&l.scale==1)restrictBody(l.slot,l.choice);
+        }
+        auto deformPart=[&](int bone,Vec point,bool hair,bool torso,bool rigid=false){
             if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
-            if(torso)point=dynamics.glutes(point,bone,extra?extra->glutes:0);
+            if(torso)point=dynamics.glutes(point,bone,extra?extra->glutes:0,rigid||glutesLocked?0.f:1.f);
             if(torso&&bone==4)point=dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice),
-                extra?extra->chestType:0,extra?extra->chestGap:0);
+                extra?extra->chestType:0,extra?extra->chestGap:0,rigid||chestLocked?0.f:1.f);
             if(extra&&!hair)return morphology::compose(bone,point,extra->muscle,extra->fat);
             return point;
         };
@@ -458,14 +480,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(!extra||!extra->legs)return false;
             return (bone>=36&&bone<=38&&extra->legs!=1)||(bone>=39&&bone<=41&&extra->legs!=2);
         };
-        struct Equipped{const identity::Part* part;size_t slot;int side;};
+        const size_t viewKey=(first?1u:0u)|(alternateLegs?2u:0u)|(size_t(extra?extra->legs:0)<<2)|(identityLook.nose!=1.f?16u:0u);
+        using Equipped=adaptive::Equipped;
         std::vector<Equipped> equipped;
         if(identityCatalog){
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i])
-                equipped.push_back({&identityCatalog->parts[i][identityLook.part[i]-1],i,0});
-            if(extra&&!first)for(const auto& l:extra->layers){
+                equipped.push_back({&identityCatalog->parts[i][identityLook.part[i]-1],i,i,0,false,false});
+            if(extra&&!first)for(size_t k=0;k<extra->layers.size();++k){const auto& l=extra->layers[k];
                 if(l.face||l.anchor||l.x||l.y||l.z||l.rx||l.ry||l.angle||l.scale!=1)continue;
-                equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,l.mirror?-l.side:l.side});
+                equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,identity::partSlots+k,l.mirror?-l.side:l.side,false,l.mirror});
             }
         }
         auto underlayer=[&](const identity::Part& item,size_t slot){
@@ -478,14 +501,29 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
             return false;
         };
-        auto skinCovered=[&](const lowpoly::Triangle& t){
-            int side=workshop::sideOf(identity::Triangle{t.bone,t.points,{}});
-            for(auto e:equipped){
-                if(e.side&&e.side!=side)continue;
-                if(e.part->fittedSlot>=0&&(e.part->fittedSlot<=2||(original::heraldic(*e.part)&&(e.part->fittedSlot==10||e.part->fittedSlot==15)))&&original::covers(*e.part,t))return true;
+        for(auto& e:equipped)e.under=underlayer(*e.part,e.slot);
+        if(cache.coverage.update(body,equipped)){
+            cache.occluders.clear();
+            for(auto& e:equipped)if(!e.side&&!e.mirrored&&adaptive::staticRigid(*e.part,e.slot)){
+                for(auto& volume:adaptive::volumes(e.part->triangles))
+                    cache.occluders.push_back({e.id,e.slot,adaptive::rank(*e.part,e.slot),std::move(volume)});
             }
+            ++cache.geometryEpoch;
+        }
+        auto skinVolumeHidden=[&](const lowpoly::Triangle& t){
+            // Rigid head volumes can hide rigid head skin. Neck joints,
+            // morphing torso, and animated appendages are never assumed enclosed.
+            if(t.bone!=10||identityLook.nose!=1.f)return false;
+            for(auto q:t.points)if(anatomy::rest(t.bone,q).y<33.f)return false;
+            for(auto& e:cache.occluders)if(e.volume.hides(t,.35f))return true;
             return false;
         };
+        auto partVolumeHidden=[&](size_t id,const identity::Part& item,size_t slot,const identity::Triangle& t){
+            if(!adaptive::staticRigid(item,slot))return false;
+            for(auto& e:cache.occluders)if(e.owner!=id&&e.priority>adaptive::rank(item,slot)&&e.volume.hides(t,.23f))return true;
+            return false;
+        };
+        auto recordPlan=[&](const auto& plan,bool rebuilt){adaptiveFrame.add(plan.stats);if(rebuilt)++adaptiveFrame.rebuilds;else ++adaptiveFrame.hits;};
         auto clothFlex=[&](const identity::Part& item,size_t slot,int joint,Vec base,Vec local){
             Vec rest=anatomy::rest(joint,base);
             float weight=original::fabricFreedom(item,slot,rest);
@@ -583,7 +621,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         auto rigidPoint=[&](const identity::Part& item,const identity::Triangle& t,Vec point){
             Vec anchor=t.detailAnchor;
-            Vec moved=original::necklace(item)?necklacePoint(anchor):deformPart(t.bone,anchor,false,true);
+            Vec moved=original::necklace(item)?necklacePoint(anchor):deformPart(t.bone,anchor,false,true,identity::armor(item));
             Vec base=appearance::point(matrices,t.bone,moved,look);
             Vec offset=blank::vector(matrices[t.bone],blank::mul(blank::sub(point,anchor),16.f));
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
@@ -626,9 +664,19 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             (extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[](const auto& l){return l.face;})));
         std::vector<size_t> skinAt(needSurface?body.size():0,size_t(-1));
         auto drawMesh=[&](const lowpoly::Mesh& mesh,Color color,bool hair=false,int trim=-1){
-            for(auto& t:mesh)for(size_t i=0;i<3;++i){
+            auto& plan=&mesh==&body?cache.skinPlan:hair?cache.hairPlan:cache.clothPlan;
+            bool skinMesh=&mesh==&body;
+            bool rebuild=plan.update(mesh,cache.geometryEpoch,viewKey,lod,false,[&](size_t index,const lowpoly::Triangle& t){
+                return (first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone)||(skinMesh&&(cache.coverage.skin[index]||skinVolumeHidden(t)));
+            },skinMesh);
+            recordPlan(plan,rebuild);
+            auto& posedCache=plan.beginPose();
+            for(size_t face=0;face<plan.active.size();++face){auto entry=plan.active[face];const auto& t=plan.triangle(entry);
+            for(size_t i=0;i<3;++i){
                 if(first&&!procedural::armBone(t.bone))continue;
-                if(hiddenLeg(t.bone)||(&mesh==&body&&skinCovered(t)))continue;
+                if(hiddenLeg(t.bone))continue;
+                auto& storedPoint=posedCache[plan.pointIds[face][i]];
+                if(!storedPoint.ready){
                 int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
                 Vec local=lowpoly::rebase(t.points[i],t.bone,joint);if(joint==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
                 Vec originalPoint=local;
@@ -648,6 +696,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     if(lowpoly::dot(cross,cross)>1.e-16f)n=lowpoly::unit(cross);
                 }
                 n={n.x*cy+n.z*sy,n.y,-n.x*sy+n.z*cy};
+                storedPoint={q,n,true};
+                }
+                Vec q=storedPoint.q,n=storedPoint.n;
                 float light=.48f+.52f*std::max(0.f,n.x*.35f+n.y*.84f+n.z*.41f);
                 if(preview){
                     Vec view{std::sin(previewYaw)*std::cos(previewPitch),std::sin(previewPitch),std::cos(previewYaw)*std::cos(previewPitch)};
@@ -657,7 +708,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                           +.16f*std::max(0.f,lateral)+.09f*std::max(0.f,n.y);
                 }
                 light*=t.shade;
-                if(needSurface&&i==0&& &mesh==&body)skinAt[size_t(&t-body.data())]=v.size();
+                if(needSurface&&i==0&& &mesh==&body)skinAt[entry.source]=v.size();
                 Color shadeColor=color;
                 if(trim>=0){
                     float bindY=(t.points[0].y+t.points[1].y+t.points[2].y)*(16.f/3.f)+blank::bones[t.bone].pivot.y;
@@ -665,7 +716,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                        ((t.bone==37||t.bone==40)&&bindY<3.5f))shadeColor=material(creator::rgb(trim));
                 }
                 v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0});
-            }
+            }}
         };
         drawMesh(body,material(skin));
         auto drawPatch=[&](const surface::Patch& patch,Vec color,float offset){
@@ -686,16 +737,22 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         if(hairChoice&&!identityLook.part[4]&&!layeredHair)drawMesh(catalog.hairstyle(bodyChoice,hairChoice-1),material(extra&&extra->hairRGB>=0?creator::rgb(extra->hairRGB):extra&&extra->hairTone>=0?creator::rgb(creator::hairColors[extra->hairTone]):appearance::hairPalette[look.hairColor]),true);
         if(identityCatalog){
             auto& fitBody=cache.fitBody;auto& fittedChoice=cache.fittedChoice;auto& fittedMeshes=cache.fittedMeshes;
-            if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));}
+            if(fitBody!=bodyChoice){fitBody=bodyChoice;fittedChoice.fill(size_t(-1));for(auto& plan:cache.partPlans)plan.invalidate();for(auto& mesh:fittedMeshes)mesh.reset();}
+            for(size_t i=0;i<identity::partSlots;++i)if(!identityLook.part[i]&&fittedMeshes[i]){cache.partPlans[i].invalidate();fittedMeshes[i].reset();fittedChoice[i]=0;}
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i]){
                 const auto& part=identityCatalog->parts[i][identityLook.part[i]-1];
                 if(alternateLegs&&!part.replacesLegs&&(i==1||i==2))continue;
                 bool under=underlayer(part,i);
                 if(part.fittedSlot>=0&&(fittedChoice[i]!=identityLook.part[i]||cache.fittedUnder[i]!=under)){
-                    fittedChoice[i]=identityLook.part[i];cache.fittedUnder[i]=under;fittedMeshes[i]=original::fit(part,body,under);
+                    fittedChoice[i]=identityLook.part[i];cache.fittedUnder[i]=under;fittedMeshes[i]=sharedFitted.get(part,body,under);cache.partPlans[i].invalidate();
                 }
-                const auto& triangles=part.fittedSlot>=0?fittedMeshes[i]:part.triangles;
-                for(auto& t:triangles){
+                const auto& triangles=part.fittedSlot>=0?*fittedMeshes[i]:part.triangles;
+                auto& plan=cache.partPlans[i];
+                bool rebuilt=plan.update(triangles,cache.geometryEpoch,identityLook.part[i]*32+viewKey,lod,adaptive::staticRigid(part,i),
+                    [&](size_t,const identity::Triangle& t){return (first&&!procedural::armBone(t.bone))||(!part.replacesLegs&&hiddenLeg(t.bone))||cache.coverage.hide(i,t)||partVolumeHidden(i,part,i,t);});
+                recordPlan(plan,rebuilt);
+                auto& posedPoints=plan.beginPose();
+                for(size_t face=0;face<plan.active.size();++face){const auto& t=plan.triangle(plan.active[face]);
                     if((first&&!procedural::armBone(t.bone))||(!part.replacesLegs&&hiddenLeg(t.bone)))continue;
                     auto pointOnGarment=[&](int index){
                         if(t.rigidDetail)return worldPoint(rigidPoint(part,t,t.points[index]));
@@ -706,13 +763,14 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(i==6||i==7)local=dynamics.appendages.deform(local,joint,i,part.mpm,part.ysmTail!=0,part.alignedWing);
                         if(i==6){Vec tail=lowpoly::rebase(local,joint,33);local=windFlex(local,std::clamp((std::sqrt(lowpoly::dot(tail,tail))-.22f)/.65f,0.f,1.f),.85f);}
                         if(!part.replacesLegs){Vec base=blank::sub(local,t.shellOffset[index]);
-                            local=blank::add(deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13)),t.shellOffset[index]);
+                            local=blank::add(deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13),identity::armor(part)),t.shellOffset[index]);
                             local=clothFlex(part,i,joint,base,local);}
                         Vec q=((i<4||(identity::armor(part)&&i!=13))&&!part.replacesLegs&&!(i==3&&original::heraldic(part))?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):garmentContact(part,i,joint,local,q));
                     };
-                    auto a=pointOnGarment(0),b=pointOnGarment(1),c=pointOnGarment(2);
-                    drawGarment(part,t,{a,b,c},identity::dualColor(i,part)?original::materialColor(t,-1,-1,identityLook.partColor[i]):original::tint(t.color,identityLook.partColor[i]));
+                    std::array<Vec,3> points;
+                    for(int j=0;j<3;++j){auto id=plan.pointIds[face][j];if(!posedPoints[id].ready){posedPoints[id].q=pointOnGarment(j);posedPoints[id].ready=true;}points[j]=posedPoints[id].q;}
+                    drawGarment(part,t,points,identity::dualColor(i,part)?original::materialColor(t,-1,-1,identityLook.partColor[i]):original::tint(t.color,identityLook.partColor[i]));
                 }
             }
             if(extra&&!first){
@@ -750,9 +808,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             }
                         }
                         else{
+                            stored.meshPlan.invalidate();++stored.meshRevision;
                             stored.patches.clear();
                             auto& part=identityCatalog->parts[l.slot][l.choice-1];
-                            stored.mesh=part.fittedSlot>=0?original::fit(part,body,under):part.triangles;
+                            stored.mesh=part.fittedSlot>=0?*sharedFitted.get(part,body,under):part.triangles;
                             if(!part.mpm&&l.slot<4&&part.fittedSlot<0)for(auto& t:stored.mesh)for(auto& p:t.points)
                                 p=anatomy::sculpt(t.bone,p,lowpoly::femaleBody(bodyChoice));
                             workshop::isolate(stored.mesh,l.side);
@@ -880,17 +939,28 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     }
                     int anchor=creator::anchors[l.anchor];
                     if(l.mirror)anchor=identity::oppositeBone(anchor);
-                    if(stored.mesh.size()>budget){cache.overBudget=true;break;}
-                    budget-=stored.mesh.size();
+                    const auto& layerPart=identityCatalog->parts[l.slot][l.choice-1];
+                    const size_t owner=identity::partSlots+k;
+                    bool standard=!l.anchor&&!l.x&&!l.y&&!l.z&&!l.rx&&!l.ry&&!l.angle&&l.scale==1&&!l.mirror;
+                    auto& plan=stored.meshPlan;
+                    bool rebuilt=plan.update(stored.mesh,cache.geometryEpoch,stored.meshRevision*32+viewKey,lod,adaptive::staticRigid(layerPart,l.slot),
+                        [&](size_t,const identity::Triangle& t){return (!legModel&&hiddenLeg(l.anchor?anchor:t.bone))||(standard&&(cache.coverage.hide(owner,t)||partVolumeHidden(owner,layerPart,l.slot,t)));});
+                    recordPlan(plan,rebuilt);
+                    if(plan.active.size()>budget){cache.overBudget=true;break;}
+                    budget-=plan.active.size();
                     size_t beginLayer=v.size();
-                    for(auto& t:stored.mesh){
+                    auto& posedPoints=plan.beginPose();
+                    for(size_t face=0;face<plan.active.size();++face){const auto& t=plan.triangle(plan.active[face]);
                         if(!legModel&&hiddenLeg(l.anchor?anchor:t.bone))continue;
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
+                            size_t pointId=plan.pointIds[face][q];
+                            if(posedPoints[pointId].ready){p[q]=posedPoints[pointId].q;continue;}
+                            auto remember=[&](Vec v){posedPoints[pointId].ready=true;posedPoints[pointId].q=v;p[q]=v;};
                             if(!l.face&&!l.anchor){
                                 const auto& fittedItem=identityCatalog->parts[l.slot][l.choice-1];
-                                if(t.rigidDetail){p[q]=worldPoint(rigidPoint(fittedItem,t,t.points[q]));continue;}
-                                if(original::necklace(fittedItem)){p[q]=worldPoint(appearance::point(matrices,4,necklacePoint(t.points[q]),look));continue;}
+                                if(t.rigidDetail){remember(worldPoint(rigidPoint(fittedItem,t,t.points[q])));continue;}
+                                if(original::necklace(fittedItem)){remember(worldPoint(appearance::point(matrices,4,necklacePoint(t.points[q]),look)));continue;}
                             }
                             int joint=l.anchor?t.bone:lowpoly::vertexBone(t.bone,t.joints[q]);
                             Vec rest=t.points[q];
@@ -903,13 +973,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             Vec point=lowpoly::rebase(rest,t.bone,joint);
                             if(!l.anchor&&!legModel){const auto& item=identityCatalog->parts[l.slot][l.choice-1];
                                 Vec base=blank::sub(point,t.shellOffset[q]);
-                                point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13)),t.shellOffset[q]);
+                                point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13),identity::armor(item)),t.shellOffset[q]);
                                 point=clothFlex(item,l.slot,joint,base,point);
                             }
                             auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13))&&!l.anchor&&!(l.slot==3&&original::heraldic(identityCatalog->parts[l.slot][l.choice-1]))?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             if(!l.face&&!l.anchor&&!legModel)mapped=garmentContact(identityCatalog->parts[l.slot][l.choice-1],l.slot,joint,point,mapped);
-                            p[q]=worldPoint(mapped);
+                            remember(worldPoint(mapped));
                         }
                         const auto& part=identityCatalog->parts[l.slot][l.choice-1];
                         Vec color=identity::dualColor(l.slot,part)?original::materialColor(t,l.customRGB,l.secondaryRGB,l.tint):
@@ -986,22 +1056,36 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }
     }
 }
-static void avatar(std::vector<Vertex>& v,const World& w,bool first,const lowpoly::Catalog& catalog,bool preview=false,int heldItem=adventure::Empty,int leftItem=adventure::Empty){
- renderAvatar(v,w,first,catalog,look,identityLook,playerAvatarCache,preview,nullptr,0,nullptr,heldItem,leftItem,true,preview?&modelExtra:&playerExtra);
+static void avatar(std::vector<Vertex>& v,const World& w,bool first,const lowpoly::Catalog& catalog,bool preview=false,int heldItem=adventure::Empty,int leftItem=adventure::Empty,int lod=0){
+ renderAvatar(v,w,first,catalog,look,identityLook,playerAvatarCache,preview,nullptr,0,nullptr,heldItem,leftItem,preview||lod<=1,preview?&modelExtra:&playerExtra,lod);
 }
-struct NpcVisual{npc::Profile profile;AvatarCache cache;npc::Animator animator;float labelY=0,animationClock=0,nextPose=0;blank::Pose cachedPose{};};
+struct NpcVisual{npc::Profile profile;AvatarCache cache;npc::Animator animator;float labelY=0,animationClock=0,nextPose=0;int lod=-1;blank::Pose cachedPose{};};
 static std::vector<NpcVisual> npcVisuals;
 static void npcAvatars(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,Vec eye,Vec forward,float aspect,float dt){
  const auto& t=*world.terrain;
  if(npcVisuals.size()!=t.mobs.size()){npcVisuals.clear();for(size_t i=0;i<t.mobs.size();++i)npcVisuals.push_back({npc::generate(t.seed,i,identityCatalog.get()),{}});
     for(auto& [i,data]:customNPCs)if(i<npcVisuals.size())npcVisuals[i].profile={data.second.look,data.second.identity,data.first};
  }
- for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];auto& visual=npcVisuals[i];visual.animationClock+=dt;float distance=std::hypot(m.x-eye.x,m.z-eye.z);if(m.hp<=0||!visibleSphere({m.x,m.y+1,m.z},eye,forward,2.0f,aspect,52)||v.size()>650000)continue;
+ for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];auto& visual=npcVisuals[i];visual.animationClock+=dt;float distance=std::hypot(m.x-eye.x,m.z-eye.z);if(m.hp<=0||!visibleSphere({m.x,m.y+1,m.z},eye,forward,2.0f,aspect,96)||v.size()>650000){++adaptiveFrame.cull;continue;}
+   visual.lod=adaptive::chooseLod(distance,visual.lod);
+   if(visual.lod==4){
+       // Very distant camera-facing proxy, no per-bone skinning or cloth.
+       float h=1.8f*visual.profile.look.morph[appearance::Height],w=.42f*visual.profile.look.morph[appearance::Build];
+       float phase=visual.animationClock*6.f,step=.08f*std::sin(phase)*m.motion;
+       Vec right=lowpoly::unit(Vec{forward.z,0,-forward.x});Vec root{m.x,m.y,m.z};
+       auto flat=[&](float x,float y){return blank::add(root,blank::add(blank::mul(right,x),{0,y,0}));};
+       auto patch=[&](float x,float y,float rx,float ry,Color color){quad(v,flat(x-rx,y-ry),flat(x+rx,y-ry),flat(x+rx,y+ry),flat(x-rx,y+ry),color);};
+       auto skin=appearance::skinPalette[visual.profile.look.skin];auto cloth=appearance::clothPalette[visual.profile.look.clothColor];
+       patch(0,h*.91f,w*.38f,h*.09f,material(skin));patch(0,h*.65f,w*.5f,h*.19f,material(cloth));
+       patch(-w*.24f,h*.235f+step,w*.20f,h*.235f,material(cloth));patch(w*.24f,h*.235f-step,w*.20f,h*.235f,material(cloth));
+       patch(-w*.65f,h*.59f,w*.12f,h*.18f,material(skin));patch(w*.65f,h*.59f,w*.12f,h*.18f,material(skin));
+       visual.labelY=npc::nameplateHeight(m.y+h);++adaptiveFrame.proxy;++adaptiveFrame.actors;continue;
+   }
    static World pose;pose.player={m.x,m.y,m.z};pose.facing=m.yaw;pose.aimYaw=m.yaw;pose.aimPitch=0;pose.gaitPhase=m.gait;pose.motionBlend=m.motion;pose.runBlend=m.run;
    pose.motionTime=m.phase;pose.grounded=true;pose.airBlend=0;pose.rightArm=m.attack>.8f?.85f:0;pose.leftArm=0;
    auto motion=npc::choose(m.motion,m.run,m.attack);
-   if(visual.animationClock>=visual.nextPose||motion!=visual.animator.state||!visual.animator.initialized){visual.cachedPose=visual.animator.update(identityCatalog.get(),lowpoly::femaleBody(visual.profile.look.body),motion,visual.animationClock,float(i)*.137f);visual.nextPose=visual.animationClock+(distance>28?.066f:0.f);}
-   size_t first=v.size();renderAvatar(v,pose,false,catalog,visual.profile.look,visual.profile.identity,visual.cache,false,&t,float(i)*.83f,&visual.cachedPose,adventure::armed(t,i)?adventure::Sword:adventure::Empty,adventure::Empty,distance<22,customNPCs.contains(i)?&customNPCs.at(i).second.extra:nullptr);
+   if(visual.animationClock>=visual.nextPose||motion!=visual.animator.state||!visual.animator.initialized){visual.cachedPose=visual.animator.update(identityCatalog.get(),lowpoly::femaleBody(visual.profile.look.body),motion,visual.animationClock,float(i)*.137f);visual.nextPose=visual.animationClock+(visual.lod>=3?.12f:visual.lod==2?.066f:visual.lod==1?.033f:0.f);}
+   size_t first=v.size();renderAvatar(v,pose,false,catalog,visual.profile.look,visual.profile.identity,visual.cache,false,&t,float(i)*.83f,&visual.cachedPose,adventure::armed(t,i)?adventure::Sword:adventure::Empty,adventure::Empty,visual.lod<=1,customNPCs.contains(i)?&customNPCs.at(i).second.extra:nullptr,visual.lod);
    float top=m.y+1.8f*visual.profile.look.morph[appearance::Height];for(size_t k=first;k<v.size();++k)top=std::max(top,v[k].y);
    visual.labelY=npc::nameplateHeight(top);
  }
@@ -3166,7 +3250,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.58 Armored Attire",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.59 Eternal Adaptive Mesh",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3471,7 +3555,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     if(animalPreview==0&&p.tile==124)c={.78f,.78f,.76f};
                     box(v,{meters(p.x+p.w*.5f),meters(p.y),meters(p.z+p.l*.5f)+voxelAnimals::gaitOffset(p,identityClock,0,.65f)},{meters(p.w),meters(p.h),meters(p.l)},c);
                 });}
-            }else if(mode==Mode::Library){v.clear();}else{v.clear();auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);voxelScene(v,world,sceneCam.eye,sceneForward,sceneAspect);drawPortals(v);drawCamp(v,identityClock);for(const auto& p:terrain.transfers){float t=std::clamp(p.age/p.duration,0.f,1.f),k=t*t*(3-2*t);Vec a{p.position[0],p.position[1],p.position[2]},b{world.player.x,world.player.y+world.bodyHeight()*.7f,world.player.z};if(p.outgoing)std::swap(a,b);Vec q{a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k+.25f*std::sin(t*3.14159265f),a.z+(b.z-a.z)*k};box(v,q,{.0625f,.0625f,.0625f},voxelColor(p.type),t*2.f);}for(const auto& a:terrain.acidDrops){Vec p{(a.micro.x+.5f)/16.f,a.micro.y/16.f,(a.micro.z+.5f)/16.f};if(visibleSphere(p,sceneCam.eye,sceneForward,.1f,sceneAspect,35))box(v,p,{.048f,.082f,.048f},voxelColor(a.type));}for(const auto& f:terrain.fragments)if(visibleSphere({f.x,f.y,f.z},sceneCam.eye,sceneForward,.2f,sceneAspect,35))box(v,{f.x,f.y,f.z},{f.scale,f.scale,f.scale},voxelColor(f.type),f.age*4);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,35))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain));
+            }else if(mode==Mode::Library){v.clear();}else{v.clear();adaptiveFrame={};auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);voxelScene(v,world,sceneCam.eye,sceneForward,sceneAspect);drawPortals(v);drawCamp(v,identityClock);for(const auto& p:terrain.transfers){float t=std::clamp(p.age/p.duration,0.f,1.f),k=t*t*(3-2*t);Vec a{p.position[0],p.position[1],p.position[2]},b{world.player.x,world.player.y+world.bodyHeight()*.7f,world.player.z};if(p.outgoing)std::swap(a,b);Vec q{a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k+.25f*std::sin(t*3.14159265f),a.z+(b.z-a.z)*k};box(v,q,{.0625f,.0625f,.0625f},voxelColor(p.type),t*2.f);}for(const auto& a:terrain.acidDrops){Vec p{(a.micro.x+.5f)/16.f,a.micro.y/16.f,(a.micro.z+.5f)/16.f};if(visibleSphere(p,sceneCam.eye,sceneForward,.1f,sceneAspect,35))box(v,p,{.048f,.082f,.048f},voxelColor(a.type));}for(const auto& f:terrain.fragments)if(visibleSphere({f.x,f.y,f.z},sceneCam.eye,sceneForward,.2f,sceneAspect,35))box(v,{f.x,f.y,f.z},{f.scale,f.scale,f.scale},voxelColor(f.type),f.age*4);for(auto& bolt:magicBolts){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,35))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
                 if(!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
                     for(int i=0;i<20;++i){float a=identityClock*(spiritual.raging()?2.6f:1.2f)+i*XM_2PI/20.f;float r=.75f+.08f*std::sin(identityClock*3+i);float h=.10f+.70f*(.5f+.5f*std::sin(a*2+identityClock));
@@ -3502,7 +3586,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.58",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.59",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
@@ -3583,7 +3667,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(mode==Mode::Build&&noticeTime>0){centered(v,worldNotice.c_str(),.68f,.009f,aspect,white);noticeTime=std::max(0.f,noticeTime-elapsed);}if((mode==Mode::Playing&&!inventoryOpen)||mode==Mode::Build)overlayHud(v,aspect);
             fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
-            if(debug&&!creating&&mode!=Mode::Library){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  36 COL  XYZ %zu",fps,worldCount/3,terrain.chunks.size());text(v,buf,-.96f,.96f,.009f,aspect,white);}
+            if(debug&&!creating&&mode!=Mode::Library){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  36 COL  XYZ %zu",fps,worldCount/3,terrain.chunks.size());text(v,buf,-.96f,.96f,.009f,aspect,white);
+                char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.925f,.009f,aspect,white);
+                std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
             renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
         }
         saveWorld();PlaySoundA(nullptr,nullptr,0);return 0;

@@ -353,7 +353,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     for(auto& t:body){
         if(!covers(p,t))continue;
         int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
-        Triangle q{b,{},p.garmentColor,t.joints};Polygon surface;std::array<Key,3> keys{};
+        Triangle q{b,{},p.garmentColor,t.joints};q.skinSource=size_t(&t-body.data());size_t firstRelief=raised.part.triangles.size();Polygon surface;std::array<Key,3> keys{};
         for(size_t i=0;i<3;++i){
             auto v=t.points[i],rest=anatomy::rest(b,v);keys[i]=key(rest);auto& shared=vertices.at(keys[i]);
             auto normal=lowpoly::unit(shared.normal);
@@ -452,6 +452,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 for(int j=0;j<4;++j)relief(raised,b,diamond(surface,0,22.3f+j*1.48f,.32f,.24f),silver,.29f);
             }
         }
+        for(size_t j=firstRelief;j<raised.part.triangles.size();++j)raised.part.triangles[j].skinSource=q.skinSource;
     }
     if(umbral(p)&&p.fittedSlot==0){
         solidHeart(raised,4,{0,27.55f,-surfaceDepth(body,27.55f,1.55f,2.1f,false)-(under?.95f:.67f)},1.22f,-1);

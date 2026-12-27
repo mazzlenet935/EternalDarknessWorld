@@ -251,16 +251,16 @@ struct Rig {
         shift.y*=.25f+.75f*back;
         return blank::add(p,blank::mul(shift,w));
     }
-    Vec glutes(Vec p,int bone,int size)const{
+    Vec glutes(Vec p,int bone,int size,float mobile=1.f)const{
         auto shaped=gluteVolume(p,bone,size);
         if(p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return shaped;
         auto q=anatomy::rest(bone,p);
         float u=(std::abs(q.x)-1.58f)/2.18f,v=(q.y-17.1f)/2.88f;
         float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(q.z/1.45f)*(.65f+size*.085f);
         Vec d=recoil;d.y+=stepLag*std::clamp(q.x/1.2f,-1.f,1.f);
-        return blank::add(shaped,blank::mul(d,w));
+        return blank::add(shaped,blank::mul(d,w*std::clamp(mobile,0.f,1.f)));
     }
-    Vec chest(Vec p,int size,bool female,int type=0,int gap=0)const{
+    Vec chest(Vec p,int size,bool female,int type=0,int gap=0,float mobile=1.f)const{
         if(p.z>=0||(!female&&!size))return p;
         auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
         float u=(morphology::chestAxis(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
@@ -279,8 +279,10 @@ struct Rig {
         auto offset=blank::sub(p,pivot);
         auto moved=blank::vector(breast,offset);
         Vec delta=blank::sub(moved,offset);
-        delta.y-=.00115f*flex+sag;
+        delta.y-=.00115f*flex;
         delta.x+=.0016f*twist;
+        delta=blank::mul(delta,std::clamp(mobile,0.f,1.f));
+        delta.y-=sag;
         return blank::add(p,blank::mul(delta,w*std::min(1.f,-p.z*14.f)));
     }
 };
