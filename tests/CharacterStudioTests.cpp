@@ -256,6 +256,7 @@ int main(int argc,char** argv){
        !gizmo::clickGesture(10,10,13,13)||gizmo::clickGesture(10,10,20,10))return 110;
     std::cout<<"Obsidian modular set, independent materials, model v8 and selection mode passed\n";
     original::appendHeraldry(bank);
+    original::appendTailoring(bank);
     std::array<size_t,identity::ArmorSocketCount> newChoices{};
     size_t umbralCount=0;
     for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t j=0;j<bank.parts[slot].size();++j){
@@ -296,6 +297,31 @@ int main(int argc,char** argv){
         if(n!=1)return 120;
     }
     std::cout<<"Heraldic crests, independent armor sockets and hanging faulds passed\n";
+    // New leather/cloth underlayers, separate thigh and shin coverage,
+    // rigid gemstones and the fitted shoulder-to-head hood.
+    for(auto sex:{"male","female"}){
+        auto body=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/(std::string(sex)+".bin"));
+        anatomy::prepare(body,std::string(sex)=="female",true);
+        auto& greave=bank.parts[1][newChoices[identity::LegArmor]-1];
+        auto& thigh=bank.parts[1][newChoices[identity::ThighArmor]-1];
+        auto& chest=bank.parts[0][newChoices[identity::Chest]-1];
+        auto& belt=bank.parts[14][newChoices[identity::BeltArmor]-1];
+        auto& hood=bank.parts[8][newChoices[identity::HoodArmor]-1];
+        for(auto& t:body)if(t.bone==33&&(original::covers(greave,t)||original::covers(thigh,t)))return 121;
+        for(auto* part:{&chest,&belt}){
+            auto triangles=original::fit(*part,body,true);size_t rigid=0;
+            for(auto& t:triangles)if(t.rigidDetail){++rigid;auto anchor=anatomy::rest(t.bone,t.detailAnchor);
+                if(part==&chest&&anchor.y<26.4f)return 122;
+                if(part==&belt&&anchor.y<19.8f)return 123;
+            }
+            if(rigid<30)return 124;
+        }
+        auto hoodMesh=original::fit(hood,body,true);bool shoulder=false,crown=false;
+        for(auto& t:hoodMesh){shoulder|=t.bone==4;crown|=t.bone==10;}
+        if(!shoulder||!crown)return 125;
+        for(int bone:{17,23}){size_t count=0;for(auto& t:body)if(t.bone==bone)++count;if(count<500)return 126;}
+    }
+    std::cout<<"Separate greaves and thighs, solid gems, connected hood and unified hand surface passed\n";
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){
         auto b=fresh.get(i);

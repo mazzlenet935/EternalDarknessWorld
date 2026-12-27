@@ -18,16 +18,17 @@ struct Reader {
 };
 struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
-struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};unsigned char channel=0;std::array<Vec,3> shellOffset{};};
+struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};unsigned char channel=0;std::array<Vec,3> shellOffset{};bool rigidDetail=false;Vec detailAnchor{};};
 struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};bool mpm=false,replacesLegs=false,useSkin=false;int ysmTail=0;bool alignedWing=false;int materialPrimary=0,materialSecondary=0;};
 inline bool armor(const Part& p){return p.name.starts_with("SOMBRA CARMESI - ")||p.name.starts_with("VIGILIA OBSIDIANA - ")||p.name.starts_with("CORAZON UMBRIO - ");}
 // Logical armor sockets intentionally share the old physical banks. This
 // preserves every saved catalog index while separating shoulder/wrist/hand.
-enum ArmorSocket:size_t {Chest,LegArmor,FootArmor,SkirtArmor,Shoulders,Bracers,Gauntlets,BeltArmor,CapeArmor,CollarArmor,HoodArmor,MaskArmor,ArmorSocketCount};
-inline constexpr size_t armorBanks[]={0,1,2,3,10,10,10,14,13,15,8,8};
-inline constexpr const char* armorLabels[]={"PECHERA","GREBAS","BOTAS","FALDON","HOMBRERAS","BRAZALES","GUANTELETES","CINTURON","CAPA","GORJAL","CAPUCHA","MASCARA"};
+enum ArmorSocket:size_t {Chest,LegArmor,FootArmor,SkirtArmor,Shoulders,Bracers,Gauntlets,BeltArmor,CapeArmor,CollarArmor,HoodArmor,MaskArmor,ThighArmor,ArmorSocketCount};
+inline constexpr size_t armorBanks[]={0,1,2,3,10,10,10,14,13,15,8,8,1};
+inline constexpr const char* armorLabels[]={"PECHERA","GREBAS","BOTAS","FALDON","HOMBRERAS","BRAZALES","GUANTELETES","CINTURON","CAPA","GORJAL","CAPUCHA","MASCARA","MUSLERAS"};
 inline size_t armorSocket(size_t bank,const Part& p){
     if(!armor(p))return ArmorSocketCount;
+    if(bank==1&&p.name.ends_with("MUSLERAS"))return ThighArmor;
     if(bank==10)return p.style==0?Shoulders:p.style==1?Bracers:Gauntlets;
     if(bank==8)return p.name.ends_with("MASCARA")?MaskArmor:HoodArmor;
     for(size_t i=0;i<ArmorSocketCount;++i)if(armorBanks[i]==bank)return i;
@@ -229,6 +230,7 @@ inline void reflect(Triangle& t){
     std::swap(t.joints[1],t.joints[2]);
     for(auto& p:t.points)p.x=-p.x;
     for(auto& p:t.shellOffset)p.x=-p.x;
+    t.detailAnchor.x=-t.detailAnchor.x;
     std::swap(t.shellOffset[1],t.shellOffset[2]);
     std::swap(t.points[1],t.points[2]);
 }

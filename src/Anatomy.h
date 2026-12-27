@@ -95,8 +95,62 @@ inline void stitch(Mesh& mesh,int coarse,int fine,float y){
         }
     }
 }
+// Build one continuous hand surface. Smooth unions at the finger roots and
+// thumb web replace the six intersecting closed pieces in the source mesh.
+// A small fixed grid is used only at model import; no per-frame remeshing.
+inline void continuousHands(Mesh& mesh,bool female){
+    for(int bone:{17,23}){
+        float side=bone==17?1.f:-1.f,cx=female?.10f:.30f,width=female?.81f:1.04f;
+        auto sdf=[&](Vec p){
+            auto ell=[&](Vec c,Vec r){Vec q=blank::sub(p,c);q={q.x/r.x,q.y/r.y,q.z/r.z};return (std::sqrt(lowpoly::dot(q,q))-1.f)*std::min({r.x,r.y,r.z});};
+            auto capsule=[&](Vec a,Vec b,float rx,float rz){
+                Vec q={p.x/rx,p.y/rx,p.z/rz};a={a.x/rx,a.y/rx,a.z/rz};b={b.x/rx,b.y/rx,b.z/rz};
+                Vec d=blank::sub(b,a);q=blank::sub(q,a);q=blank::sub(q,blank::mul(d,std::clamp(lowpoly::dot(q,d)/std::max(.0001f,lowpoly::dot(d,d)),0.f,1.f)));
+                return (std::sqrt(lowpoly::dot(q,q))-1.f)*std::min(rx,rz);
+            };
+            auto merge=[](float a,float b,float k){float h=std::max(k-std::abs(a-b),0.f)/k;return std::min(a,b)-h*h*k*.25f;};
+            float d=ell({cx,-1.13f,0},{female?.53f:.66f,1.04f,width});
+            d=merge(d,ell({cx,-.32f,0},{female?.58f:.72f,.46f,width*.80f}),.22f);
+            constexpr float lengths[]={2.91f,3.13f,3.05f,2.83f};
+            for(int i=0;i<4;++i){float z=(i-1.5f)*width*.445f,rz=width*.20f;
+                float f=capsule({cx,-1.76f,z},{cx-.095f,-lengths[i]+.20f,z},.235f,rz);
+                d=merge(d,f,.105f);
+            }
+            float thumb=capsule({cx+.10f,-.76f,-width*.65f},{cx+.105f,-1.38f,-width*1.26f},.31f,width*.32f);
+            thumb=merge(thumb,ell({cx+.08f,-1.62f,-width*1.30f},{.245f,.32f,width*.26f}),.12f);
+            return merge(d,thumb,.20f);
+        };
+        constexpr float step=.16f;constexpr int nx=15,ny=25,nz=26;
+        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-3.48f+y*step,-2.04f+z*step};};
+        std::vector<float> values((nx+1)*(ny+1)*(nz+1));
+        auto index=[&](int x,int y,int z){return (x*(ny+1)+y)*(nz+1)+z;};
+        for(int x=0;x<=nx;++x)for(int y=0;y<=ny;++y)for(int z=0;z<=nz;++z)values[index(x,y,z)]=sdf(grid(x,y,z));
+        Mesh hand;
+        auto emit=[&](Vec a,Vec b,Vec c){
+            Vec n=lowpoly::cross(blank::sub(b,a),blank::sub(c,a));if(lowpoly::dot(n,n)<1.e-10f)return;
+            Vec center=blank::mul(blank::add(a,blank::add(b,c)),1.f/3.f);
+            if(sdf(blank::add(center,blank::mul(lowpoly::unit(n),.01f)))<sdf(blank::sub(center,blank::mul(lowpoly::unit(n),.01f))))std::swap(b,c);
+            if(side<0)std::swap(b,c);
+            lowpoly::Triangle t{};t.bone=bone;
+            auto conv=[&](Vec v){v.x*=side;return blank::mul(v,1.f/16);};
+            t.points={conv(a),conv(b),conv(c)};hand.push_back(t);
+        };
+        constexpr int tetra[][4]={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
+        for(int x=0;x<nx;++x)for(int y=0;y<ny;++y)for(int z=0;z<nz;++z){
+            Vec v[8];float f[8];
+            for(int i=0;i<8;++i){int xx=x+(i&1),yy=y+((i>>1)&1),zz=z+((i>>2)&1);v[i]=grid(xx,yy,zz);f[i]=values[index(xx,yy,zz)];}
+            for(auto& t:tetra){int in[4],out[4],ni=0,no=0;for(int i:t){if(f[i]<0)in[ni++]=i;else out[no++]=i;}if(!ni||!no)continue;
+                auto edge=[&](int a,int b){return blank::mix(v[a],v[b],f[a]/(f[a]-f[b]));};
+                if(ni==1)emit(edge(in[0],out[0]),edge(in[0],out[1]),edge(in[0],out[2]));
+                else if(no==1)emit(edge(out[0],in[0]),edge(out[0],in[1]),edge(out[0],in[2]));
+                else {Vec a=edge(in[0],out[0]),b=edge(in[1],out[0]),c=edge(in[1],out[1]),d=edge(in[0],out[1]);emit(a,b,c);emit(a,c,d);}
+            }
+        }
+        if(!hand.empty()){mesh.erase(std::remove_if(mesh.begin(),mesh.end(),[&](const auto& t){return t.bone==bone;}),mesh.end());mesh.insert(mesh.end(),hand.begin(),hand.end());}
+    }
+}
 inline void prepare(Mesh& mesh,bool female,bool skin){
-    if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);}
+    if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);continuousHands(mesh,female);}
     using Key=std::array<int,3>;
     auto key=[](int b,Vec v){
         auto q=rest(b,v);return Key{int(std::round(q.x*1000)),int(std::round(q.y*1000)),int(std::round(q.z*1000))};
