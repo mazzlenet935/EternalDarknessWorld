@@ -127,7 +127,8 @@ int main(int argc,char** argv){
     if(!creator::writeModel(badModel,model)||creator::readModel(badModel,loaded,identity))return 33;
     if(c.filter(library::Bodies,"").size()!=2||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
-    if(original!=97){std::cerr<<"Expected 97 generated entries, got "<<original<<"\n";return 3;}
+    if(original!=107){std::cerr<<"Expected 107 generated entries, got "<<original<<"\n";return 3;}
+    if(c.filter(library::Armor,"SACRED FLOWERS").size()!=10)return 94;
     if(c.filter(library::Armor,"VESPERO - ").size()!=12)return 93;
     if(c.filter(library::All,"SOMBRA CARMESI").size()!=7||c.filter(library::Armor,"SOMBRA CARMESI").size()!=7||!c.filter(library::Clothes,"SOMBRA CARMESI").empty()){std::cerr<<"Crimson Shadow catalog incomplete\n";return 90;}
     if(c.filter(library::Armor,"CORAZON UMBRIO").size()!=13||c.filter(library::Armor,"VIGILIA OBSIDIANA").size()!=11||c.filter(library::Clothes,"VIAJERO NOCTURNO").size()!=3||c.filter(library::Clothes,"PEREGRINO DEL ALBA").size()!=3)return 91;

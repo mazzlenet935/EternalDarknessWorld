@@ -36,6 +36,19 @@ int main(int argc,char** argv){
     auto part=[&](size_t slot,const char* n)->const identity::Part&{for(auto& p:bank.parts[slot])if(p.name==n)return p;throw std::runtime_error(n);};
     for(auto sex:{"male","female"}){
         auto body=lowpoly::load(root/"assets/lowpoly"/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
+        creator::Extras flowers;
+        for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
+            auto& item=bank.parts[slot][i];if(!original::flower(item))continue;
+            auto mesh=original::fit(item,body,true);
+            if(mesh.empty()||mesh.size()>80000)return 69;
+            for(auto& t:mesh){
+                if((slot==8&&t.bone!=10)||(slot==3&&t.bone!=33))return 70;
+                for(auto v:t.points)if(!std::isfinite(v.x+v.y+v.z))return 71;
+            }
+            if(slot==3){cloth::Patch patch;if(!patch.build(item,mesh,1,true))return 72;}
+            flowers.layers.push_back({false,slot,i+1});creator::exclusiveArmor(flowers,bank,flowers.layers.size()-1);
+        }
+        if(flowers.layers.size()!=10)return 73;
         creator::Extras suit;
         for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
             auto& item=bank.parts[slot][i];if(!original::vespero(item))continue;
