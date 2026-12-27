@@ -2,6 +2,7 @@
 #include "OriginalParts.h"
 #include "MPMParts.h"
 #include "YsmTails.h"
+#include "SecondaryMotion.h"
 #include "CreatorUI.h"
 #include <chrono>
 #include <iostream>
@@ -28,6 +29,22 @@ int main(int argc,char** argv){
     auto other=dyed;
     creator::replacePiece(other,oldTails+2);
     if(other.customRGB!=-1||other.tint||other.skin||dyed.customRGB!=0x345678)return 84;
+    // Exercise every loaded mesh, including the user-installed optional bank.
+    secondary::Appendages motion;
+    for(int i=0;i<31;++i)motion.update(1.f/60.f,110.f,5.f,1.f,4.f,true,false);
+    size_t animated=0;
+    for(size_t slot:{6u,7u})for(const auto& part:identity.parts[slot]){
+        float peak=0;
+        for(const auto& tri:part.triangles)for(Vec point:tri.points){
+            Vec q=motion.deform(point,tri.bone,slot,part.mpm,part.ysmTail!=0);
+            if(!std::isfinite(q.x+q.y+q.z))return 85;
+            auto d=blank::sub(q,point);
+            peak=std::max(peak,lowpoly::dot(d,d));
+        }
+        if(peak<.000001f||peak>2.f){std::cerr<<"Invalid appendage motion: "<<part.name<<'\n';return 86;}
+        ++animated;
+    }
+    std::cout<<"Animated appendages: "<<animated<<" ("<<identity.parts[6].size()<<" tails, "<<identity.parts[7].size()<<" wings)\n";
     if(argc==3){
         auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};
         std::cout<<"Installed FX V2: "<<c.fxReady<<" / "<<c.package.size()<<" files, "<<count(library::Particles)<<" particles, "<<count(library::Sounds)<<" sounds, "<<count(library::Textures)<<" textures\n";

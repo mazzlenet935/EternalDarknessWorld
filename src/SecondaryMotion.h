@@ -28,6 +28,7 @@ struct Frame {
     size_t body,clip;
     bool preview;
     Vec pelvis{};float stride=0;
+    bool airborne=false,flying=false;
 };
 inline Frame capture(const lowpoly::Matrices& m,const appearance::Appearance& look,Vec origin,float yaw,float floor,size_t clip,bool preview){
     auto q=appearance::point(m,4,{0,.125f,0},look);
@@ -106,8 +107,78 @@ inline Vec gluteVolume(Vec p,int bone,int size){
     p.x+=volume*.23f*u*(q.x<0?-1.f:1.f)*anatomy::ease(std::abs(q.x)/.8f);
     return p;
 }
+// Attachment deformation is evaluated in unedited bind coordinates. The caller
+// applies the user's placement afterwards so scaled and reflected parts retain
+// their fixed attachment points.
+inline blank::Affine rotation(Vec angles){
+    return {blank::rotate({1,0,0},angles),blank::rotate({0,1,0},angles),
+            blank::rotate({0,0,1},angles),{}};
+}
+inline Vec reflection(Vec p,bool mirror){if(mirror)p.x=-p.x;return p;}
+inline blank::Affine attachmentEdit(Vec angles,float scale,Vec offset,bool mirror){
+    auto axis=[&](Vec v){return reflection(blank::rotate(blank::mul(reflection(v,mirror),scale),angles),mirror);};
+    return {axis({1,0,0}),axis({0,1,0}),axis({0,0,1}),reflection(offset,mirror)};
+}
+struct Appendages {
+    Spring turn,lift,side,wingTurn,wingLift;
+    float tailPhase=0,wingPhase=0,activity=0,verticalSpeed=0,sideSpeed=0;
+    blank::Affine tailBase{},tailTip{},wing[2]{};
+    void update(float dt,float yawRate,float vy,float lateral,float speed,bool airborne,bool flying){
+        constexpr float tau=6.283185307f;
+        float a=std::clamp((vy-verticalSpeed)/dt,-35.f,35.f);
+        float s=std::clamp((lateral-sideSpeed)/dt,-30.f,30.f);
+        verticalSpeed=vy;sideSpeed=lateral;
+        float target=flying?1.f:airborne?.72f:std::clamp((std::abs(vy)-1.5f)*.10f,0.f,.45f);
+        activity+=(target-activity)*(1.f-std::exp(-dt*7.f));
+        tailPhase=std::fmod(tailPhase+tau*dt*(.62f+.05f*std::min(speed,8.f)),tau);
+        wingPhase=std::fmod(wingPhase+tau*dt*(.55f+2.3f*activity),tau);
+        float t=turn.follow(std::clamp(.075f*yawRate-1.5f*lateral-.17f*s,-28.f,28.f),1.7f,.65f,0,dt);
+        float h=lift.follow(std::clamp(-2.0f*vy-.55f*a,-25.f,25.f),2.2f,.58f,0,dt);
+        float z=side.follow(std::clamp(.05f*yawRate-1.1f*lateral-.12f*s,-18.f,18.f),1.8f,.65f,0,dt);
+        float idle=std::sin(tailPhase);
+        tailBase=rotation({.36f*h,.45f*t+2.f*idle,.35f*z+1.f*idle});
+        tailTip=rotation({std::clamp(h+1.6f*std::sin(tailPhase-.9f),-30.f,30.f),
+                          std::clamp(t+5.f*std::sin(tailPhase-.65f),-32.f,32.f),
+                          std::clamp(z+3.f*std::sin(tailPhase-.65f),-22.f,22.f)});
+        float wt=wingTurn.follow(std::clamp(.045f*yawRate-1.25f*lateral,-16.f,16.f),2.6f,.75f,0,dt);
+        float wh=wingLift.follow(std::clamp(-1.15f*vy-.21f*a,-15.f,15.f),2.8f,.67f,0,dt);
+        float flap=std::sin(wingPhase)*(4.5f+22.f*activity);
+        float sweep=std::sin(wingPhase-.7f)*(2.5f+9.f*activity);
+        for(int i=0;i<2;++i){
+            float sign=i?1.f:-1.f;
+            wing[i]=rotation({wh,sign*sweep+.52f*wt,-sign*flap+.40f*wt});
+        }
+    }
+    Vec deform(Vec p,int bone,size_t slot,bool mpm,bool ysm)const{
+        const int rootBone=slot==6?33:4;
+        Vec local=lowpoly::rebase(p,bone,rootBone);
+        if(slot==6){
+            Vec pivot{0,-.158f,ysm?.085f:.118f};
+            Vec d=blank::sub(local,pivot);
+            float r2=lowpoly::dot(d,d);
+            // A small, motionless socket; displacement increases towards the free end.
+            float w=anatomy::ease((r2-.085f*.085f)/(.38f*.38f-.085f*.085f));
+            float tip=anatomy::ease((r2-.20f*.20f)/(.60f*.60f-.20f*.20f));
+            Vec moved=blank::mix(blank::vector(tailBase,d),blank::vector(tailTip,d),tip);
+            return blank::add(p,blank::mul(blank::sub(moved,d),w));
+        }
+        if(slot==7){
+            int i=local.x>=0?1:0;
+            Vec pivot{i?.081f:-.081f,mpm?.006f:.175f,mpm?.097f:.206f};
+            Vec d=blank::sub(local,pivot);
+            float r2=lowpoly::dot(d,d);
+            // Keep the center seam and proximal wing roots stable, including
+            // designs authored as one mesh and individually placed wings.
+            float w=anatomy::ease((r2-.08f*.08f)/(.32f*.32f-.08f*.08f))*
+                    anatomy::ease((std::abs(local.x)-.055f)/.13f);
+            return blank::add(p,blank::mul(blank::sub(blank::vector(wing[i],d),d),w));
+        }
+        return p;
+    }
+};
 struct Rig {
     Spring hipLift,hipSide,hipStep;
+    Appendages appendages;
     Vec recoil{};
     float stepLag=0;
     Spring lift,speed,turn,tilt,chestY,chestRun,chestTurn;
@@ -131,6 +202,7 @@ struct Rig {
         float headRate=yawRate+std::remainder(frame.headYaw-last.headYaw,6.283185307f)*57.29578f/dt;
         Vec velocity=blank::mul(blank::sub(frame.pelvis,last.pelvis),1.f/dt);
         float lateral=velocity.x*std::cos(frame.yaw)-velocity.z*std::sin(frame.yaw);
+        appendages.update(dt,yawRate,std::clamp(velocity.y,-20.f,20.f),lateral,ground,frame.airborne,frame.flying);
         float up=hipLift.follow(std::clamp(velocity.y,-9.f,9.f),3.2f,.42f,0,dt);
         float sway=hipSide.follow(std::clamp(lateral-.001f*yawRate,-5.f,5.f),2.9f,.46f,0,dt);
         float step=hipStep.follow(frame.stride,3.5f,.48f,0,dt);

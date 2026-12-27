@@ -360,7 +360,7 @@ static size_t layerIndex=0;
 static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
-struct LayerCache{Vec pivot{};size_t irisStart=0;int gap=0;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
+struct LayerCache{blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{bool overBudget=false;states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
  std::array<size_t,identity::partSlots> fittedChoice{};std::array<std::vector<identity::Triangle>,identity::partSlots> fittedMeshes;
@@ -419,7 +419,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
         }
         auto& dynamics=cache.dynamics;
-        dynamics.update(secondary::capture(matrices,look,p,yaw,footCorrection,preview?identityLook.motion:0,preview),identityClock);
+        auto motionFrame=secondary::capture(matrices,look,p,yaw,footCorrection,preview?identityLook.motion:0,preview);
+        motionFrame.flying=!preview&&w.flying;
+        motionFrame.airborne=!preview&&!w.grounded;
+        dynamics.update(motionFrame,identityClock);
         secondary::HairContacts contact;
         contact.fit(matrices,look,extra?extra->glutes:0);
         if(extra){
@@ -504,6 +507,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         int joint=lowpoly::vertexBone(t.bone,t.joints[index]);
                         Vec local=lowpoly::rebase(t.points[index],t.bone,joint);
                         if(!part.mpm&&i<4&&part.fittedSlot<0)local=anatomy::sculpt(joint,local,lowpoly::femaleBody(bodyChoice));
+                        if(i==6||i==7)local=dynamics.appendages.deform(local,joint,i,part.mpm,part.ysmTail!=0);
                         if(!part.replacesLegs)local=deformPart(joint,local,i==4,i<4);
                         Vec q=(i<4&&!part.replacesLegs?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):q);
@@ -518,6 +522,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 size_t budget=512000;cache.overBudget=false;
                 for(size_t k=0;k<extra->layers.size();++k){
                     auto l=extra->layers[k];auto& stored=cache.layers[k];
+                    bool movingAppendage=!l.face&&(l.slot==6||l.slot==7);
                     bool legModel=!l.face&&l.slot==1&&mpm::alternative(*identityCatalog,l.choice);
                     if(alternateLegs&&!l.face&&!legModel&&(l.slot==1||l.slot==2))continue;
                     if(l.face&&l.slot<2&&!l.side){l.y+=extra->eyeY*.01f;l.scale*=1.f+extra->eyeSize*.08f;}
@@ -562,7 +567,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                 }
                                 if(rigid)stored.pivot=blank::mul(sum,1.f/(3*stored.mesh.size()));
                             }
-                            for(auto& t:stored.mesh)for(auto& point:t.points)
+                            if(movingAppendage){
+                                // Keep the authored mesh in the cache. Apply secondary
+                                // motion before the user's transform on every draw.
+                                stored.edit=secondary::attachmentEdit({l.rx,l.ry,-l.angle},l.scale,{l.x,l.y,-l.z},l.mirror);
+                            }else for(auto& t:stored.mesh)for(auto& point:t.points)
                                 point=blank::add(blank::rotate(blank::mul(point,l.scale),{l.rx,l.ry,-l.angle}),{l.x,l.y,-l.z});
                         }
                         if(l.mirror)for(auto& t:stored.mesh)identity::reflect(t);
@@ -577,7 +586,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         std::array<Vec,3> p;
                         for(int q=0;q<3;++q){
                             int joint=l.anchor?t.bone:lowpoly::vertexBone(t.bone,t.joints[q]);
-                            Vec point=lowpoly::rebase(t.points[q],t.bone,joint);
+                            Vec rest=t.points[q];
+                            if(movingAppendage){
+                                const auto& part=identityCatalog->parts[l.slot][l.choice-1];
+                                rest=dynamics.appendages.deform(rest,t.bone,l.slot,part.mpm,part.ysmTail!=0);
+                                rest=blank::point(stored.edit,rest);
+                            }
+                            Vec point=lowpoly::rebase(rest,t.bone,joint);
                             if(!l.anchor&&!legModel)point=deformPart(joint,point,!l.face&&l.slot==4,l.face?joint==4:l.slot<4);
                             if(l.face&&l.slot<2){
 
@@ -2790,7 +2805,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.48 YSM Tails",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.49 Appendage Motion",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3121,7 +3136,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.48",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.49",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);

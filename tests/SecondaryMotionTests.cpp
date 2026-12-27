@@ -40,7 +40,55 @@ Vec run(int fps){
     std::cout<<fps<<" fps, peak hair "<<peak<<", torso "<<bounce<<'\n';
     return atTurn;
 }
+void appendageMotion(){
+    const Vec tailRoot{0,-.158f,.085f},tailEnd{0,-.45f,.7f},wingRoot{.081f,.175f,.206f},wingEnd{.77f,.2f,.5f};
+    Rig rig;
+    Frame f{{},0,0,0,1,0,false};
+    float idleTail=0,idleWing=0,flightWing=0,verticalResponse=0,turnResponse=0;
+    int idleCycles=0,flightCycles=0,airCycles=0;
+    float prev=0;
+    for(int i=0;i<=600;++i){
+        float t=i/60.f;
+        f.flying=i>180&&i<=360;
+        f.airborne=f.flying||(i>360&&i<=480);
+        if(i>360&&i<=420){f.torso.y+=.04f;f.pelvis=f.torso;}
+        if(i>420&&i<=480){f.torso.y-=.04f;f.pelvis=f.torso;}
+        if(i>480&&i<=500)f.yaw+=.045f;
+        rig.update(f,t);
+        const auto& a=rig.appendages;
+        auto tail=a.deform(tailEnd,33,6,false,true);
+        auto wing=a.deform(wingEnd,4,7,false,false);
+        check(dist(tailRoot,a.deform(tailRoot,33,6,false,true))==0,"tail socket moved");
+        check(dist(wingRoot,a.deform(wingRoot,4,7,false,false))==0,"wing socket moved");
+        check(std::isfinite(tail.x+tail.y+tail.z+wing.x+wing.y+wing.z),"appendage nonfinite");
+        check(dist(tail,tailEnd)<.65f&&dist(wing,wingEnd)<.6f,"appendage motion unbounded");
+        if(i<=180){
+            idleTail=std::max(idleTail,dist(tail,tailEnd));idleWing=std::max(idleWing,dist(wing,wingEnd));
+            auto other=a.deform({-wingEnd.x,wingEnd.y,wingEnd.z},4,7,false,false);
+            check(dist(secondary::reflection(other,true),wing)<.00001f,"asymmetric idle wings");
+            if(a.wingPhase<prev)++idleCycles;
+        }else if(i<=360){flightWing=std::max(flightWing,dist(wing,wingEnd));if(a.wingPhase<prev)++flightCycles;}
+        else if(i<=480){verticalResponse=std::max(verticalResponse,std::abs(tail.y-tailEnd.y));if(a.wingPhase<prev)++airCycles;}
+        else if(i<=500)turnResponse=std::max(turnResponse,std::abs(tail.x-tailEnd.x));
+        prev=a.wingPhase;
+        for(bool mirror:{false,true}){
+            auto edit=attachmentEdit({17,-21,9},1.6f,{.3f,.14f,-.2f},mirror);
+            auto rest=reflection(tailRoot,mirror);
+            auto actual=blank::point(edit,a.deform(rest,33,6,false,true));
+            auto expected=reflection(blank::add(blank::rotate(blank::mul(tailRoot,1.6f),{17,-21,9}),{.3f,.14f,-.2f}),mirror);
+            check(dist(actual,expected)<.00001f,"edited attachment drifted");
+        }
+    }
+    check(idleTail>.015f&&idleWing>.015f&&idleWing<.12f,"missing or excessive idle motion");
+    check(flightWing>2.5f*idleWing&&flightCycles>=5&&flightCycles>idleCycles*2,"flight flap did not accelerate");
+    check(airCycles>=3&&verticalResponse>.04f&&turnResponse>.07f,"missing jump, fall or turn response");
+    check(rig.appendages.activity<.001f,"wing activity failed to settle");
+    f.torso.y=200;f.pelvis=f.torso;rig.update(f,10.016f);
+    check(dist(rig.appendages.deform(tailEnd,33,6,false,true),tailEnd)<.000001f,"appendage teleport impulse");
+    std::cout<<"Appendage idle/air/flight cycles "<<idleCycles<<'/'<<airCycles<<'/'<<flightCycles<<", every socket fixed\n";
+}
 int main(){
+    appendageMotion();
     Rig neutral;
     auto natural=neutral.chest(front,6,true);
     check(natural.y<front.y-.025f&&natural.y<neutral.chest(front,6,true,3).y,"resting gravity");
