@@ -35,7 +35,7 @@ struct Waist {bool belt=false;float y=19.65f;static constexpr int loops=6;
     static float angle(int i){return (i+.5f)*6.2831853f/loops;}
 };
 struct Hood {
-    float angle=0,velocity=0,downTime=0,restoreTime=0,time=-1;
+    float angle=0,velocity=0,downTime=0,restoreTime=0,time=-1,slipTime=0;
     Vec lastPosition{},lastVelocity{};
     bool down=false,restoring=false;
     void reset(){*this=Hood{};}
@@ -55,12 +55,16 @@ struct Hood {
             return;
         }
         if(down){angle=std::min(1.95f,angle+dt*4.2f);if(angle>=1.95f)downTime+=dt;if(downTime>=3.f){restoring=true;restoreTime=0;}return;}
-        float force=wind*.09f+std::max(0.f,wind-4.f)*1.8f+air*.95f+acceleration*.045f;
-        velocity+=(force-7.f*angle-3.5f*velocity)*dt;
+        // Friction at the crown and nape gives the worn hood a strong
+        // preference for its seated pose. Brief jumps/gusts only flutter.
+        float overload=std::max(0.f,wind-8.5f)+((air>.4f)?std::max(0.f,acceleration-19.f)*.22f:0.f);
+        slipTime=std::clamp(slipTime+(overload>0?dt*std::min(2.f,overload): -dt*2.5f),0.f,1.f);
+        float force=wind*.035f+air*.26f+acceleration*.018f+overload*1.7f;
+        velocity+=(force-15.f*angle-6.f*velocity)*dt;
         angle=std::clamp(angle+velocity*dt,0.f,1.95f);
         // Strong gusts or abrupt falls can pull the hood off the head;
         // it remains sewn at the nape rather than becoming a loose item.
-        if((wind>4.5f||(acceleration>15.f&&air>.4f))&&angle>.12f){down=true;downTime=0;velocity=0;}
+        if(slipTime>.72f&&angle>.11f){down=true;downTime=0;velocity=0;slipTime=0;}
     }
     float handWeight()const{
         if(!restoring)return 0;

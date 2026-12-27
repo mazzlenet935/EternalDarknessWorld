@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.0.64 LANGUAGES CXX)
+project(EternalDarknessWorld VERSION 0.0.65 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -139,3 +139,7 @@ add_test(NAME AdaptiveMesh COMMAND AdaptiveMeshTests "${CMAKE_CURRENT_SOURCE_DIR
 add_executable(GarmentMaterialTests tests/GarmentMaterialTests.cpp)
 target_include_directories(GarmentMaterialTests PRIVATE src)
 add_test(NAME GarmentMaterials COMMAND GarmentMaterialTests "${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(SmoothTerrainTests tests/SmoothTerrainTests.cpp)
+target_include_directories(SmoothTerrainTests PRIVATE src)
+add_test(NAME SmoothTerrain COMMAND SmoothTerrainTests)

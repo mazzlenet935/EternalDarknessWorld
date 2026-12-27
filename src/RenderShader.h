@@ -43,6 +43,14 @@ float4 PS(P p):SV_TARGET {
       float grain=pixelNoise(floor(q));
       color*=1.0+fade*.085*(grain-.5);
     }
+  }else if(p.mat>989.5&&p.mat<990.5){
+    // Continuous material noise in world coordinates, not a repeated block atlas.
+    float2 uv=p.world.xz*3.0+p.world.y*float2(.37,.53);
+    float2 cell=floor(uv),f=frac(uv);f=f*f*(3.0-2.0*f);
+    float n=lerp(lerp(pixelNoise(cell),pixelNoise(cell+float2(1,0)),f.x),lerp(pixelNoise(cell+float2(0,1)),pixelNoise(cell+1),f.x),f.y);
+    float detail=pixelNoise(floor(p.world.xz*36+p.world.y*12));
+    float fade=1.0-saturate(max(length(ddx(uv)),length(ddy(uv)))-.5);
+    color*=.84+.24*n+.10*detail*fade;
   }else if(p.mat>0.5){
     int code=(int)p.mat-1;
     int id=code/8;if(id==8)alpha=.30;else if(id==9)alpha=.56;else if(id==25)alpha=.70; int face=code-id*8; int axis=face/2; int side=face-axis*2;

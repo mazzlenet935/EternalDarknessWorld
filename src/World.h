@@ -76,8 +76,8 @@ struct World {
     static constexpr float StandingHeight=1.69f,CrouchingHeight=1.22f;
     static float heightAt(float blend){return StandingHeight+(CrouchingHeight-StandingHeight)*blend;}
     float bodyHeight()const{return heightAt(crouchBlend)-lowProfile;}
-    World(bool voxels=false) {
-        if(voxels){terrain=std::make_unique<voxel::Terrain>();terrain->generate();player={.5f,5.f,.5f};return;}
+    World(bool voxels=false,bool smoothWorld=false) {
+        if(voxels){terrain=std::make_unique<voxel::Terrain>();if(smoothWorld)terrain->generateSmooth();else terrain->generate();player={.5f,5.f,.5f};return;}
         for(int i=0;i<7;++i) {
             float z=6.f+i*3.1f;
             obstacles.push_back({{-4.2f,0,z},{1.15f,3.2f,1.15f}});
@@ -92,6 +92,7 @@ struct World {
         if(height<0)height=bodyHeight();
         if(!terrain)return false;
         for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,height-.02f))return true;
+        if(terrain->smooth)return terrain->surfaceField.capsule(x,y,z,.31f,height);
         int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+height)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
         for(int a=x0;a<=x1;++a)for(int b=y0;b<=y1;++b)for(int c=z0;c<=z1;++c){
             voxel::I p{a,b,c};if(a<voxel::Min||a>=voxel::Max||c<voxel::Min||c>=voxel::Max||b<voxel::Bottom)return true;

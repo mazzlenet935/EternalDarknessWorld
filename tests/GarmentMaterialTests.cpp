@@ -2,6 +2,7 @@
 #include "OriginalParts.h"
 #include "ClothPhysics.h"
 #include "CreatorUI.h"
+#include "RaceCatalog.h"
 #include <iostream>
 #include <set>
 using namespace edw;
@@ -185,8 +186,16 @@ int main(int argc,char** argv){
         }
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
+    auto racesData=races::defaults();if(!races::spawnable(racesData).empty())return 51;
+    racesData[2].preset=true;racesData[2].model.look.morph[appearance::Height]=1.1f;
+    auto citizen=races::variant(racesData[2],123,3,bank);
+    if(races::spawnable(racesData).size()!=1||citizen.model.extra.race!="Elfo"||
+       citizen.model.look.body!=racesData[2].model.look.body||std::abs(citizen.model.look.morph[appearance::Height]-1.1f)>.056f)return 52;
     construction::Hood hood;
-    for(int i=0;i<180&&!hood.down;++i)hood.step(i/60.f,{},0,8.f,true);
+    for(int i=0;i<300;++i)hood.step(i/60.f,{},0,7.3f,true);
+    if(hood.down||hood.angle>.10f)return 50;
+    hood.reset();
+    for(int i=0;i<180&&!hood.down;++i)hood.step(i/60.f,{},0,12.f,true);
     if(!hood.down)return 46;
     float now=hood.time;
     while(hood.angle<1.95f){now+=1.f/60.f;hood.step(now,{},0,0,true);}

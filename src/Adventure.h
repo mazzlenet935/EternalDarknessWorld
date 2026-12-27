@@ -18,10 +18,10 @@ inline bool block(int id){return id>0&&voxel::validBlock(id)&&id!=voxel::Bedrock
 inline int category(int id){return gear(id)?Equipment:block(id)?Blocks:id==Berries?Food:id==Sword||id==Magic?Weapons:(id>=Pick&&id<=Shovel)||id==Campfire?Tools:All;}
 inline const char* name(int id){if(auto d=items::get(id))return d->name;if(gear(id)){static const char* slots[]={"CAMISA","PANTALON","ZAPATOS","FALDA","PELO","OREJAS","COLA","ALAS","SOMBRERO","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CAPA","CINTURON","COLLAR","CONJUNTO"};return slots[gearSlot(id)];}if(voxel::validBlock(id))return id?voxel::names[id]:"MANO VACIA";switch(id){case Pick:return "PICO";case Axe:return "HACHA";case Shovel:return "PALA";case Sword:return "ESPADA";case Magic:return "ORBE ESPIRITUAL";case Berries:return "BAYAS";case Campfire:return "HOGUERA C.A.M.P.";default:return "VACIO";}}
 inline double count(const voxel::Terrain& t,int id){return block(id)?double(t.stock[id])/voxel::Units:id==Berries?t.food:id>=Pick&&id<=Magic?1:id==Campfire?(t.campfireAvailable?1:0):0;}
-inline bool available(const voxel::Terrain& t,int id){return category(id)!=All&&!gear(id)&&(id==Campfire?t.campfireAvailable:(t.creative||count(t,id)>0));}
+inline bool available(const voxel::Terrain& t,int id){if(t.smooth&&(block(id)||id==Campfire))return false;return category(id)!=All&&!gear(id)&&(id==Campfire?t.campfireAvailable:(t.creative||count(t,id)>0));}
 inline int heldItem(const voxel::Terrain& t,int item){return available(t,item)?item:Empty;}
 inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shovel);}
-inline bool canPlaceWith(const voxel::Terrain& t,int id){return block(id)&&available(t,id);}
+inline bool canPlaceWith(const voxel::Terrain& t,int id){return !t.smooth&&block(id)&&available(t,id);}
 inline bool canFightWith(int id){return id==Empty||block(id)||gear(id)||(id>=Pick&&id<=Campfire);}
 inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
 struct Bag {
@@ -106,6 +106,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=!m.statuses.has(status::Dominated)&&(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=(chase?2.25f:.65f)*std::abs(m.statuses.movement());if(m.statuses.has(status::Confusion))angle+=3.14159265f;
    if(chase&&dist<1.55f){speed=0;if(m.statuses.canAttack()&&m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune&&t.health>0){float base=(armed(t,i)&&m.statuses.canAttack()?3.5f:2.f)+m.profile.stats().damage-1.f;if(onHit)onHit(i,base);else{auto target=rpg::Progression{}.stats();target.defense=defense;auto hit=combat::resolve(base,combat::School::Physical,m.profile.stats(),target,{0,1,1,1},false,false,nullptr,100,1,damageMultiplier);t.health=std::max(0.f,t.health-hit.damage);}}m.attack=1.1f;}}
+   if(t.smooth){float floor=t.floorBelow(m.x,m.y+.15f,m.z);if(floor<m.y)m.y=std::max(floor,m.y-5.f*dt);}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
       if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);

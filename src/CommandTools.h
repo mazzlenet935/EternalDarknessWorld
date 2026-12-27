@@ -7,7 +7,8 @@
 namespace edw::commands {
 inline std::string lower(std::string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
 inline std::vector<std::string> words(const std::string& s){std::vector<std::string> v;std::istringstream i(s);std::string w;while(i>>w)v.push_back(lower(w));return v;}
-inline const std::vector<std::string>& commandNames(){static const std::vector<std::string> a={"/effect","/particle","/sound","/playsound","/list","/help","/set","/replace","/sphere","/hsphere","/walls","/poss1","/poss2","/pos1","/pos2","/wand","/undo","/redo","/deselect","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado"};return a;}
+inline bool smoothCommands=false;
+inline const std::vector<std::string>& commandNames(){static const std::vector<std::string> surface={"/effect","/particle","/sound","/playsound","/list","/help","/terrain","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado"};if(smoothCommands)return surface;static const std::vector<std::string> a={"/effect","/particle","/sound","/playsound","/list","/help","/set","/replace","/sphere","/hsphere","/walls","/poss1","/poss2","/pos1","/pos2","/wand","/undo","/redo","/deselect","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado"};return a;}
 inline const std::vector<std::string>& particles(){static const std::vector<std::string> a={"fire","smoke","water","chi","spark","poison","blood","heal","darkness","dust"};return a;}
 inline const std::vector<std::string>& sounds(){static const std::vector<std::string> a={"attack_left","attack_right","voice","stop"};return a;}
 inline const std::vector<std::string>& targets(){static const std::vector<std::string> a={"me","target","npcs","all"};return a;}
@@ -20,6 +21,9 @@ inline std::vector<std::string> choices(const std::vector<std::string>& w,size_t
  if(c=="/effect"){if(n==1)return targets();if(n==2){auto e=effects();e.insert(e.begin(),"clear");return e;}if(n==3&&w.size()>2&&w[2]=="clear")return effects();if(n==3)return {"1","5","10","30","60"};if(n==4)return {"0.5","1","2","3","5"};}
  if(c=="/particle"){if(n==1)return particles();if(n==2)return {"1","10","30","60","100"};if(n==3)return {"1","3","5","10"};if(n==4)return targets();}
  if(c=="/sound"||c=="/playsound")return n==1?sounds():std::vector<std::string>{};
+ if(smoothCommands&&c=="/terrain"){if(n==1)return {"dig"};if(n==2)return {"0.5","1","2","3"};return {};}
+ if(smoothCommands&&c=="/list"&&n==1)return {"terrain","effects","particles","sounds","commands"};
+ if(smoothCommands&&std::find(commandNames().begin(),commandNames().end(),c)==commandNames().end())return {};
  if(c=="/list"&&n==1)return {"blocks","effects","particles","sounds","commands"};
  if((c=="/set"||c=="/sphere"||c=="/hsphere"||c=="/walls")&&n==1)return blocks();
  if(c=="/replace"&&(n==1||n==2))return blocks();

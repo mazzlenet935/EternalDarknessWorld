@@ -1,0 +1,28 @@
+#include "World.h"
+#include "Adventure.h"
+#include "CommandTools.h"
+#include <iostream>
+#include <sstream>
+using namespace edw;
+int main(){
+    World world(true,true);
+    auto& t=*world.terrain;
+    auto& f=t.surfaceField;
+    if(!t.smooth||!t.chunks.empty()||!t.mobs.empty()||world.collides(0,5,0)||!world.collides(0,4.7f,0))return 1;
+    if(f.floorBelow(0,20,0)!=5||!f.solid({0,4,0})||f.solid({0,6,0}))return 2;
+    if(!f.carve({0,5,0},2)||f.solid({0,4,0})||!f.solid({0,2,0}))return 3;
+    if(std::abs(f.floorBelow(0,10,0)-3)>.04f||f.capsule(0,3.1f,0,.3f,1.8f))return 4;
+    if(!f.carve({8,1,0},1.5f)||!f.solid({8,4,0})||f.solid({8,1,0}))return 5;
+    auto hit=f.ray({0,8,0},{0,-1,0},10);
+    if(!hit.hit||std::abs(hit.p.y-3)>.04f)return 6;
+    auto& mesh=f.mesh(0,0);if(mesh.empty()||f.changed.at({0,0}).dirty)return 7;
+    for(auto& tri:mesh)for(size_t i=0;i<3;++i)if(std::abs(surfaceworld::length(tri.normals[i])-1)>.01f||std::abs(f.density(tri.p[i]))>.09f)return 8;
+    auto count=mesh.size();if(f.mesh(0,0).size()!=count)return 9;
+    t.set({0,5,0},voxel::Stone);if(!t.chunks.empty()||t.get({0,5,0})!=voxel::Air)return 10;
+    if(adventure::available(t,voxel::Grass)||adventure::available(t,adventure::Campfire))return 11;
+    std::stringstream ss;if(!t.save(ss))return 12;
+    World next(true,true);if(!next.terrain->load(ss)||next.terrain->surfaceField.brushes.size()!=2||next.terrain->surfaceField.solid({0,4,0}))return 13;
+    commands::smoothCommands=true;auto names=commands::commandNames();
+    if(std::find(names.begin(),names.end(),"/terrain")==names.end()||std::find(names.begin(),names.end(),"/set")!=names.end())return 14;
+    std::cout<<"Flat plane, smooth excavation, cave, density collision, cached mesh and migration format passed\n";
+}
