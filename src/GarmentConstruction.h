@@ -4,7 +4,7 @@
 namespace edw::construction {
 // Construction data is independent of render triangles. Stable IDs can be
 // serialized by the future tailoring editor without changing material IDs.
-enum class JointKind { Stitch, BeltLoop, Buckle, Rivet, Weld };
+enum class JointKind { Stitch, BeltLoop, Buckle, Rivet, Weld, Nail, Lashing, Mortar };
 struct Joint { JointKind kind; float strength, compliance, clearance; };
 inline constexpr Joint joint(JointKind k){
     switch(k){
@@ -12,6 +12,9 @@ inline constexpr Joint joint(JointKind k){
     case JointKind::BeltLoop:return {k,.85f,.12f,.023f};
     case JointKind::Buckle:return {k,1.f,.02f,.012f};
     case JointKind::Rivet:return {k,1.4f,.01f,.004f};
+    case JointKind::Nail:return {k,1.1f,.07f,.007f};
+    case JointKind::Lashing:return {k,.78f,.18f,.018f};
+    case JointKind::Mortar:return {k,1.2f,.015f,.003f};
     default:return {k,1.8f,0,.001f};
     }
 }

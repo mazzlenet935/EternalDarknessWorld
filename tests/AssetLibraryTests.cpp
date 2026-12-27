@@ -128,6 +128,9 @@ int main(int argc,char** argv){
     if(c.filter(library::Bodies,"").size()!=2||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
     if(original!=110){std::cerr<<"Expected 110 generated entries, got "<<original<<"\n";return 3;}
+    std::array<bool,craft::count> samples{};
+    for(auto& e:c.entries)if(e.category==library::Materials&&e.preview==library::Preview::Material&&craft::valid(int(e.index)))samples[e.index-craft::first]=true;
+    for(bool present:samples)if(!present)return 95;
     if(c.filter(library::Armor,"SACRED FLOWERS").size()!=10)return 94;
     if(c.filter(library::Armor,"VESPERO - ").size()!=12)return 93;
     if(c.filter(library::All,"SOMBRA CARMESI").size()!=7||c.filter(library::Armor,"SOMBRA CARMESI").size()!=7||!c.filter(library::Clothes,"SOMBRA CARMESI").empty()){std::cerr<<"Crimson Shadow catalog incomplete\n";return 90;}

@@ -1,4 +1,5 @@
 #pragma once
+#include "BuildingMaterials.h"
 #include "VoxelWorld.h"
 #include "ItemArchitecture.h"
 namespace edw::building {
@@ -10,6 +11,7 @@ inline constexpr float module=3.f,wallHeight=2.7f,wallDepth=.26f;
 inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2}};
 enum Shape{Log,Rock,Plank,Lashing};
 struct Part{int material;Shape shape;Point a,b;float radius,depth;};
+inline constexpr int surfaceId(Shape s){return craft::first+(s==Log?0:s==Plank?1:s==Rock?6:11);}
 inline bool vertical(int type){return type==Wall||type==DoorFrame||type==WindowFrame||type==Frame;}
 inline const std::vector<Part>& templateParts(int type){
     static const auto all=[]{

@@ -351,7 +351,9 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
     using surfaceworld::Point;
     auto toVec=[&](Point a){auto b=p.transform(a);return Vec{b.x,b.y,b.z};};
     auto shade=[](Color c,float f){return Color{c.r*f,c.g*f,c.b*f};};
-    Color bark=q.material==0?Color{.48f,.30f,.16f}:q.material==1?Color{.47f,.49f,.47f}:Color{.70f,.57f,.32f};
+    int finish=building::surfaceId(q.shape);
+    Vec base=craft::tint(craft::get(finish));
+    Color bark{base.x,base.y,base.z};
     Color cut{.73f,.51f,.28f};size_t first=v.size();
     auto face=[&](Point a,Point b,Point c,Color col){tri(v,toVec(a),toVec(b),toVec(c),solid?col:shade(ghost,.65f+.35f*col.r));};
     auto panel=[&](Point a,Point b,Point c,Point d,Color col){face(a,b,c,col);face(a,c,d,col);};
@@ -383,7 +385,17 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
             else{face(q.a,b,a,bark);face(q.b,d,c,bark);}
         }
     }
-    if(!solid)for(size_t i=first;i<v.size();++i)v[i].material=991.f;
+    Vec a=toVec(q.a),axis=blank::sub(toVec(q.b),a);
+    axis=q.shape==building::Rock?Vec{0,1,0}:lowpoly::unit(axis);
+    Vec across=lowpoly::unit(lowpoly::cross(axis,std::abs(axis.y)>.9f?Vec{1,0,0}:Vec{0,1,0}));
+    across=blank::add(across,blank::mul(lowpoly::cross(axis,across),.77f));
+    for(size_t i=first;i<v.size();++i){
+        auto& vertex=v[i];vertex.material=solid?1000.f+finish:991.f;
+        if(!solid)continue;
+        Vec d=blank::sub({vertex.x,vertex.y,vertex.z},a);
+        vertex.fabricU=lowpoly::dot(d,across)+q.a.x*.23f+q.a.y*.43f+q.a.z*.37f;
+        vertex.fabricV=lowpoly::dot(d,axis);
+    }
 }
 static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect){
     for(auto& p:buildingSite.plans){
@@ -3562,7 +3574,9 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
 }
 
 static void materialPreview(std::vector<Vertex>& v,int id,float aspect){
-    const auto& p=materials::get(id);std::vector<Vertex> mesh;
+    auto p=materials::get(id);std::vector<Vertex> mesh;
+    auto sample=craft::valid(id)?&craft::get(id):nullptr;
+    if(sample){p.shape=materials::Block;p.color=craft::tint(*sample);p.roughness=sample->roughness;p.shine=sample->shine;}
     float angle=identityClock*.42f;
     auto emit=[&](Vec a,Vec b,Vec c){
         auto rot=[&](Vec q){float x=q.x*std::cos(angle)+q.z*std::sin(angle),z=q.z*std::cos(angle)-q.x*std::sin(angle);return Vec{x,q.y*.87f-z*.50f,q.y*.50f+z*.87f};};
@@ -3574,7 +3588,21 @@ static void materialPreview(std::vector<Vertex>& v,int id,float aspect){
         Vec bind[3]={a,b,c};for(int k=0;k<3;++k)mesh.push_back({q[k].x,q[k].y,q[k].z,std::min(1.f,col.x),std::min(1.f,col.y),std::min(1.f,col.z),1,float(1000+id),bind[k].x*.5f,bind[k].y*.5f+bind[k].z*.3f});
     };
     auto quad=[&](Vec a,Vec b,Vec c,Vec d){emit(a,b,c);emit(a,c,d);};
-    if(p.shape==materials::Cloth){
+    if(sample&& (sample->surface.form==craft::F::Log||sample->surface.form==craft::F::Pillar||sample->surface.form==craft::F::Cane||sample->surface.form==craft::F::Stake||sample->surface.form==craft::F::Rope)){
+        bool stake=sample->surface.form==craft::F::Stake;
+        auto ring=[](int i,float y){float a=i*6.2831853f/16;return Vec{.43f*std::cos(a),y,.43f*std::sin(a)};};
+        float top=stake?.57f:1.f;
+        for(int i=0;i<16;++i){
+            quad(ring(i,-1),ring(i+1,-1),ring(i+1,top),ring(i,top));
+            emit(ring(i,top),ring(i+1,top),{0,1,0});emit(ring(i+1,-1),ring(i,-1),{0,-1,0});
+        }
+    }else if(sample&&sample->surface.form==craft::F::Tile){
+        for(int i=0;i<16;++i){
+            auto pt=[](int j,float z){float a=j*3.141593f/16;return Vec{.68f*std::cos(a),.47f*std::sin(a)-.2f,z};};
+            quad(pt(i,-1),pt(i+1,-1),pt(i+1,1),pt(i,1));
+        }
+    }else if(p.shape==materials::Cloth){
+
         auto pt=[&](int x,int y){float u=x/20.f*2-1,w=y/20.f*2-1;
             return Vec{u,.14f*std::cos(u*5+w*2)*(.5f+p.flexibility)*std::cos(identityClock*.7f+w)+.07f*std::sin(w*6),w};};
         for(int y=0;y<20;++y)for(int x=0;x<20;++x)quad(pt(x,y),pt(x+1,y),pt(x+1,y+1),pt(x,y+1));
@@ -3683,10 +3711,17 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
   label(e->name,.435f,-.17f,.53f,.007f,white);label(e->group,.435f,-.25f,.53f,.006f,muted);
   label(e->origin,.435f,-.33f,.53f,.006f,jade);
   if(e->preview==Preview::Material){
+   if(craft::valid(int(e->index))){
+    auto& m=craft::get(int(e->index));char values[96];
+    label(m.surface.paint>=0?"CON PIGMENTO":"COLOR BASE",.435f,-.41f,.53f,.0057f,muted);
+    std::snprintf(values,sizeof values,"RUGOSIDAD %d%%  BRILLO %d%%",int(m.roughness*100),int(m.shine*100));
+    label(values,.435f,-.49f,.53f,.0057f,muted);
+   }else{
    const auto& p=materials::get(int(e->index));char info[128];
    std::snprintf(info,sizeof info,"MASA %.2f  FLEX %d%%",p.mass,int(p.flexibility*100));label(info,.435f,-.41f,.53f,.0057f,muted);
    std::snprintf(info,sizeof info,"AIRE %d%%  RUGOSIDAD %d%%",int(p.wind*100),int(p.roughness*100));label(info,.435f,-.49f,.53f,.0057f,muted);
    std::snprintf(info,sizeof info,"BRILLO %d%%  AMORT. %d%%",int(p.shine*100),int(p.damping*100));label(info,.435f,-.57f,.53f,.0057f,muted);
+   }
   }
   if(e->file)label(std::to_string(e->bytes)+" BYTES",.435f,-.41f,.53f,.0057f,muted);
   if(image&&loaded&&lastImage==e->path)label(std::to_string(iw)+" X "+std::to_string(ih),.435f,-.49f,.53f,.006f,muted);
@@ -3702,7 +3737,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.72 Material Weaves",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.73 Workshop Foundations",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4054,7 +4089,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.72  /  MATERIAL WEAVES",.245f,.009f,aspect,violet);
+                centered(v,"0.0.73  /  WORKSHOP FOUNDATIONS",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

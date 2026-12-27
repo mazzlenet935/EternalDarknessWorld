@@ -5,6 +5,10 @@
 #include <iostream>
 using namespace edw;
 int main(){
+ using namespace craft;
+ auto stock=catalog[0].surface;if(!reshape(stock,F::Board)||stock.finish!=A::Sawn||reshape(stock,F::Stake))return 81;
+ if(!compatible(S::Metal,S::Metal,Joint::Weld)||compatible(S::Wood,S::Metal,Joint::Weld)||!compatible(S::Wood,S::Wood,Joint::Nail)||!compatible(S::Metal,S::Textile,Joint::Rivet))return 82;
+ for(int type=0;type<building::Count;++type)for(auto& part:building::templateParts(type))if(!valid(building::surfaceId(part.shape)))return 83;
  graphics::Settings g;if(!g.within(50,0,0)||g.within(50.01f,0,0)||g.within(0,51,0)||g.lod(15,2)!=4)return 1;
  g.change(1,1);if(g.entities!=50||!graphics::rightAlt(0x12,true)||graphics::rightAlt(0x12,false)||!graphics::leftAlt(0x12,false))return 2;
  g.change(2,1);std::stringstream gs;g.save(gs);graphics::Settings gg;if(!gg.load(gs)||gg.quality!=1)return 3;

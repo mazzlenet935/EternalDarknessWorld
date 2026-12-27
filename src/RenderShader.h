@@ -15,7 +15,32 @@ float4 PS(P p):SV_TARGET {
   if(p.mat==-12)return libraryArt.Sample(rpgSampler,p.c.xy);
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;return art;}
   float3 color=p.c;float alpha=1;
-  if(p.mat>=1000.5){
+  if(p.mat>=1200 && p.mat<1216){
+    int k=(int)p.mat-1200;
+    float2 uv=p.fabric;
+    float fade=1-smoothstep(.008,.05,max(length(ddx(uv)),length(ddy(uv))));
+    float n=pixelNoise(floor(uv*86))-.5;
+    float a=uv.x+.009*sin(uv.y*13+uv.x*7)+.004*sin(uv.y*27);
+    float tone=.05*n;
+    if(k<=3||k==13||k==14){
+      float grain=sin(a*96+sin(a*45)*2);
+      tone+=(k==0?.22:k==2||k==14?.035:.115)*grain;
+      if(k==0||k==13)tone+=.31*(pixelNoise(floor(float2(a*40,uv.y*4)))-.5);
+    }else if(k==4||k==5){
+      float node=abs(frac(uv.y*3)-.5);
+      tone+=.05*sin(uv.x*176)+.19*(1-smoothstep(.012,.052,node))-.34*(1-smoothstep(.003,.015,node));
+    }else if(k==8||k==15||k==7){
+      float2 cell=uv*(k==8?float2(3,7):k==7?float2(2,2):float2(2,4));
+      if(k!=7)cell.x+=.5*fmod(abs(floor(cell.y)),2);
+      float2 d=abs(frac(cell)-.5);
+      tone+=.24*(pixelNoise(floor(cell))-.5)-.42*smoothstep(.445,.49,max(d.x,d.y));
+    }else if(k==9)tone+=.19*cos(uv.x*38)-.33*smoothstep(.89,1,frac(uv.y*4));
+    else if(k==10)tone+=.44*(pixelNoise(floor(uv*float2(109,4)))-.5);
+    else if(k==11)tone+=.18*cos(uv.y*150+uv.x*72);
+    else tone+=(k==6?.38:.14)*(pixelNoise(floor(uv*14))-.5)+.19*n;
+    color*=1+fade*tone;
+  }else if(p.mat>=1000.5){
+
     // Fine material grain is suppressed when smaller than a screen pixel.
     int fabric=(int)p.mat-1000;
     if(fabric>=16 && fabric<=31){
