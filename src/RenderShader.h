@@ -18,7 +18,47 @@ float4 PS(P p):SV_TARGET {
   if(p.mat>=1000.5){
     // Fine material grain is suppressed when smaller than a screen pixel.
     int fabric=(int)p.mat-1000;
-    if(fabric==11||fabric==15){
+    if(fabric>=16 && fabric<=31){
+      float2 uv=p.fabric;
+      float footprint=max(length(ddx(uv)),length(ddy(uv)));
+      float coarse=1-smoothstep(.018,.065,footprint);
+      float fine=1-smoothstep(.003,.015,footprint);
+      float2 f=uv*float2(10,13);
+      float grain=pixelNoise(floor(uv*150))-.5;
+      float pattern=0;
+      if(fabric==16){
+        float phase=f.y+.29*sin(f.x*1.9+sin(f.y))+.13*sin(f.x*4+f.y);
+        float width=.115+.095*sin(f.x*1.65+floor(phase)*2.41);
+        pattern=-.78*(1-smoothstep(width,width+.065,abs(frac(phase)-.5)));
+      }else if(fabric==17){
+        float2 cell=floor(f),d=frac(f)-.5;
+        float r=pixelNoise(cell);
+        d+=.22*(float2(r,pixelNoise(cell+9))-.5);
+        float dist=length(d*float2(1,.83))+.035*sin(d.x*28+r*9);
+        pattern=-.75*(1-smoothstep(.048,.10,abs(dist-.23)))*smoothstep(-.22,-.07,d.y+r*.28);
+        pattern-=.22*(1-smoothstep(.12,.22,dist));
+      }else if(fabric==19){
+        float2 a=sin(uv*62.83);
+        pattern=.31*pow(abs(a.x*a.y),4)-.15*smoothstep(.88,1,abs(a.x+a.y)*.5);
+      }else if(fabric==20)pattern=.045*sin(uv.y*73);
+      else if(fabric==21)pattern=.1*sin(f.x*.6+f.y*.7);
+      else if(fabric==22||fabric==23){
+        float2 thread=sin(uv*510);
+        pattern=fine*(fabric==22?.11:.19)*thread.x*thread.y;
+      }else if(fabric==24){
+        float2 d=abs(frac(float2(f.x+f.y,f.x-f.y)*.56)-.5);
+        pattern=.1-.34*(1-smoothstep(.01,.095,min(d.x,d.y)));
+      }else if(fabric==25||fabric==31){
+        float2 a=f*(fabric==25?2.5:1.25);
+        a.x+=.5*fmod(abs(floor(a.y)),2.0);
+        float2 d=frac(a)-.5;
+        float edge=fabric==25?length(d*float2(1,1.28))-.36:d.y+.36-1.6*d.x*d.x;
+        pattern=.27*(1-smoothstep(.02,.11,abs(edge-.08)))-.53*(1-smoothstep(.01,.085,abs(edge)));
+        if(fabric==25)pattern*=1-smoothstep(.006,.026,footprint);
+      }else if(fabric==30)pattern=.19*sin(f.y*12+4*sin(f.x*2+sin(f.y*3))+sin(f.x*5));
+      float noiseStrength=fabric==18||fabric==27?0:(fabric==26?.31:.105);
+      color*=1+coarse*pattern+fine*noiseStrength*grain;
+    }else if(fabric==11||fabric==15){
       // Polished gemstone faces are shaded in geometry. No cloth grain.
     }else if(fabric!=3&&fabric!=10&&fabric!=12){
       float scale=fabric==1?155.0:(fabric==4||fabric==5)?72.0:fabric==8?54.0:105.0;

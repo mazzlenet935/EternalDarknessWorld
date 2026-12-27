@@ -27,7 +27,23 @@ inline constexpr Profile profiles[]={
     {"PLATA",Plate,{.70f,.75f,.80f},4.3f,0,0,.17f,.60f,1},
     {"MADERA",Block,{.48f,.29f,.13f},1.6f,0,0,.76f,.04f,1},
     {"PELAJE",Cloth,{.65f,.36f,.19f},.85f,.65f,.64f,.96f,.01f,.90f},
-    {"JADE",Gem,{.17f,.52f,.38f},2.2f,0,0,.24f,.40f,1}
+    {"JADE",Gem,{.17f,.52f,.38f},2.2f,0,0,.24f,.40f,1},
+    {"PIEL DE TIGRE",Cloth,{.87f,.49f,.21f},1.2f,.47f,.45f,.89f,.04f,.88f},
+    {"PIEL DE LEOPARDO",Cloth,{.75f,.52f,.28f},1.1f,.52f,.49f,.86f,.05f,.85f},
+    {"LATEX",Cloth,{.15f,.13f,.18f},.72f,.81f,.28f,.06f,.93f,.84f},
+    {"BROCADO",Cloth,{.55f,.18f,.29f},.92f,.48f,.55f,.36f,.32f,.76f},
+    {"SATEN",Cloth,{.67f,.34f,.58f},.4f,.9f,.92f,.18f,.47f,.57f},
+    {"TERCIOPELO",Cloth,{.43f,.13f,.25f},.96f,.61f,.52f,.82f,.09f,.83f},
+    {"GASA",Cloth,{.86f,.82f,.89f},.18f,.98f,1.f,.69f,.07f,.42f},
+    {"CANAMO",Cloth,{.62f,.5f,.32f},.84f,.54f,.58f,.91f,.02f,.85f},
+    {"ACOLCHADO",Cloth,{.31f,.42f,.55f},1.23f,.37f,.41f,.7f,.06f,.93f},
+    {"COTA DE MALLA",Cloth,{.55f,.58f,.6f},2.9f,.32f,.09f,.34f,.43f,.95f},
+    {"HIERRO",Plate,{.38f,.36f,.35f},4.1f,0,0,.63f,.23f,1},
+    {"ACERO PULIDO",Plate,{.65f,.69f,.74f},3.95f,0,0,.1f,.81f,1},
+    {"BRONCE",Plate,{.63f,.42f,.21f},4.35f,0,0,.38f,.44f,1},
+    {"COBRE",Plate,{.77f,.39f,.23f},4.5f,0,0,.26f,.54f,1},
+    {"ACERO DAMASCO",Plate,{.46f,.5f,.55f},4,0,0,.23f,.63f,1},
+    {"ESCAMAS",Cloth,{.31f,.43f,.44f},2.45f,.21f,.12f,.37f,.36f,.97f}
 };
 inline constexpr int count=int(std::size(profiles));
 inline constexpr const Profile& get(int id){return profiles[id>=0&&id<count?id:0];}

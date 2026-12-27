@@ -36,6 +36,16 @@ int main(int argc,char** argv){
     auto part=[&](size_t slot,const char* n)->const identity::Part&{for(auto& p:bank.parts[slot])if(p.name==n)return p;throw std::runtime_error(n);};
     for(auto sex:{"male","female"}){
         auto body=lowpoly::load(root/"assets/lowpoly"/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
+        for(auto name:{"CORTE - DOBLE ABERTURA","CORTE - ENVOLVENTE","CORTE - OCHO PANELES"}){
+            auto& cut=part(3,name);auto mesh=original::fit(cut,body,true);
+            cloth::Patch test;if(!test.build(cut,mesh,1,true))return 74;
+            int channels=0;
+            for(auto& t:mesh){
+                channels|=1<<t.channel;
+                if(original::fabric(cut,t,18,30)!=(t.channel?original::Damascus:original::Latex))return 75;
+            }
+            if(channels!=3)return 76;
+        }
         creator::Extras flowers;
         for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
             auto& item=bank.parts[slot][i];if(!original::flower(item))continue;
@@ -269,7 +279,7 @@ int main(int argc,char** argv){
     for(int i=0;i<100;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);reached|=hood.handWeight()>.5f;}
     if(!reached||hood.down||hood.restoring||hood.angle>.02f)return 48;
     if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
-    creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);
-    std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].secondaryMaterial!=11)return 14;
+    creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=16;l.secondaryMaterial=31;e.extra.layers.push_back(l);
+    std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].primaryMaterial!=16||out.extra.layers[0].secondaryMaterial!=31)return 14;
     std::cout<<"Material catalog, rigid presets, silk/leather response, pinned cape and new material IDs passed\n";
 }

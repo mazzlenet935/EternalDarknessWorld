@@ -7,10 +7,13 @@
 namespace edw::original {
 using identity::Part;
 using identity::Triangle;
-enum Fabric{Plain=0,Silk=1001,Suede=1002,Metal=1003,BlackLeather=1004,BrownLeather=1005,Polyester=1006,Cotton=1007,Wool=1008,Linen=1009,Gold=1010,PinkDiamond=1011,Silver=1012,Wood=1013,Fur=1014,Jade=1015};
-inline constexpr const char* fabricNames[]={"ORIGINAL","SEDA","GAMUZA","METAL","CUERO NEGRO","CUERO CAFE","POLIESTER","ALGODON","LANA","LINO","ORO","DIAMANTE ROSA","PLATA","MADERA","PELAJE","JADE"};
-inline constexpr int fabricCount=int(std::size(fabricNames));
-static_assert(fabricCount==materials::count);
+enum Fabric{Plain=0,Silk=1001,Suede=1002,Metal=1003,BlackLeather=1004,BrownLeather=1005,Polyester=1006,Cotton=1007,Wool=1008,Linen=1009,Gold=1010,PinkDiamond=1011,Silver=1012,Wood=1013,Fur=1014,Jade=1015,Tiger=1016,Leopard=1017,Latex=1018,Brocade=1019,Satin=1020,Velvet=1021,Gauze=1022,Hemp=1023,Quilt=1024,Mail=1025,Iron=1026,Steel=1027,Bronze=1028,Copper=1029,Damascus=1030,Scales=1031};
+inline constexpr int fabricCount=materials::count;
+inline constexpr auto fabricNames=[]{
+    std::array<const char*,fabricCount> names{};
+    for(int i=0;i<fabricCount;++i)names[i]=materials::profiles[i].name;
+    return names;
+}();
 inline Fabric fabricPreset(int n){return n>0&&n<fabricCount?Fabric(1000+n):Plain;}
 inline bool flower(const Part& p){return p.name.starts_with("SACRED FLOWERS - ");}
 inline bool obsidian(const Part& p){return p.name.starts_with("VIGILIA OBSIDIANA - ");}
@@ -738,11 +741,35 @@ inline void flowerPanels(Builder& b,const lowpoly::Mesh& body,bool under){
         }
     }
 }
+inline void tailoredPanels(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
+    auto shape=skirtShape(body,under);
+    bool split=p.style==20,wrap=p.style==21;
+    int panels=split?2:wrap?1:8;
+    for(int k=0;k<panels;++k){
+        auto at=[&](float u,float t){
+            float a=split?k*pi+u*(1.57f-.48f*t):wrap?pi+u*3.52f:k*pi/4+u*.405f;
+            float drop=split?15.1f-1.8f*u*u:wrap?7.6f+2.4f*u:6.8f-.84f*std::abs(u);
+            auto v=shape.point(a,t*drop/8,(wrap?.18f*(u+1):.12f)+.15f*t);
+            if(!wrap&&!split){v.x*=1+.035f*t*(1-u*u);v.z*=1+.035f*t*(1-u*u);}
+            return v;
+        };
+        int half=wrap?24:split?12:4;
+        for(int i=-half;i<half;++i)for(int j=0;j<16;++j){
+            float u=float(i)/half,w=float(i+1)/half,t=j/16.f,h=(j+1)/16.f;
+            bool edge=i==-half||i==half-1||j==15||j==0;
+            b.quad(33,at(u,t),at(w,t),at(w,h),at(u,h),edge?gold:p.garmentColor);
+            for(int n=1;n<=2;++n)b.part.triangles[b.part.triangles.size()-n].channel=edge;
+        }
+    }
+}
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under,bool hideRear,bool skirt){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
     bool armored=identity::armor(p), forged=heraldic(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
+    if(p.fittedSlot==3&&p.style>=20&&p.style<=22){
+        tailoredPanels(raised,p,body,under);return raised.part.triangles;
+    }
     if(flower(p)){
         if(p.fittedSlot==8){flowerCrown(raised,body);return raised.part.triangles;}
         if(p.fittedSlot==3){flowerPanels(raised,body,under);return raised.part.triangles;}
@@ -1165,6 +1192,9 @@ inline void appendTailoring(identity::Catalog& c){
     add("SACRED FLOWERS - FALDON",3,0,peony,1,1);
     add("SACRED FLOWERS - GREBAS",1,0,pearl,1,10);
     add("SACRED FLOWERS - BOTAS",2,1,{.075f,.053f,.085f},4,10);
+    add("CORTE - DOBLE ABERTURA",3,20,plum,20,19);
+    add("CORTE - ENVOLVENTE",3,21,{.87f,.49f,.21f},16,4);
+    add("CORTE - OCHO PANELES",3,22,silver,31,28);
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }
