@@ -10,6 +10,8 @@ inline constexpr const char* fabricNames[]={"ORIGINAL","SEDA","GAMUZA","METAL","
 inline constexpr int fabricCount=int(std::size(fabricNames));
 inline Fabric fabricPreset(int n){return n>0&&n<fabricCount?Fabric(1000+n):Plain;}
 inline bool obsidian(const Part& p){return p.name.starts_with("VIGILIA OBSIDIANA - ");}
+inline bool umbral(const Part& p){return p.name.starts_with("CORAZON UMBRIO - ");}
+inline bool heraldic(const Part& p){return obsidian(p)||umbral(p);}
 inline constexpr float pi=3.14159265358979323846f;
 inline constexpr Vec ink{.12f,.16f,.19f},jade{.17f,.40f,.35f},gold{.78f,.59f,.26f},wine{.48f,.15f,.19f},ivory{.85f,.80f,.66f},leather{.35f,.20f,.12f},wood{.48f,.29f,.13f},fur{.65f,.36f,.19f},pink{.64f,.34f,.36f},silver{.62f,.68f,.73f};
 inline Vec local(int bone,Vec p){return blank::mul(blank::sub(p,blank::bones[bone].pivot),1.f/16);}
@@ -78,6 +80,116 @@ inline Polygon diamond(Polygon p,float x,float y,float w,float h){
     for(float a:{-1.f,1.f})for(float b:{-1.f,1.f})p=clip(std::move(p),a/w,b/h,1-a*x/w-b*y/h);
     return p;
 }
+using Mark=std::array<float,2>;
+inline Polygon markClip(Polygon p,std::initializer_list<Mark> shape,float cx,float cy,float scale){
+    if(shape.size()<3)return {};
+    std::vector<Mark> xy(shape);float centerX=0,centerY=0;
+    for(auto& q:xy){q={cx+q[0]*scale,cy+q[1]*scale};centerX+=q[0];centerY+=q[1];}
+    centerX/=xy.size();centerY/=xy.size();
+    for(size_t i=0;i<xy.size()&&!p.empty();++i){
+        auto a=xy[i],b=xy[(i+1)%xy.size()];
+        float nx=a[1]-b[1],ny=b[0]-a[0],c=-nx*a[0]-ny*a[1];
+        if(nx*centerX+ny*centerY+c<0){nx=-nx;ny=-ny;c=-c;}
+        p=clip(std::move(p),nx,ny,c);
+    }
+    return p;
+}
+inline void dragonCrest(Builder& b,int bone,const Polygon& face,float x,float y,float scale,Vec edge){
+    auto shape=[&](std::initializer_list<Mark> points,float lift=.20f,Vec color=Vec{}){
+        if(color.x==0&&color.y==0&&color.z==0)color=edge;
+        relief(b,bone,markClip(face,points,x,y,scale),color,lift,1);
+    };
+    // Angular heraldic dragon mask: a forehead scale, two brows, horns,
+    // cheek plates, muzzle, fangs and whiskers. Dark gaps form the eyes.
+    shape({{0,1.50f},{.55f,.70f},{0,.12f},{-.55f,.70f}},.26f);
+    for(float side:{-1.f,1.f}){
+        auto horn=[&](std::initializer_list<Mark> points,float lift=.20f){std::vector<Mark> q;for(auto p:points)q.push_back({p[0]*side,p[1]});
+            if(q.size()==3)shape({q[0],q[1],q[2]},lift);
+            else if(q.size()==4)shape({q[0],q[1],q[2],q[3]},lift);
+        };
+        horn({{.34f,.78f},{1.48f,2.10f},{1.18f,.70f},{.74f,.36f}},.28f);
+        horn({{.18f,.33f},{1.37f,.76f},{1.07f,.38f},{.47f,.15f}},.23f);
+        horn({{1.32f,.25f},{1.68f,-.42f},{.70f,-1.14f},{.92f,-.41f}},.21f);
+        horn({{.10f,-.15f},{.70f,-.30f},{.56f,-.72f},{.14f,-.66f}},.24f);
+        horn({{.55f,-.89f},{.89f,-.76f},{.65f,-1.52f}},.20f);
+        horn({{1.02f,-.59f},{1.95f,-.90f},{1.86f,-1.03f},{.91f,-.82f}},.16f);
+        horn({{1.00f,.72f},{1.93f,1.22f},{1.41f,.55f}},.17f);
+    }
+    shape({{-.45f,-.82f},{.45f,-.82f},{.28f,-1.30f},{-.28f,-1.30f}},.24f);
+    shape({{-.30f,-1.48f},{.30f,-1.48f},{0,-1.77f}},.20f);
+}
+inline void rubyCrest(Builder& b,int bone,const Polygon& face,float x,float y,float scale){
+    constexpr Vec brass{.68f,.53f,.32f},ruby{.82f,.12f,.35f},rose{.98f,.39f,.56f};
+    auto stamp=[&](std::initializer_list<Mark> shape,Vec color,float lift){relief(b,bone,markClip(face,shape,x,y,scale),color,lift,1);};
+    // Heart silhouette is split into convex lobes and a pointed lower stone.
+    stamp({{-1.04f,.27f},{-.83f,.90f},{-.36f,1.00f},{0,.58f},{0,-.94f}},brass,.18f);
+    stamp({{1.04f,.27f},{.83f,.90f},{.36f,1.00f},{0,.58f},{0,-.94f}},brass,.18f);
+    stamp({{-.85f,.25f},{-.68f,.72f},{-.33f,.80f},{0,.40f},{0,-.75f}},ruby,.30f);
+    stamp({{.85f,.25f},{.68f,.72f},{.33f,.80f},{0,.40f},{0,-.75f}},rose,.30f);
+    stamp({{-.67f,.63f},{-.32f,.69f},{-.14f,.42f},{-.51f,.30f}},rose,.36f);
+    stamp({{0,.40f},{.59f,.24f},{0,-.75f}},blank::mul(ruby,.75f),.38f);
+}
+// A hanging armor skirt is a separate hollow envelope, never a copy of
+// the thighs. Sample hip dimensions from the actual body, then flare.
+inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
+    float waistX=2.6f,waistZ=1.7f,hipX=3.5f,hipZ=2.3f;
+    for(const auto& t:body)if(t.bone==4||t.bone==33||t.bone==36||t.bone==39)
+        for(auto v:t.points){auto q=anatomy::rest(t.bone,v);
+            if(q.y>19.4f&&q.y<21.f){waistX=std::max(waistX,std::abs(q.x));waistZ=std::max(waistZ,std::abs(q.z));}
+            if(q.y>14.0f&&q.y<19.5f){hipX=std::max(hipX,std::abs(q.x));hipZ=std::max(hipZ,std::abs(q.z));}
+        }
+    float pad=under?.75f:.53f;waistX+=pad;waistZ+=pad;hipX+=pad;hipZ+=pad;
+    Vec trim=umbral(p)?Vec{.68f,.53f,.32f}:Vec{.34f,.38f,.43f};
+    auto ring=[&](float a,float t,float extra=0.f){
+        float blend=anatomy::ease(t*2.1f);
+        float rx=waistX+(hipX-waistX)*blend+1.0f*t+extra;
+        float rz=waistZ+(hipZ-waistZ)*blend+.80f*t+extra;
+        return Vec{rx*std::sin(a),20.0f-7.5f*t,rz*std::cos(a)};
+    };
+    auto quad=[&](Vec a,Vec c,Vec d,Vec e,Vec color,int channel){size_t first=b.part.triangles.size();b.quad(33,a,c,d,e,color);for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=static_cast<unsigned char>(channel);};
+    // Continuous inner flexible lining covers the gaps between plates.
+    for(int i=0;i<24;++i){float a=2*pi*i/24,z=2*pi*(i+1)/24;
+        for(int r=0;r<5;++r){float t=r*.18f,u=(r+1)*.18f;
+            quad(ring(a,t,-.14f),ring(z,t,-.14f),ring(z,u,-.14f),ring(a,u,-.14f),blank::mul(p.garmentColor,.65f),0);
+        }
+    }
+    // Twelve thick overlapping tassets, tapered to a point and separated
+    // vertically; all hang from one pelvis pivot, not the individual legs.
+    for(int i=0;i<12;++i){float center=2*pi*(i+.5f)/12,span=pi/12;
+        for(int row=0;row<3;++row){
+            float t=row*.30f,u=t+.36f;
+            float notch=row==2?.05f:0;
+            auto a=ring(center-span*1.02f,t,.08f),c=ring(center+span*1.02f,t,.08f);
+            auto d=ring(center+span*.93f,u-notch,.21f),e=ring(center-span*.93f,u-notch,.21f),m=ring(center,u+.055f,.28f);
+            Vec mid=ring(center,t,.19f);
+            b.tri(33,a,mid,e,p.garmentColor);b.tri(33,mid,m,e,p.garmentColor);
+            b.tri(33,mid,c,d,p.garmentColor);b.tri(33,mid,d,m,p.garmentColor);
+            auto inset=[&](Vec q){q.x*=.97f;q.z*=.97f;return q;};
+            quad(a,e,inset(e),inset(a),trim,1);quad(e,m,inset(m),inset(e),trim,1);
+            quad(m,d,inset(d),inset(m),trim,1);quad(d,c,inset(c),inset(d),trim,1);
+            // Raised central narrow ridge with a secondary metal color.
+            auto r0=ring(center-.017f,t,.23f),r1=ring(center+.017f,t,.23f);
+            auto r2=ring(center+.017f,u,.31f),r3=ring(center-.017f,u,.31f);
+            quad(r0,r1,r2,r3,trim,1);
+        }
+    }
+}
+inline void umbralMask(Builder& b,const lowpoly::Mesh& body){
+    for(auto& t:body)if(t.bone==10){
+        Polygon surface;float z=0;
+        for(int i=0;i<3;++i){auto q=anatomy::rest(t.bone,t.points[i]);z+=q.z;surface.push_back({q,t.normals[i],{}});}
+        if(z>=-2.f)continue;
+        for(float side:{-1.f,1.f}){
+            auto cut=[&](std::initializer_list<Mark> pts,Vec c,float lift,int channel){std::vector<Mark> q;for(auto a:pts)q.push_back({a[0]*side,a[1]});
+                if(q.size()==4)relief(b,10,markClip(surface,{q[0],q[1],q[2],q[3]},0,33.0f,1.f),c,lift,static_cast<unsigned char>(channel));
+                else relief(b,10,markClip(surface,{q[0],q[1],q[2]},0,33.0f,1.f),c,lift,static_cast<unsigned char>(channel));
+            };
+            cut({{0,1.0f},{2.50f,.62f},{1.8f,-1.08f},{0,-1.52f}},{.10f,.12f,.15f},.18f,0);
+            cut({{.12f,.78f},{2.28f,.50f},{1.88f,.12f},{.17f,.38f}},gold,.29f,1);
+            cut({{.10f,-.10f},{1.63f,-.87f},{.22f,-1.28f}},gold,.25f,1);
+        }
+    }
+}
 // Closed chamfered boot envelope, measured from the actual foot instead of
 // the toes. The broad outsole extends beneath the entire original mesh.
 inline float bootTop(const Part& p){return p.style==0?2.60f:p.style==1?4.85f:7.45f;}
@@ -141,14 +253,14 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t){
         if(p.style==2)return is({17,23})||(is({16,22})&&y<18.65f);
         return p.style==0?is({15,21})&&y>25.9f:is({16,22})&&y>18.2f&&y<23.0f;
     }
-    if(p.fittedSlot==3&&obsidian(p))return b==33||(is({36,39})&&y>14.1f);
-    if(p.fittedSlot==15&&obsidian(p))return b==7&&y<31.2f;
+    if(p.fittedSlot==3&&heraldic(p))return false;
+    if(p.fittedSlot==15&&heraldic(p))return b==7&&y<31.2f;
     if(p.fittedSlot==14)return is({4,33})&&y>19.25f&&y<20.6f;
     return false;
 }
 inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
     if(p.mpm||p.replacesLegs)return 0;
-    if(slot==13&&obsidian(p))return anatomy::ease((28.f-rest.y)/10.f);
+    if(slot==13&&heraldic(p))return anatomy::ease((28.f-rest.y)/10.f);
     if(identity::armor(p))return 0;
     if(p.fittedSlot==0&&p.style==2)return .72f*anatomy::ease((std::abs(rest.x)-2.7f)/1.25f)*anatomy::band(rest.y,20.7f,3.3f);
     if(p.fittedSlot==1&&p.style==2)return .68f*anatomy::band(rest.y,12.f,7.8f)*anatomy::ease((std::abs(rest.x)-.24f)/.8f);
@@ -159,8 +271,8 @@ inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
 inline float clearance(const Part& p,Vec rest,bool under){
     if(identity::armor(p)){
         float offset=under?.036f:.020f;
-        if(obsidian(p)&&p.fittedSlot==10&&p.style==0)
-            offset+=.034f*anatomy::band(rest.y,28.2f,1.65f)*anatomy::ease((std::abs(rest.x)-3.6f)/1.2f);
+        if(heraldic(p)&&p.fittedSlot==10&&p.style==0)
+            offset+=(umbral(p)?.049f:.034f)*anatomy::band(rest.y,28.2f,1.65f)*anatomy::ease((std::abs(rest.x)-3.6f)/1.2f);
         return offset;
     }
     float base=p.fittedSlot==0&&p.style==2?.013f:.011f;
@@ -170,9 +282,11 @@ inline float clearance(const Part& p,Vec rest,bool under){
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under=false){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
-    bool armored=identity::armor(p), forged=obsidian(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
+    bool armored=identity::armor(p), forged=heraldic(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
     if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
+    if(p.fittedSlot==3&&forged){faulds(raised,p,body,under);return raised.part.triangles;}
+    if(p.fittedSlot==8&&umbral(p)){umbralMask(raised,body);return raised.part.triangles;}
     using Key=joints::Key;
     struct Shared{Vec normal{};int joint=-1;};
     std::map<Key,Shared> vertices;
@@ -220,39 +334,52 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(forged){
             // Segment the fitted steel into staggered, raised overlapping lames.
             // The dark face and narrow polished edging are separate recolorable surfaces.
-            constexpr Vec edge{.36f,.39f,.43f};
+            Vec edge=umbral(p)?Vec{.68f,.53f,.32f}:Vec{.36f,.39f,.43f};
             auto addRidge=[&](Polygon poly,float lift){relief(raised,b,poly,edge,lift,1);};
             if(p.fittedSlot==0&&b==4){
                 auto front=band(surface,20.7f,29.0f);
-                if(surface[0].p.z+surface[1].p.z+surface[2].p.z<0){
+                float depth=surface[0].p.z+surface[1].p.z+surface[2].p.z;
+                if(depth<-.25f){
+                    // Narrow frame around the crest; intentionally no crossing stripes.
                     for(float side:{-1.f,1.f}){
-                        for(int j=0;j<4;++j){
-                            auto row=band(front,21.1f+j*1.7f,22.6f+j*1.7f);
-                            relief(raised,b,stripe(row,side*.85f,-side*(20.8f+j*1.7f)*.85f,.68f),p.garmentColor,.21f,0);
-                            addRidge(stripe(front,side*.75f,-side*(22.05f+j*1.65f)*.75f,.12f),.28f);
-                        }
+                        addRidge(stripe(band(front,21.0f,24.f),side*.34f,side*(-5.5f),.13f),.18f);
+                        addRidge(stripe(band(front,27.7f,29.f),-side*.40f,side*13.1f,.12f),.18f);
                     }
-                    addRidge(diamond(front,0,26.9f,.42f,1.4f),.35f);
+                    if(umbral(p)){rubyCrest(raised,b,front,0,26.5f,1.48f);addRidge(diamond(front,0,23.0f,.52f,.90f),.22f);}
+                    else dragonCrest(raised,b,front,0,25.4f,1.15f,edge);
+                }else if(depth>.25f){
+                    if(umbral(p))rubyCrest(raised,b,front,0,26.f,1.02f);
+                    else dragonCrest(raised,b,front,0,25.9f,.83f,edge);
                 }
-                addRidge(band(surface,20.2f,20.65f),.22f);
-                addRidge(band(surface,28.65f,29.1f),.20f);
+                addRidge(band(surface,20.2f,20.65f),.19f);
+                addRidge(band(surface,28.65f,29.1f),.18f);
             }else if(p.fittedSlot==10){
                 if(p.style==0){
                     for(float y:{26.0f,27.25f,28.5f}){relief(raised,b,band(surface,y,y+.95f),p.garmentColor,.25f,0);addRidge(band(surface,y,y+.16f),.34f);}
+                    if(umbral(p)&&surface[0].p.z+surface[1].p.z+surface[2].p.z<0){
+                        float x=b==15?3.95f:-3.95f;
+                        addRidge(diamond(surface,x,27.55f,.67f,.85f),.38f);
+                        relief(raised,b,diamond(surface,x,27.55f,.37f,.50f),p.garmentColor,.45f,0);
+                    }
                 }else if(p.style==1){
                     for(float y:{18.5f,19.8f,21.1f,22.3f}){relief(raised,b,band(surface,y,y+.70f),p.garmentColor,.18f,0);addRidge(band(surface,y,y+.13f),.25f);}
+                    if(umbral(p)&&surface[0].p.z+surface[1].p.z+surface[2].p.z<0){
+                        float x=b==16?3.75f:-3.75f;
+                        for(float y:{19.65f,21.6f})addRidge(diamond(surface,x,y,.53f,.78f),.30f);
+                    }
                 }else{
                     addRidge(band(surface,17.6f,18.0f),.14f);
                     addRidge(band(surface,16.6f,16.9f),.12f);
                 }
             }else if(p.fittedSlot==1||p.fittedSlot==3){
                 float lower=p.fittedSlot==3?15.f:4.f,upper=p.fittedSlot==3?19.3f:17.f;
-                for(float y=lower;y<upper;y+=1.45f){
+                for(float y=lower;y<upper;y+=2.25f){
                     relief(raised,b,band(surface,y,y+1.1f),p.garmentColor,.16f,0);
                     addRidge(band(surface,y,y+.15f),.24f);
                 }
             }else if(p.fittedSlot==14||p.fittedSlot==15){
                 addRidge(band(surface,p.fittedSlot==14?19.5f:30.45f,p.fittedSlot==14?19.95f:30.75f),.19f);
+                if(umbral(p)&&p.fittedSlot==14&&surface[0].p.z+surface[1].p.z+surface[2].p.z<0)rubyCrest(raised,b,surface,0,19.9f,.60f);
             }
         }
         if(lunar&&b==4){
@@ -417,6 +544,48 @@ inline void appendExpansion(identity::Catalog& c){
     for(float sign:{-1.f,1.f})b.rod(4,{sign*2.5f,29.3f,2.8f},{sign*2.5f,29.55f,-1.4f},.20f,.15f,silver);
     for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
     b.add(c,13);
+}
+inline void appendHeraldry(identity::Catalog& c){
+    constexpr Vec steel{.105f,.115f,.14f},cloth{.085f,.075f,.095f},brass{.68f,.53f,.32f};
+    auto add=[&](const char* name,size_t slot,int style,Vec color,int main,int trim){
+        auto p=fitted(name,int(slot),style,color);p.materialPrimary=main;p.materialSecondary=trim;c.parts[slot].push_back(std::move(p));
+    };
+    add("CORAZON UMBRIO - PETO",0,1,steel,3,3);
+    add("CORAZON UMBRIO - GREBAS",1,0,steel,3,3);
+    add("CORAZON UMBRIO - BOTAS",2,2,steel,3,3);
+    add("CORAZON UMBRIO - FALDON",3,0,steel,3,3);
+    add("CORAZON UMBRIO - HOMBRERAS",10,0,steel,3,3);
+    add("CORAZON UMBRIO - BRAZALES",10,1,steel,3,3);
+    add("CORAZON UMBRIO - GUANTELETES",10,2,steel,3,3);
+    add("CORAZON UMBRIO - CINTURON",14,0,steel,3,3);
+    add("CORAZON UMBRIO - GORJAL",15,0,cloth,4,3);
+    add("CORAZON UMBRIO - MASCARA",8,1,steel,3,3);
+    {
+        Builder b("CORAZON UMBRIO - CAPUCHA");b.part.materialPrimary=8;b.part.materialSecondary=3;
+        // Open face: front wedge is absent below the crown. Smoothly tapered
+        // cloth from collar to crown, with metallic seam at the opening.
+        auto pt=[](float a,float t){float rx=3.75f*(1-.26f*t),rz=3.95f*(1-.23f*t);
+            return Vec{rx*std::sin(a),30.9f+8.1f*t,rz*std::cos(a)+.40f};};
+        for(int row=0;row<8;++row)for(int j=0;j<20;++j){
+            float t=row/8.f,u=(row+1)/8.f,a=-pi+j*2*pi/20,d=a+2*pi/20;
+            if(row<6&&(j<3||j>=17))continue;
+            b.quad(10,pt(a,t),pt(d,t),pt(d,u),pt(a,u),cloth);
+        }
+        for(int j=0;j<20;++j){float a=-pi+j*2*pi/20,d=a+2*pi/20;b.tri(10,pt(a,1),pt(d,1),{0,39.8f,.45f},cloth);}
+        size_t first=b.part.triangles.size();for(float a:{-pi+3*2*pi/20,pi-3*2*pi/20})for(int k=0;k<6;++k)
+            b.rod(10,pt(a,k/8.f),pt(a,(k+1)/8.f),.055f,.055f,brass,5);
+        for(size_t k=first;k<b.part.triangles.size();++k)b.part.triangles[k].channel=1;
+        b.add(c,8);
+    }
+    {
+        Builder b("CORAZON UMBRIO - CAPA");b.part.materialPrimary=8;b.part.materialSecondary=3;
+        auto pt=[](float u,float t){return Vec{u*(2.9f+2.4f*t),29.15f-24.5f*t,2.8f+2.7f*t+.32f*std::cos(u*8*pi)*t};};
+        for(int j=0;j<16;++j)for(int k=0;k<18;++k){float u=-1+j/8.f,v=u+.125f,t=k/18.f,d=(k+1)/18.f;
+            size_t first=b.part.triangles.size();b.quad(4,pt(u,t),pt(v,t),pt(v,d),pt(u,d),(j==0||j==15)?brass:cloth);
+            if(j==0||j==15)for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+        }
+        b.add(c,13);
+    }
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }

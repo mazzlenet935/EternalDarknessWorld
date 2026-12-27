@@ -242,7 +242,7 @@ public:
                 continue;
             }
             generated=generated||index>=bankCounts[i];
-            add(cat,p.name,identity::partLabels[i],generated?"GENERADO C++":"BANCO",generated?fs::path{}:bank/"parts.edb",false,Preview::Part,i,index);
+            add(cat,p.name,identity::armor(p)&&identity::armorSocket(i,p)<identity::ArmorSocketCount?identity::armorLabels[identity::armorSocket(i,p)]:identity::partLabels[i],generated?"GENERADO C++":"BANCO",generated?fs::path{}:bank/"parts.edb",false,Preview::Part,i,index);
         }
         for(size_t i=0;i<c.motions.size();++i)
             add(Animations,c.motions[i].name,"CLIP DE ANIMACION","BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);

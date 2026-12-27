@@ -88,6 +88,21 @@ inline void replacePiece(Layer& l,size_t choice){
     }
     l.choice=choice;
 }
+// Select one model per logical armor socket. Existing unrelated layers,
+ // including clothes sharing the same physical resource bank, are untouched.
+inline void exclusiveArmor(Extras& e,const identity::Catalog& bank,size_t keep){
+    if(keep>=e.layers.size())return;
+    auto& target=e.layers[keep];
+    if(target.face||target.slot>=identity::partSlots||!target.choice||target.choice>bank.parts[target.slot].size())return;
+    size_t slot=target.slot,socket=identity::armorSocket(slot,bank.parts[slot][target.choice-1]);
+    if(socket==identity::ArmorSocketCount)return;
+    target.side=0;target.mirror=false;
+    for(size_t k=e.layers.size();k-->0;)if(k!=keep){
+        const auto& old=e.layers[k];
+        if(!old.face&&old.slot==slot&&old.choice&&old.choice<=bank.parts[slot].size()&&
+           identity::armorSocket(slot,bank.parts[slot][old.choice-1])==socket)e.layers.erase(e.layers.begin()+k);
+    }
+}
 inline std::vector<size_t> instances(const Extras& e,bool face,size_t slot){
     std::vector<size_t> ids;
     for(size_t i=0;i<e.layers.size();++i)if(e.layers[i].face==face&&e.layers[i].slot==slot)ids.push_back(i);

@@ -33,6 +33,12 @@ float4 PS(P p):SV_TARGET {
       else if(fabric==7)textureValue=.065*weave+.045*(n-.5);
       else if(fabric==9)textureValue=.085*weave+.07*(n-.5);
       color*=1.0+fade*textureValue;
+    }else{
+      // Very fine anisotropic brushed grain; the embossed crest remains geometry.
+      float2 q=p.fabric*float2(158.0,28.0);
+      float fade=1.0-saturate(max(length(ddx(q)),length(ddy(q)))-.5);
+      float grain=pixelNoise(floor(q));
+      color*=1.0+fade*.085*(grain-.5);
     }
   }else if(p.mat>0.5){
     int code=(int)p.mat-1;

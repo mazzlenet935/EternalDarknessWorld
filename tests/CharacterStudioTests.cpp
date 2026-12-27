@@ -255,6 +255,47 @@ int main(int argc,char** argv){
     if(gizmo::transform(layer,gizmo::Select,{0,0,1,0,0,1},50,0,false)!=layer||
        !gizmo::clickGesture(10,10,13,13)||gizmo::clickGesture(10,10,20,10))return 110;
     std::cout<<"Obsidian modular set, independent materials, model v8 and selection mode passed\n";
+    original::appendHeraldry(bank);
+    std::array<size_t,identity::ArmorSocketCount> newChoices{};
+    size_t umbralCount=0;
+    for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t j=0;j<bank.parts[slot].size();++j){
+        const auto& p=bank.parts[slot][j];if(!original::umbral(p))continue;
+        size_t socket=identity::armorSocket(slot,p);
+        if(socket>=identity::ArmorSocketCount||newChoices[socket])return 111;
+        newChoices[socket]=j+1;++umbralCount;
+        for(auto sex:{"male","female"}){
+            auto body=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/(std::string(sex)+".bin"));
+            anatomy::prepare(body,std::string(sex)=="female",true);
+            auto mesh=p.fittedSlot>=0?original::fit(p,body,true):p.triangles;
+            if(mesh.empty()||mesh.size()>80000){std::cerr<<p.name<<" empty or oversized\n";return 112;}
+            size_t accent=0,main=0;float minY=999;
+            for(const auto& t:mesh){
+                if(t.channel)++accent;else ++main;
+                for(auto v:t.points){auto rest=anatomy::rest(t.bone,v);
+                    if(!std::isfinite(rest.x)||!std::isfinite(rest.y)||!std::isfinite(rest.z))return 113;
+                    minY=std::min(minY,rest.y);
+                }
+                if(socket==identity::SkirtArmor&&t.bone!=33)return 114;
+            }
+            if(!accent||!main){std::cerr<<p.name<<" lacks material channel\n";return 115;}
+            if(socket==identity::SkirtArmor&&minY>13.5f)return 116;
+        }
+    }
+    if(umbralCount!=identity::ArmorSocketCount)return 117;
+    creator::Extras wardrobeSockets;
+    for(size_t i=0;i<identity::ArmorSocketCount;++i){
+        wardrobeSockets.layers.push_back({false,identity::armorBanks[i],newChoices[i]});
+        creator::exclusiveArmor(wardrobeSockets,bank,wardrobeSockets.layers.size()-1);
+    }
+    if(wardrobeSockets.layers.size()!=identity::ArmorSocketCount)return 118;
+    wardrobeSockets.layers.push_back({false,10,newChoices[identity::Shoulders]});
+    creator::exclusiveArmor(wardrobeSockets,bank,wardrobeSockets.layers.size()-1);
+    if(wardrobeSockets.layers.size()!=identity::ArmorSocketCount)return 119;
+    for(size_t socket=0;socket<identity::ArmorSocketCount;++socket){
+        size_t n=0;for(auto& l:wardrobeSockets.layers)if(identity::armorSocket(l.slot,bank.parts[l.slot][l.choice-1])==socket)++n;
+        if(n!=1)return 120;
+    }
+    std::cout<<"Heraldic crests, independent armor sockets and hanging faulds passed\n";
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){
         auto b=fresh.get(i);

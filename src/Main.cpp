@@ -472,7 +472,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(!identity::armor(item)&&slot!=2)return false;
             for(auto e:equipped){
                 if(e.part==&item||e.part->replacesLegs||e.part->fittedSlot<0)continue;
-                if((slot==2||(slot==3&&original::obsidian(item)))&&e.slot==1)return true;
+                if((slot==2||(slot==3&&original::heraldic(item)))&&e.slot==1)return true;
                 if(identity::armor(item)&&!identity::armor(*e.part)&&
                    (e.slot==slot||(slot==10&&e.slot==0)||(slot==14&&(e.slot==0||e.slot==1))))return true;
             }
@@ -482,7 +482,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             int side=workshop::sideOf(identity::Triangle{t.bone,t.points,{}});
             for(auto e:equipped){
                 if(e.side&&e.side!=side)continue;
-                if(e.part->fittedSlot>=0&&(e.part->fittedSlot<=2||(original::obsidian(*e.part)&&(e.part->fittedSlot==3||e.part->fittedSlot==10||e.part->fittedSlot==15)))&&original::covers(*e.part,t))return true;
+                if(e.part->fittedSlot>=0&&(e.part->fittedSlot<=2||(original::heraldic(*e.part)&&(e.part->fittedSlot==10||e.part->fittedSlot==15)))&&original::covers(*e.part,t))return true;
             }
             return false;
         };
@@ -498,7 +498,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             d.y-=.0025f;
             float maxMove=item.fittedSlot>=0?.008f:.028f;
             if(item.materialPrimary==4||item.materialPrimary==5)maxMove*=.32f;
-            if(slot==13&&original::obsidian(item))maxMove=.045f;
+            if(slot==13&&original::heraldic(item))maxMove=.045f;
             float len=std::sqrt(lowpoly::dot(d,d));
             if(len>maxMove)d=blank::mul(d,maxMove/len);
             if(item.fittedSlot<0)d=blank::mul(d,1.8f);
@@ -515,7 +515,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             Vec half=lowpoly::unit(blank::add(lamp,view));
             for(int i=0;i<3;++i){
                 Vec smooth=n;
-                if(kind!=original::Metal&&lowpoly::dot(t.shellOffset[i],t.shellOffset[i])>1.e-8f){
+                if((kind!=original::Metal||(t.channel==0&&original::heraldic(part)))&&lowpoly::dot(t.shellOffset[i],t.shellOffset[i])>1.e-8f){
                     smooth=lowpoly::normal(matrices,lowpoly::vertexBone(t.bone,t.joints[i]),lowpoly::unit(t.shellOffset[i]));
                     smooth={smooth.x*cy+smooth.z*sy,smooth.y,-smooth.x*sy+smooth.z*cy};
                 }
@@ -622,7 +622,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(!part.replacesLegs){Vec base=blank::sub(local,t.shellOffset[index]);
                             local=blank::add(deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13)),t.shellOffset[index]);
                             local=clothFlex(part,i,joint,base,local);}
-                        Vec q=((i<4||(identity::armor(part)&&i!=13))&&!part.replacesLegs?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
+                        Vec q=((i<4||(identity::armor(part)&&i!=13))&&!part.replacesLegs&&!(i==3&&original::heraldic(part))?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):q);
                     };
                     auto a=pointOnGarment(0),b=pointOnGarment(1),c=pointOnGarment(2);
@@ -813,7 +813,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                 point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13)),t.shellOffset[q]);
                                 point=clothFlex(item,l.slot,joint,base,point);
                             }
-                            auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13))&&!l.anchor?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
+                            auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13))&&!l.anchor&&!(l.slot==3&&original::heraldic(identityCatalog->parts[l.slot][l.choice-1]))?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             p[q]=worldPoint(mapped);
                         }
@@ -1545,7 +1545,7 @@ static bool hornChoice(size_t choice){
     auto name=library::lower(identityCatalog->parts[9][choice-1].name);
     return name.find("cuern")!=std::string::npos||name.find("horn")!=std::string::npos||name.find("asta ")!=std::string::npos;
 }
-static constexpr size_t armorSlots[]={0,1,2,3,10,14,13,15};
+
 static void selectInstalled(size_t index){
     if(index>=modelExtra.layers.size())return;
     auto& p=modelExtra.layers[index];
@@ -1556,9 +1556,10 @@ static void selectInstalled(size_t index){
     bool legModel=!p.face&&p.slot==1&&mpm::alternative(*identityCatalog,p.choice);
     bool armor=!p.face&&identity::armor(identityCatalog->parts[p.slot][p.choice-1]);
     switchECC(armor?EC::Armor:legModel?EC::Legs:p.face?faces[p.slot]:horn?EC::Horns:parts[p.slot]);
-    subIndex=armor?size_t(std::find(std::begin(armorSlots),std::end(armorSlots),p.slot)-std::begin(armorSlots)):p.face?fs[p.slot]:horn?0:ps[p.slot];
+    subIndex=armor?identity::armorSocket(p.slot,identityCatalog->parts[p.slot][p.choice-1]):p.face?fs[p.slot]:horn?0:ps[p.slot];
     auto eligible=[&](size_t c){
         if(!p.face&&identity::armor(identityCatalog->parts[p.slot][c-1])!=armor)return false;
+        if(armor)return identity::armorSocket(p.slot,identityCatalog->parts[p.slot][c-1])==subIndex;
         if(!p.face&&p.slot==1)return mpm::alternative(*identityCatalog,c)==legModel;
         return p.face||p.slot!=9||hornChoice(c)==horn;
     };
@@ -2631,7 +2632,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         case EC::Horns:slots={9};break;
         case EC::Back:slots={11};break;
         case EC::Clothes:slots={0,1,2,3};break;
-        case EC::Armor:slots.assign(std::begin(armorSlots),std::end(armorSlots));break;
+        case EC::Armor:slots.assign(std::begin(identity::armorBanks),std::end(identity::armorBanks));break;
         default:slots={8,9,10,12,13,14,15};break;
     }
     subIndex=std::min(subIndex,slots.size()-1);
@@ -2641,6 +2642,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     auto ids=creator::instances(modelExtra,face,slot);
     auto eligible=[&](size_t choice){
         if(!face&&identity::armor(identityCatalog->parts[slot][choice-1])!=(section==EC::Armor))return false;
+        if(section==EC::Armor)return identity::armorSocket(slot,identityCatalog->parts[slot][choice-1])==subIndex;
         if(!face&&slot==1)return mpm::alternative(*identityCatalog,choice)==(section==EC::Legs);
         if(face||slot!=9)return true;
         auto name=library::lower(identityCatalog->parts[slot][choice-1].name);
@@ -2727,7 +2729,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }else if(eyes&&slots.size()==1){
         pick(77,0,"OJOS",[](HWND){section=EC::Eyes;eccPage=0;},!irisTab);
         pick(77,1,"IRIS",[](HWND){section=EC::Iris;eccPage=0;},irisTab);
-    }else if(slots.size()>1)step(79,"SECCION",eyes?(slot?"IRIS SUELTO":"VINCULADO"):labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
+    }else if(slots.size()>1)step(79,"SECCION",section==EC::Armor?identity::armorLabels[subIndex]:eyes?(slot?"IRIS SUELTO":"VINCULADO"):labelAt(slot),[n=slots.size()](int d){subIndex=(subIndex+n+d)%n;eccPage=layerIndex=0;});
     size_t count=face?identityCatalog->faces[resource].size():identityCatalog->parts[slot].size();
     std::vector<size_t> options;
     for(size_t choice=1;choice<=count;++choice)if(eligible(choice))options.push_back(choice);
@@ -2752,7 +2754,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             continue;
         }
         size_t choice=options[j-prefix];
-        auto apply=[face,slot,linked,choice,eyes,equipped,index](auto& app,auto& identity,auto& extra){
+        bool armorSection=section==EC::Armor;
+        auto apply=[face,slot,linked,choice,eyes,equipped,index,armorSection](auto& app,auto& identity,auto& extra){
             if(!face&&slot==4){app.hair=0;identity.part[4]=0;}
             if(!equipped){
                 creator::Layer piece{face,slot,linked?size_t(1):choice};
@@ -2771,6 +2774,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                     if(parts[choice-1].useSkin||parts[target.choice-1].useSkin)target.skin=parts[choice-1].useSkin;
                 }
                 creator::replacePiece(target,choice);
+                if(armorSection)creator::exclusiveArmor(extra,*identityCatalog,equipped?index:extra.layers.size()-1);
             }
         };
         pick(110,j%8,nameAt(choice),[apply,equipped](HWND){
@@ -2793,7 +2797,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         }
         return;
     }
-    bool pair=creator::pairedSlot(face,slot)&&(face||slot!=9||section==EC::Horns);
+    bool pair=section!=EC::Armor&&creator::pairedSlot(face,slot)&&(face||slot!=9||section==EC::Horns);
     if(pair&&count){
         size_t choice=options[std::min(eccPage*8,options.size()-1)];
         auto makePiece=[=](bool single){
@@ -2828,6 +2832,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
             modelExtra.layers.push_back(copy);layerIndex=n;
         };
         if(section==EC::Legs)pick(321,0,"AJUSTAR",[](HWND){legAdjust=true;});
+        else if(section==EC::Armor)label(1006,321,164,27,"1 POR ESPACIO",muted,true);
         else pick(321,0,"DUPLICAR",[duplicate](HWND){duplicate(false);});
         pick(321,1,linked?"QUITAR IRIS":"QUITAR",[index,linked](HWND){
             remember();
@@ -2854,7 +2859,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                 }
                 modelExtra.layers.push_back(other);layerIndex=n;
             },true);
-        }else pick(351,1,"COPIA ESPEJO",[duplicate](HWND){duplicate(true);});
+        }else if(section!=EC::Armor)pick(351,1,"COPIA ESPEJO",[duplicate](HWND){duplicate(true);});
         pick(381,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
         pick(381,1,eyes?"EDITAR OJO":"TRANSFORMAR",[](HWND){layerPanel=true;},true);
         if(section==EC::Hair||section==EC::Tail){
@@ -3067,7 +3072,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.56 Obsidian Forge",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.57 Heraldic Armory",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3081,6 +3086,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         mpm::append(*identityCatalog,gameDirectory/L"assets"/L"identity"/L"mpm.edb");
         tails::append(*identityCatalog,gameDirectory/L"assets"/L"identity");
         original::appendExpansion(*identityCatalog);
+        original::appendHeraldry(*identityCatalog);
         for(size_t i=0;i<identity::partSlots;++i)for(auto& part:identityCatalog->parts[i])
             if(identity::dualColor(i,part))original::assignChannels(part);
         libraryGameDirectory=gameDirectory;
@@ -3401,7 +3407,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.56",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.57",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
