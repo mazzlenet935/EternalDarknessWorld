@@ -177,7 +177,8 @@ struct Appendages {
     }
 };
 struct Rig {
-    Spring hipLift,hipSide,hipStep;
+    Spring hipLift,hipSide,hipStep,clothX,clothY,clothZ;
+    Vec clothLag{};
     Appendages appendages;
     Vec recoil{};
     float stepLag=0;
@@ -203,6 +204,9 @@ struct Rig {
         Vec velocity=blank::mul(blank::sub(frame.pelvis,last.pelvis),1.f/dt);
         float lateral=velocity.x*std::cos(frame.yaw)-velocity.z*std::sin(frame.yaw);
         appendages.update(dt,yawRate,std::clamp(velocity.y,-20.f,20.f),lateral,ground,frame.airborne,frame.flying);
+        clothLag={clothX.follow(std::clamp(-lateral*.0018f-yawRate*.00004f,-.012f,.012f),2.8f,.65f,0,dt),
+                  clothY.follow(std::clamp(-vy*.0017f,-.014f,.014f),3.2f,.65f,0,dt),
+                  clothZ.follow(std::clamp(ground*.0014f,-.012f,.012f),2.6f,.65f,0,dt)};
         float up=hipLift.follow(std::clamp(velocity.y,-9.f,9.f),3.2f,.42f,0,dt);
         float sway=hipSide.follow(std::clamp(lateral-.001f*yawRate,-5.f,5.f),2.9f,.46f,0,dt);
         float step=hipStep.follow(frame.stride,3.5f,.48f,0,dt);

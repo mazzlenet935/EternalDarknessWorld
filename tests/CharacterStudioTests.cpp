@@ -207,6 +207,20 @@ int main(int argc,char** argv){
             }
         }
     }
+    auto& lunar=bank.parts[0][kimono-1];auto& plate=bank.parts[0][armor-1];
+    identity::Triangle sample{4,{},original::wine};
+    if(original::fabric(lunar,sample)!=original::Silk)return 97;
+    sample.channel=1;if(original::fabric(lunar,sample)!=original::Metal)return 98;
+    auto silk=original::fitted("PANTALON SEDA",1,2,original::jade);
+    if(original::fabric(silk,sample)!=original::Suede)return 99;
+    sample.channel=0;if(original::fabric(silk,sample)!=original::Silk)return 100;
+    if(original::clearance(plate,{0,25,0},true)<=original::clearance(plate,{0,25,0},false)||
+       original::clearance(plate,{0,25,0},false)>.026f)return 101;
+    if(original::fabricFreedom(lunar,0,{4,28,0})!=0||
+       original::fabricFreedom(lunar,0,{4,20.7f,0})<.3f||
+       original::fabricFreedom(plate,0,{4,20.7f,0})!=0||
+       original::fabricFreedom(silk,1,{2,12,0})<.3f)return 102;
+    std::cout<<"Silk, suede, metallic relief, compact armor and pinned cloth weights passed\n";
     std::cout<<"Modular armor layering, independent palettes and closed boot soles for both bodies passed\n";
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){

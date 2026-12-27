@@ -3,10 +3,10 @@ namespace edw::render {
 inline constexpr const char* shader=R"(
 cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
-struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;};
-struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;};
+struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
 P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=v.c; o.world=v.p; o.mat=v.mat; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
+o.c=v.c; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 float4 PS(P p):SV_TARGET {
   if(p.mat==-10)return float4(p.c,.63);
@@ -14,7 +14,20 @@ float4 PS(P p):SV_TARGET {
   if(p.mat==-12)return libraryArt.Sample(rpgSampler,p.c.xy);
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;return art;}
   float3 color=p.c;float alpha=1;
-  if(p.mat>0.5){
+  if(p.mat>=1000.5){
+    // Fine material grain is suppressed when smaller than a screen pixel.
+    float2 q=p.fabric*(p.mat<1001.5?155.0:105.0);
+    float2 cell=floor(q);
+    float n=pixelNoise(cell);
+    float fade=1.0-saturate(max(length(ddx(q)),length(ddy(q)))-0.5);
+    if(p.mat<1001.5){
+      float weave=sin(q.y*3.14159)*sin(q.x*3.14159);
+      color*=1.0+fade*(.025*weave+.025*(n-.5));
+    }else if(p.mat<1002.5){
+      float nap=pixelNoise(floor(q*.34));
+      color*=1.0+fade*(.21*(n-.5)+.10*(nap-.5));
+    }
+  }else if(p.mat>0.5){
     int code=(int)p.mat-1;
     int id=code/8;if(id==8)alpha=.30;else if(id==9)alpha=.56;else if(id==25)alpha=.70; int face=code-id*8; int axis=face/2; int side=face-axis*2;
     float2 uv=axis==0?p.world.yz:(axis==1?p.world.xz:p.world.xy);
@@ -35,3 +48,4 @@ float4 PS(P p):SV_TARGET {
 }
 )";
 }
+

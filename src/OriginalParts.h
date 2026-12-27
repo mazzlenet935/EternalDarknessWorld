@@ -40,7 +40,7 @@ struct Builder{
 };
 inline Part fitted(const char* name,int slot,int style,Vec color){Part p{name,{}};p.fittedSlot=slot;p.style=style;p.garmentColor=color;return p;}
 // Raised material patches are cut from the same triangulated shell as the cloth.
-struct CutVertex{Vec p,n;};
+struct CutVertex{Vec p,n,offset;};
 using Polygon=std::vector<CutVertex>;
 inline Polygon clip(Polygon in,float a,float b,float c){
     Polygon out;
@@ -49,18 +49,21 @@ inline Polygon clip(Polygon in,float a,float b,float c){
     for(size_t i=0;i<in.size();++i){
         auto u=in[i],v=in[(i+1)%in.size()];float du=distance(u),dv=distance(v);
         if(du>=0)out.push_back(u);
-        if((du>=0)!=(dv>=0)){float t=du/(du-dv);out.push_back({blank::mix(u.p,v.p,t),blank::mix(u.n,v.n,t)});}
+        if((du>=0)!=(dv>=0)){float t=du/(du-dv);out.push_back({blank::mix(u.p,v.p,t),blank::mix(u.n,v.n,t),blank::mix(u.offset,v.offset,t)});}
     }
     return out;
 }
 inline void relief(Builder& b,int bone,const Polygon& poly,Vec color,float lift){
     if(poly.size()<3)return;
-    auto top=[&](CutVertex u){return blank::add(u.p,blank::mul(lowpoly::unit(u.n),lift));};
-    auto base=[&](CutVertex u){return blank::sub(u.p,blank::mul(lowpoly::unit(u.n),.035f));};
-    size_t first=b.part.triangles.size();
-    for(size_t i=1;i+1<poly.size();++i)b.tri(bone,top(poly[0]),top(poly[i]),top(poly[i+1]),color);
-    for(size_t i=0;i<poly.size();++i){auto a=poly[i],d=poly[(i+1)%poly.size()];b.quad(bone,base(a),base(d),top(d),top(a),blank::mul(color,.68f));}
-    for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+    auto top=[&](CutVertex u){Vec d=blank::mul(lowpoly::unit(u.n),lift);u.p=blank::add(u.p,d);u.offset=blank::add(u.offset,d);return u;};
+    auto base=[&](CutVertex u){Vec d=blank::mul(lowpoly::unit(u.n),-.035f);u.p=blank::add(u.p,d);u.offset=blank::add(u.offset,d);return u;};
+    auto emit=[&](CutVertex a,CutVertex c,CutVertex d,Vec col){
+        size_t first=b.part.triangles.size();b.tri(bone,a.p,c.p,d.p,col);
+        if(b.part.triangles.size()!=first){auto& t=b.part.triangles.back();t.channel=1;t.shellOffset={blank::mul(a.offset,1.f/16),blank::mul(c.offset,1.f/16),blank::mul(d.offset,1.f/16)};}
+    };
+    for(size_t i=1;i+1<poly.size();++i)emit(top(poly[0]),top(poly[i]),top(poly[i+1]),color);
+    for(size_t i=0;i<poly.size();++i){auto a=poly[i],d=poly[(i+1)%poly.size()];emit(base(a),base(d),top(d),blank::mul(color,.68f));emit(base(a),top(d),top(a),blank::mul(color,.68f));}
+
 }
 inline Polygon band(Polygon p,float lo,float hi){return clip(clip(std::move(p),0,1,-lo),0,-1,hi);}
 inline Polygon stripe(Polygon p,float slope,float center,float width){
@@ -72,65 +75,129 @@ inline Polygon diamond(Polygon p,float x,float y,float w,float h){
 }
 // Closed chamfered boot envelope, measured from the actual foot instead of
 // the toes. The broad outsole extends beneath the entire original mesh.
-inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body){
+inline float bootTop(const Part& p){return p.style==0?2.60f:p.style==1?4.85f:7.45f;}
+inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
     bool armor=identity::armor(p);
     for(int bone:{38,41}){
         Vec lo{100,100,100},hi{-100,-100,-100};
         for(auto& t:body)if(t.bone==bone)for(auto q:t.points){
-            q=blank::add(blank::bones[bone].pivot,blank::mul(q,16.f));
+            q=anatomy::rest(bone,q);
             lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};
             hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};
         }
         if(lo.x>hi.x)continue;
-        float x=(lo.x+hi.x)*.5f,z=(lo.z+hi.z)*.5f, pad=armor?.58f:.32f;
-        float rx=(hi.x-lo.x)*.5f+pad,rz=(hi.z-lo.z)*.5f+pad+.13f;
-        // Rounded rectangular profile; flat toe box, distinct heel and sole.
-        auto ring=[&](float y,float a,float d,float cz){
+        float x=(lo.x+hi.x)*.5f,z=(lo.z+hi.z)*.5f,pad=under?.56f:(armor?.28f:.24f);
+        float rx=(hi.x-lo.x)*.5f+pad,rz=(hi.z-lo.z)*.5f+pad+.07f;
+        auto ring=[&](float y,float a,float d,float cx,float cz){
             std::array<Vec,8> points{};constexpr float ux[]={-.72f,.72f,1,1,.72f,-.72f,-1,-1},uz[]={-1,-1,-.73f,.73f,1,1,.73f,-.73f};
-            for(int i=0;i<8;++i)points[i]={x+ux[i]*a,y,cz+uz[i]*d};return points;
+            for(int i=0;i<8;++i)points[i]={cx+ux[i]*a,y,cz+uz[i]*d};return points;
         };
-        auto sole=ring(lo.y-.34f,rx,rz,z),rim=ring(lo.y+.22f,rx,rz,z);
-        auto vamp=ring(lo.y+1.16f,rx*.96f,rz*.96f,z),ankle=ring(hi.y+.26f,rx*.78f,1.24f+pad,.01f);
+        auto sole=ring(lo.y-.26f,rx,rz,x,z),rim=ring(lo.y+.15f,rx,rz,x,z);
+        auto vamp=ring(lo.y+1.08f,rx*.96f,rz*.96f,x,z);
+        // Sample the exact calf cross-section, not its global bounds.
+        auto calf=[&](float y,float extra){
+            Vec min{100,100,100},max{-100,-100,-100};
+            for(auto& t:body)if(t.bone==bone-1||t.bone==bone)for(int k=0;k<3;++k){
+                Vec a=anatomy::rest(t.bone,t.points[k]),d=anatomy::rest(t.bone,t.points[(k+1)%3]);
+                if((a.y<=y&&d.y>=y)||(d.y<=y&&a.y>=y)){
+                    float u=std::abs(a.y-d.y)<1e-6f?0.f:(y-a.y)/(d.y-a.y);Vec q=blank::mix(a,d,u);
+                    min.x=std::min(min.x,q.x);max.x=std::max(max.x,q.x);min.z=std::min(min.z,q.z);max.z=std::max(max.z,q.z);
+                }
+            }
+            if(min.x>max.x)return ring(y,.85f+extra,.83f+extra,x,0);
+            return ring(y,(max.x-min.x)*.55f+extra,(max.z-min.z)*.55f+extra,(min.x+max.x)*.5f,(min.z+max.z)*.5f);
+        };
+        auto ankle=calf(2.15f,pad+.11f);
+        auto connect=[&](auto a,auto d,Vec c,int channel){
+            size_t first=b.part.triangles.size();
+            for(int i=0;i<8;++i){int j=(i+1)%8;b.quad(bone,a[i],a[j],d[j],d[i],c);}
+            for(size_t i=first;i<b.part.triangles.size();++i){auto& t=b.part.triangles[i];t.channel=static_cast<unsigned char>(channel);
+                for(int k=0;k<3;++k)if(anatomy::rest(bone,t.points[k]).y>2.15f)t.joints[k]=static_cast<unsigned char>(bone-1);}
+        };
         size_t first=b.part.triangles.size();
-        for(int i=0;i<8;++i){int j=(i+1)%8;
-            b.tri(bone,{x,lo.y-.34f,z},sole[j],sole[i],ink);
-            b.quad(bone,sole[i],sole[j],rim[j],rim[i],leather);
-        }
+        for(int i=0;i<8;++i)b.tri(bone,{x,lo.y-.26f,z},sole[(i+1)%8],sole[i],ink);
         for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
-        for(int i=0;i<8;++i){int j=(i+1)%8;
-            b.quad(bone,rim[i],rim[j],vamp[j],vamp[i],p.garmentColor);
-            b.quad(bone,vamp[i],vamp[j],ankle[j],ankle[i],p.garmentColor);
-        }
-        // Inward lip closes the ankle edge without a visible skin gap.
-        auto lip=ring(hi.y+.26f,rx*.62f,.94f+pad,.01f);
-        for(int i=0;i<8;++i){int j=(i+1)%8;b.quad(bone,ankle[i],ankle[j],lip[j],lip[i],p.garmentColor);}
+        connect(sole,rim,leather,1);connect(rim,vamp,p.garmentColor,0);connect(vamp,ankle,p.garmentColor,0);
+        // One welded shaft from ankle to cuff; no independent skin-offset leg shell.
+        float top=bootTop(p);auto prev=ankle;
+        for(float y=2.65f;y<top-.45f;y+=.85f){auto next=calf(y,pad+.14f);connect(prev,next,p.garmentColor,0);prev=next;}
+        auto cuff=calf(top-.30f,pad+.16f),end=calf(top,pad+.15f),inner=calf(top,-.025f);
+        connect(prev,cuff,p.garmentColor,0);connect(cuff,end,leather,1);connect(end,inner,p.garmentColor,0);
     }
 }
+// Consistent coverage is shared by the shell generator and the skin renderer.
+inline bool covers(const Part& p,const lowpoly::Triangle& t){
+    int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
+    auto is=[&](std::initializer_list<int> l){return std::find(l.begin(),l.end(),b)!=l.end();};
+    if(p.fittedSlot==0)return b==4||((p.style!=1)&&is({15,21}))||((p.style==2)&&is({16,22}));
+    if(p.fittedSlot==1)return is({33,36,39})||(p.style!=1&&is({37,40})&&y>2.3f);
+    if(p.fittedSlot==2)return is({38,41})||(is({37,40})&&std::all_of(t.points.begin(),t.points.end(),[&](Vec q){return anatomy::rest(b,q).y<=bootTop(p)-.18f;}));
+    if(p.fittedSlot==10)return p.style==0?is({15,21})&&y>26.1f:is({16,22})&&y>18.2f&&y<22.5f;
+    if(p.fittedSlot==14)return is({4,33})&&y>19.25f&&y<20.6f;
+    return false;
+}
+inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
+    if(identity::armor(p)||p.mpm||p.replacesLegs)return 0;
+    if(p.fittedSlot==0&&p.style==2)return .72f*anatomy::ease((std::abs(rest.x)-2.7f)/1.25f)*anatomy::band(rest.y,20.7f,3.3f);
+    if(p.fittedSlot==1&&p.style==2)return .68f*anatomy::band(rest.y,12.f,7.8f)*anatomy::ease((std::abs(rest.x)-.24f)/.8f);
+    if(slot==3)return anatomy::ease((19.f-rest.y)/7.f);
+    if(slot==13)return anatomy::ease((28.f-rest.y)/8.f);
+    return 0;
+}
+inline float clearance(const Part& p,Vec rest,bool under){
+    if(identity::armor(p))return under?.036f:.020f;
+    float base=p.fittedSlot==0&&p.style==2?.013f:.011f;
+    return base+.015f*fabricFreedom(p,size_t(p.fittedSlot),rest);
+}
 // The fitted shell and its relief share bind positions and follow all body morphs.
-inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
+inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under=false){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
     bool armored=identity::armor(p), lunar=p.fittedSlot==0&&p.style==2;
-    float thickness=p.fittedSlot==2?(armored?.087f:.038f):armored?.064f:lunar?.025f:.016f;
     Builder raised("RAISED DETAILS");
-    if(p.fittedSlot==2)footwear(raised,p,body);
-    auto is=[&](int b,std::initializer_list<int> l){return std::find(l.begin(),l.end(),b)!=l.end();};
+    if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
+    using Key=joints::Key;
+    struct Shared{Vec normal{};int joint=-1;};
+    std::map<Key,Shared> vertices;
+    for(auto& t:body)if(covers(p,t))for(int i=0;i<3;++i){
+        auto& v=vertices[joints::key(anatomy::rest(t.bone,t.points[i]))];
+        v.normal=blank::add(v.normal,t.normals[i]);
+        int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
+        if(v.joint<0||joint<v.joint)v.joint=joint;
+    }
+    struct Edge{int bone;Vec a,b,da,db;unsigned char ja,jb;};
+    std::map<std::pair<Key,Key>,Edge> edges;
+    auto key=[](Vec q){return joints::key(q);};
+    auto addHem=[&](const Edge& e){
+        // Turn the open neckline, armhole, cuffs and waist inwards.
+        Vec ia=blank::sub(e.a,blank::mul(e.da,1.12f)),ib=blank::sub(e.b,blank::mul(e.db,1.12f));
+        Triangle a{e.bone,{local(e.bone,e.a),local(e.bone,e.b),local(e.bone,ib)},p.garmentColor,{e.ja,e.jb,e.jb}};
+        Triangle b{e.bone,{local(e.bone,e.a),local(e.bone,ib),local(e.bone,ia)},p.garmentColor,{e.ja,e.jb,e.ja}};
+        Vec da=blank::mul(e.da,1.f/16),db=blank::mul(e.db,1.f/16);
+        a.shellOffset={da,db,blank::mul(db,-.12f)};b.shellOffset={da,blank::mul(db,-.12f),blank::mul(da,-.12f)};
+        out.push_back(a);out.push_back(b);
+    };
     for(auto& t:body){
-        int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;bool include=false;
-        if(p.fittedSlot==0)include=b==4||((p.style!=1)&&is(b,{15,21}))||((p.style==2)&&is(b,{16,22}));
-        if(p.fittedSlot==1)include=is(b,{33,36,39})||(p.style!=1&&is(b,{37,40})&&y>2.6f);
-        if(p.fittedSlot==2)include=p.style>0&&is(b,{37,40})&&y<(p.style==1?4.8f:7.4f);
-        if(!include)continue;
-        Triangle q{b,{},p.garmentColor,t.joints};Polygon surface;
+        if(!covers(p,t))continue;
+        int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
+        Triangle q{b,{},p.garmentColor,t.joints};Polygon surface;std::array<Key,3> keys{};
         for(size_t i=0;i<3;++i){
-            auto v=t.points[i];auto normal=t.normals[i];
-            if(!t.joints[i]&&lowpoly::dot(normal,Vec{v.x,0,v.z})<0)normal=blank::mul(normal,-1.f);
-            q.points[i]=blank::add(v,blank::mul(normal,thickness));
-            surface.push_back({blank::add(blank::bones[b].pivot,blank::mul(q.points[i],16.f)),normal});
+            auto v=t.points[i],rest=anatomy::rest(b,v);keys[i]=key(rest);auto& shared=vertices.at(keys[i]);
+            auto normal=lowpoly::unit(shared.normal);
+            q.joints[i]=static_cast<unsigned char>(shared.joint);
+            q.shellOffset[i]=blank::mul(normal,clearance(p,rest,under));
+            q.points[i]=blank::add(v,q.shellOffset[i]);
+            surface.push_back({anatomy::rest(b,q.points[i]),normal,blank::mul(q.shellOffset[i],16.f)});
+        }
+        for(int i=0;i<3;++i){int j=(i+1)%3;
+            auto k=std::minmax(keys[i],keys[j]);std::pair<Key,Key> pair{k.first,k.second};
+            if(keys[i]!=keys[j]&&!edges.erase(pair))edges.emplace(pair,Edge{b,surface[i].p,surface[j].p,surface[i].offset,surface[j].offset,q.joints[i],q.joints[j]});
         }
         if(!lunar&&!armored&&p.fittedSlot==0&&b==4&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f)){q.color=gold;q.channel=1;}
         if(p.fittedSlot==1&&b==33&&y>19.3f){q.color=leather;q.channel=1;}
-        if(p.fittedSlot==2&&y>(p.style==1?4.1f:6.6f)){q.color=leather;q.channel=1;}
+        if(p.fittedSlot==10||p.fittedSlot==14){
+            if(p.fittedSlot==14||std::abs(y-(p.style==0?27.4f:20.5f))>.7f){q.color=wine;q.channel=1;}
+        }
         out.push_back(q);
         if(lunar&&b==4){
             relief(raised,b,band(surface,20.05f,21.05f),gold,.13f);
@@ -142,7 +209,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
                 for(int j=0;j<4;++j)relief(raised,b,diamond(surface,0,24.f+1.12f*j,.43f,.43f),gold,.22f);
             }
         }
-        if(lunar&&is(b,{16,22}))relief(raised,b,band(surface,18.05f,18.75f),gold,.13f);
+        if(lunar&&(b==16||b==22))relief(raised,b,band(surface,18.05f,18.75f),gold,.13f);
         if(armored&&p.fittedSlot==0&&b==4){
             if(surface[0].p.z+surface[1].p.z+surface[2].p.z<-.35f){
                 for(float side:{-1.f,1.f})for(int j=0;j<3;++j)
@@ -152,6 +219,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
             }
         }
     }
+    for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
 }
@@ -177,6 +245,13 @@ inline void assignChannels(identity::Part& p){
         if(std::none_of(p.triangles.begin(),p.triangles.end(),[](const auto& t){return t.channel==1;}))p.triangles.back().channel=1;
         if(std::none_of(p.triangles.begin(),p.triangles.end(),[](const auto& t){return t.channel==0;}))p.triangles.front().channel=0;
     }
+}
+enum Fabric{Plain=0,Silk=1001,Suede=1002,Metal=1003};
+inline Fabric fabric(const Part& p,const Triangle& t){
+    if(p.fittedSlot==0&&p.style==2&&!identity::armor(p))return t.channel?Metal:Silk;
+    if(p.fittedSlot==1&&p.style==2&&!identity::armor(p))return t.channel?Suede:Silk;
+    if(identity::armor(p))return t.color.z>.4f?Metal:Suede;
+    return Plain;
 }
 inline Vec materialColor(const Triangle& t,int primary,int secondary,size_t palette){
     int color=t.channel?secondary:primary;
@@ -239,26 +314,12 @@ inline void append(identity::Catalog& c){
     c.parts[0].push_back(fitted("SOMBRA CARMESI - PETO",0,1,ink));
     c.parts[1].push_back(fitted("SOMBRA CARMESI - PANTALON",1,0,ink));
     c.parts[2].push_back(fitted("SOMBRA CARMESI - BOTAS",2,2,ink));
-    {Builder b("SOMBRA CARMESI - HOMBRERAS");
-        for(float side:{-1.f,1.f}){int bone=side>0?15:21;
-            for(int j=0;j<3;++j){float y=29.5f-j*.85f,x=side*(4.3f+j*.35f);
-                b.rings(bone,{{y+.65f,1.55f,1.65f,x},{y,2.05f,2.05f,x},{y-.48f,1.85f,1.85f,x}},j==0?wine:ink,12,false);
-                b.rings(bone,{{y-.35f,1.91f,1.91f,x},{y-.5f,1.87f,1.87f,x}},silver,12,false);}
-        }b.add(c,10);}
-    {Builder b("SOMBRA CARMESI - BRAZALES");
-        for(float side:{-1.f,1.f}){int bone=side>0?16:22;float x=side*3.75f;
-            b.rings(bone,{{18.f,1.2f,1.25f,x},{20.2f,1.65f,1.65f,x},{22.4f,1.5f,1.5f,x}},wine,12,false);
-            for(float y:{18.3f,21.9f})b.rings(bone,{{y,1.67f,1.67f,x},{y+.32f,1.67f,1.67f,x}},ink,12,false);
-            b.leaf(bone,{x,18.4f,-1.65f},{x,20.4f,-1.85f},{x,22.1f,-1.55f},.65f,silver);
-        }b.add(c,10);}
-    {Builder b("SOMBRA CARMESI - CINTURON");
-        b.rings(33,{{19.2f,4.1f,2.65f},{20.4f,4.1f,2.65f}},wine,20,false);
-        b.box(33,{0,19.8f,-2.9f},{1.5f,1.1f,.48f},silver);
-        for(float side:{-1.f,1.f}){b.box(33,{side*3.3f,18.3f,-.8f},{1.65f,2.8f,1.8f},leather);b.box(33,{side*3.3f,19.3f,-1.1f},{1.8f,.8f,1.8f},wine);}
-        b.add(c,14);}
+    c.parts[10].push_back(fitted("SOMBRA CARMESI - HOMBRERAS",10,0,ink));
+    c.parts[10].push_back(fitted("SOMBRA CARMESI - BRAZALES",10,1,ink));
+    c.parts[14].push_back(fitted("SOMBRA CARMESI - CINTURON",14,0,ink));
     {Builder b("SOMBRA CARMESI - FALDON");
         for(float side:{-1.f,1.f})for(int j=0;j<3;++j){float x=side*(1.6f+j*.8f);
-            b.leaf(33,{x,19.5f,-2.7f},{x*1.2f,15.5f,-3.1f},{x*1.3f,11.f+j,-2.8f},.68f,j==0?wine:ink);}
+            b.leaf(33,{x,19.5f,-2.7f},{x*1.08f,15.5f,-2.8f},{x*1.13f,11.f+j,-2.65f},.68f,j==0?wine:ink);}
         b.add(c,3);}
 
 }
