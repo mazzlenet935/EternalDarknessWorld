@@ -4,6 +4,7 @@
 #include "RaceCatalog.h"
 #include "SecondaryMotion.h"
 #include "SurfaceDecals.h"
+#include "ViewportTools.h"
 #include <iostream>
 using namespace edw;
 int main(int argc,char** argv){
@@ -222,6 +223,38 @@ int main(int argc,char** argv){
        original::fabricFreedom(silk,1,{2,12,0})<.3f)return 102;
     std::cout<<"Silk, suede, metallic relief, compact armor and pinned cloth weights passed\n";
     std::cout<<"Modular armor layering, independent palettes and closed boot soles for both bodies passed\n";
+    // Expansion IDs are appended after the existing catalog, and material
+    // choices are independent of RGB and persist in model version 8.
+    original::appendExpansion(bank);
+    size_t forged=0;
+    for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t j=0;j<bank.parts[slot].size();++j){
+        auto& item=bank.parts[slot][j];if(!original::obsidian(item))continue;
+        ++forged;
+        if(!identity::armor(item)||!identity::dualColor(slot,item))return 103;
+        for(auto sex:{"male","female"}){
+            auto body=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/(std::string(sex)+".bin"));
+            anatomy::prepare(body,std::string(sex)=="female",true);
+            auto mesh=item.fittedSlot>=0?original::fit(item,body,true):item.triangles;
+            if(mesh.empty()||mesh.size()>80000)return 104;
+            size_t main=0,trim=0;
+            for(auto& t:mesh){
+                if(t.channel)++trim;else ++main;
+                for(auto p:t.points)if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return 105;
+                if(original::fabric(item,t,3,3)!=original::Metal)return 106;
+            }
+            if(!main||!trim){std::cerr<<item.name<<" missing channel\n";return 107;}
+        }
+        creator::Layer piece{false,slot,j+1};piece.primaryMaterial=3;piece.secondaryMaterial=2;
+        piece.customRGB=0x228833;piece.secondaryRGB=0x555555;
+        wardrobe.extra.layers.push_back(piece);
+    }
+    if(forged!=10)return 108;
+    std::stringstream expansionFile;
+    if(!creator::writeModel(expansionFile,wardrobe)||!creator::readModel(expansionFile,restored,bank)||!creator::same(wardrobe,restored))return 109;
+    auto layer=wardrobe.extra.layers.back();
+    if(gizmo::transform(layer,gizmo::Select,{0,0,1,0,0,1},50,0,false)!=layer||
+       !gizmo::clickGesture(10,10,13,13)||gizmo::clickGesture(10,10,20,10))return 110;
+    std::cout<<"Obsidian modular set, independent materials, model v8 and selection mode passed\n";
     auto fresh=workshop::defaults();
     for(int i=0;i<dock::Count;++i){
         auto b=fresh.get(i);

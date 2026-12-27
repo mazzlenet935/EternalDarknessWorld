@@ -5,6 +5,11 @@
 namespace edw::original {
 using identity::Part;
 using identity::Triangle;
+enum Fabric{Plain=0,Silk=1001,Suede=1002,Metal=1003,BlackLeather=1004,BrownLeather=1005,Polyester=1006,Cotton=1007,Wool=1008,Linen=1009};
+inline constexpr const char* fabricNames[]={"ORIGINAL","SEDA","GAMUZA","METAL","CUERO NEGRO","CUERO CAFE","POLIESTER","ALGODON","LANA","LINO"};
+inline constexpr int fabricCount=int(std::size(fabricNames));
+inline Fabric fabricPreset(int n){return n>0&&n<fabricCount?Fabric(1000+n):Plain;}
+inline bool obsidian(const Part& p){return p.name.starts_with("VIGILIA OBSIDIANA - ");}
 inline constexpr float pi=3.14159265358979323846f;
 inline constexpr Vec ink{.12f,.16f,.19f},jade{.17f,.40f,.35f},gold{.78f,.59f,.26f},wine{.48f,.15f,.19f},ivory{.85f,.80f,.66f},leather{.35f,.20f,.12f},wood{.48f,.29f,.13f},fur{.65f,.36f,.19f},pink{.64f,.34f,.36f},silver{.62f,.68f,.73f};
 inline Vec local(int bone,Vec p){return blank::mul(blank::sub(p,blank::bones[bone].pivot),1.f/16);}
@@ -53,13 +58,13 @@ inline Polygon clip(Polygon in,float a,float b,float c){
     }
     return out;
 }
-inline void relief(Builder& b,int bone,const Polygon& poly,Vec color,float lift){
+inline void relief(Builder& b,int bone,const Polygon& poly,Vec color,float lift,unsigned char channel=1){
     if(poly.size()<3)return;
     auto top=[&](CutVertex u){Vec d=blank::mul(lowpoly::unit(u.n),lift);u.p=blank::add(u.p,d);u.offset=blank::add(u.offset,d);return u;};
     auto base=[&](CutVertex u){Vec d=blank::mul(lowpoly::unit(u.n),-.035f);u.p=blank::add(u.p,d);u.offset=blank::add(u.offset,d);return u;};
     auto emit=[&](CutVertex a,CutVertex c,CutVertex d,Vec col){
         size_t first=b.part.triangles.size();b.tri(bone,a.p,c.p,d.p,col);
-        if(b.part.triangles.size()!=first){auto& t=b.part.triangles.back();t.channel=1;t.shellOffset={blank::mul(a.offset,1.f/16),blank::mul(c.offset,1.f/16),blank::mul(d.offset,1.f/16)};}
+        if(b.part.triangles.size()!=first){auto& t=b.part.triangles.back();t.channel=channel;t.shellOffset={blank::mul(a.offset,1.f/16),blank::mul(c.offset,1.f/16),blank::mul(d.offset,1.f/16)};}
     };
     for(size_t i=1;i+1<poly.size();++i)emit(top(poly[0]),top(poly[i]),top(poly[i+1]),color);
     for(size_t i=0;i<poly.size();++i){auto a=poly[i],d=poly[(i+1)%poly.size()];emit(base(a),base(d),top(d),blank::mul(color,.68f));emit(base(a),top(d),top(a),blank::mul(color,.68f));}
@@ -117,12 +122,12 @@ inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body,bool und
         size_t first=b.part.triangles.size();
         for(int i=0;i<8;++i)b.tri(bone,{x,lo.y-.26f,z},sole[(i+1)%8],sole[i],ink);
         for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
-        connect(sole,rim,leather,1);connect(rim,vamp,p.garmentColor,0);connect(vamp,ankle,p.garmentColor,0);
+        connect(sole,rim,obsidian(p)?Vec{.29f,.31f,.35f}:leather,1);connect(rim,vamp,p.garmentColor,0);connect(vamp,ankle,p.garmentColor,0);
         // One welded shaft from ankle to cuff; no independent skin-offset leg shell.
         float top=bootTop(p);auto prev=ankle;
         for(float y=2.65f;y<top-.45f;y+=.85f){auto next=calf(y,pad+.14f);connect(prev,next,p.garmentColor,0);prev=next;}
         auto cuff=calf(top-.30f,pad+.16f),end=calf(top,pad+.15f),inner=calf(top,-.025f);
-        connect(prev,cuff,p.garmentColor,0);connect(cuff,end,leather,1);connect(end,inner,p.garmentColor,0);
+        connect(prev,cuff,p.garmentColor,0);connect(cuff,end,obsidian(p)?Vec{.32f,.35f,.39f}:leather,1);connect(end,inner,p.garmentColor,0);
     }
 }
 // Consistent coverage is shared by the shell generator and the skin renderer.
@@ -132,12 +137,19 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t){
     if(p.fittedSlot==0)return b==4||((p.style!=1)&&is({15,21}))||((p.style==2)&&is({16,22}));
     if(p.fittedSlot==1)return is({33,36,39})||(p.style!=1&&is({37,40})&&y>2.3f);
     if(p.fittedSlot==2)return is({38,41})||(is({37,40})&&std::all_of(t.points.begin(),t.points.end(),[&](Vec q){return anatomy::rest(b,q).y<=bootTop(p)-.18f;}));
-    if(p.fittedSlot==10)return p.style==0?is({15,21})&&y>26.1f:is({16,22})&&y>18.2f&&y<22.5f;
+    if(p.fittedSlot==10){
+        if(p.style==2)return is({17,23})||(is({16,22})&&y<18.65f);
+        return p.style==0?is({15,21})&&y>25.9f:is({16,22})&&y>18.2f&&y<23.0f;
+    }
+    if(p.fittedSlot==3&&obsidian(p))return b==33||(is({36,39})&&y>14.1f);
+    if(p.fittedSlot==15&&obsidian(p))return b==7&&y<31.2f;
     if(p.fittedSlot==14)return is({4,33})&&y>19.25f&&y<20.6f;
     return false;
 }
 inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
-    if(identity::armor(p)||p.mpm||p.replacesLegs)return 0;
+    if(p.mpm||p.replacesLegs)return 0;
+    if(slot==13&&obsidian(p))return anatomy::ease((28.f-rest.y)/10.f);
+    if(identity::armor(p))return 0;
     if(p.fittedSlot==0&&p.style==2)return .72f*anatomy::ease((std::abs(rest.x)-2.7f)/1.25f)*anatomy::band(rest.y,20.7f,3.3f);
     if(p.fittedSlot==1&&p.style==2)return .68f*anatomy::band(rest.y,12.f,7.8f)*anatomy::ease((std::abs(rest.x)-.24f)/.8f);
     if(slot==3)return anatomy::ease((19.f-rest.y)/7.f);
@@ -145,7 +157,12 @@ inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
     return 0;
 }
 inline float clearance(const Part& p,Vec rest,bool under){
-    if(identity::armor(p))return under?.036f:.020f;
+    if(identity::armor(p)){
+        float offset=under?.036f:.020f;
+        if(obsidian(p)&&p.fittedSlot==10&&p.style==0)
+            offset+=.034f*anatomy::band(rest.y,28.2f,1.65f)*anatomy::ease((std::abs(rest.x)-3.6f)/1.2f);
+        return offset;
+    }
     float base=p.fittedSlot==0&&p.style==2?.013f:.011f;
     return base+.015f*fabricFreedom(p,size_t(p.fittedSlot),rest);
 }
@@ -153,7 +170,7 @@ inline float clearance(const Part& p,Vec rest,bool under){
 inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under=false){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
-    bool armored=identity::armor(p), lunar=p.fittedSlot==0&&p.style==2;
+    bool armored=identity::armor(p), forged=obsidian(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
     if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
     using Key=joints::Key;
@@ -175,6 +192,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         Triangle b{e.bone,{local(e.bone,e.a),local(e.bone,ib),local(e.bone,ia)},p.garmentColor,{e.ja,e.jb,e.ja}};
         Vec da=blank::mul(e.da,1.f/16),db=blank::mul(e.db,1.f/16);
         a.shellOffset={da,db,blank::mul(db,-.12f)};b.shellOffset={da,blank::mul(db,-.12f),blank::mul(da,-.12f)};
+        if(forged){a.channel=b.channel=1;a.color=b.color={.30f,.33f,.38f};}
         out.push_back(a);out.push_back(b);
     };
     for(auto& t:body){
@@ -194,11 +212,49 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             if(keys[i]!=keys[j]&&!edges.erase(pair))edges.emplace(pair,Edge{b,surface[i].p,surface[j].p,surface[i].offset,surface[j].offset,q.joints[i],q.joints[j]});
         }
         if(!lunar&&!armored&&p.fittedSlot==0&&b==4&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f)){q.color=gold;q.channel=1;}
-        if(p.fittedSlot==1&&b==33&&y>19.3f){q.color=leather;q.channel=1;}
-        if(p.fittedSlot==10||p.fittedSlot==14){
+        if(p.fittedSlot==1&&!forged&&b==33&&y>19.3f){q.color=leather;q.channel=1;}
+        if(!forged&&(p.fittedSlot==10||p.fittedSlot==14)){
             if(p.fittedSlot==14||std::abs(y-(p.style==0?27.4f:20.5f))>.7f){q.color=wine;q.channel=1;}
         }
         out.push_back(q);
+        if(forged){
+            // Segment the fitted steel into staggered, raised overlapping lames.
+            // The dark face and narrow polished edging are separate recolorable surfaces.
+            constexpr Vec edge{.36f,.39f,.43f};
+            auto addRidge=[&](Polygon poly,float lift){relief(raised,b,poly,edge,lift,1);};
+            if(p.fittedSlot==0&&b==4){
+                auto front=band(surface,20.7f,29.0f);
+                if(surface[0].p.z+surface[1].p.z+surface[2].p.z<0){
+                    for(float side:{-1.f,1.f}){
+                        for(int j=0;j<4;++j){
+                            auto row=band(front,21.1f+j*1.7f,22.6f+j*1.7f);
+                            relief(raised,b,stripe(row,side*.85f,-side*(20.8f+j*1.7f)*.85f,.68f),p.garmentColor,.21f,0);
+                            addRidge(stripe(front,side*.75f,-side*(22.05f+j*1.65f)*.75f,.12f),.28f);
+                        }
+                    }
+                    addRidge(diamond(front,0,26.9f,.42f,1.4f),.35f);
+                }
+                addRidge(band(surface,20.2f,20.65f),.22f);
+                addRidge(band(surface,28.65f,29.1f),.20f);
+            }else if(p.fittedSlot==10){
+                if(p.style==0){
+                    for(float y:{26.0f,27.25f,28.5f}){relief(raised,b,band(surface,y,y+.95f),p.garmentColor,.25f,0);addRidge(band(surface,y,y+.16f),.34f);}
+                }else if(p.style==1){
+                    for(float y:{18.5f,19.8f,21.1f,22.3f}){relief(raised,b,band(surface,y,y+.70f),p.garmentColor,.18f,0);addRidge(band(surface,y,y+.13f),.25f);}
+                }else{
+                    addRidge(band(surface,17.6f,18.0f),.14f);
+                    addRidge(band(surface,16.6f,16.9f),.12f);
+                }
+            }else if(p.fittedSlot==1||p.fittedSlot==3){
+                float lower=p.fittedSlot==3?15.f:4.f,upper=p.fittedSlot==3?19.3f:17.f;
+                for(float y=lower;y<upper;y+=1.45f){
+                    relief(raised,b,band(surface,y,y+1.1f),p.garmentColor,.16f,0);
+                    addRidge(band(surface,y,y+.15f),.24f);
+                }
+            }else if(p.fittedSlot==14||p.fittedSlot==15){
+                addRidge(band(surface,p.fittedSlot==14?19.5f:30.45f,p.fittedSlot==14?19.95f:30.75f),.19f);
+            }
+        }
         if(lunar&&b==4){
             relief(raised,b,band(surface,20.05f,21.05f),gold,.13f);
             relief(raised,b,band(surface,28.85f,29.55f),gold,.12f);
@@ -210,7 +266,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             }
         }
         if(lunar&&(b==16||b==22))relief(raised,b,band(surface,18.05f,18.75f),gold,.13f);
-        if(armored&&p.fittedSlot==0&&b==4){
+        if(armored&&!forged&&p.fittedSlot==0&&b==4){
             if(surface[0].p.z+surface[1].p.z+surface[2].p.z<-.35f){
                 for(float side:{-1.f,1.f})for(int j=0;j<3;++j)
                     relief(raised,b,diamond(surface,side*1.6f,22.1f+j*1.8f,1.22f,.73f),leather,.25f);
@@ -226,7 +282,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
 // Imported garments retain their source colors. Split the material using its
 // dominant color family, with a geometric fallback for single-color meshes.
 inline void assignChannels(identity::Part& p){
-    if(p.triangles.empty())return;
+    if(p.triangles.empty()||p.materialPrimary)return;
     if(identity::armor(p)||(!p.mpm&&p.name.starts_with("FALDA"))){
         for(auto& t:p.triangles)t.channel=identity::armor(p)?(t.color.x>t.color.z*1.25f||t.color.x>.5f):(t.color.x==gold.x&&t.color.y==gold.y&&t.color.z==gold.z);
         return;
@@ -246,11 +302,14 @@ inline void assignChannels(identity::Part& p){
         if(std::none_of(p.triangles.begin(),p.triangles.end(),[](const auto& t){return t.channel==0;}))p.triangles.front().channel=0;
     }
 }
-enum Fabric{Plain=0,Silk=1001,Suede=1002,Metal=1003};
-inline Fabric fabric(const Part& p,const Triangle& t){
+inline Fabric fabric(const Part& p,const Triangle& t,int primary=0,int secondary=0){
+    if(int choice=t.channel?secondary:primary;choice>0&&choice<fabricCount)return fabricPreset(choice);
+    if(int choice=t.channel?p.materialSecondary:p.materialPrimary;choice>0&&choice<fabricCount)return fabricPreset(choice);
     if(p.fittedSlot==0&&p.style==2&&!identity::armor(p))return t.channel?Metal:Silk;
     if(p.fittedSlot==1&&p.style==2&&!identity::armor(p))return t.channel?Suede:Silk;
-    if(identity::armor(p))return t.color.z>.4f?Metal:Suede;
+    if(identity::armor(p))return t.color.z>.4f?Metal:BlackLeather;
+    if(!p.mpm&&p.fittedSlot==2)return t.channel?BrownLeather:BlackLeather;
+    if(!p.mpm&&p.fittedSlot>=0)return t.channel?BrownLeather:Linen;
     return Plain;
 }
 inline Vec materialColor(const Triangle& t,int primary,int secondary,size_t palette){
@@ -322,6 +381,42 @@ inline void append(identity::Catalog& c){
             b.leaf(33,{x,19.5f,-2.7f},{x*1.08f,15.5f,-2.8f},{x*1.13f,11.f+j,-2.65f},.68f,j==0?wine:ink);}
         b.add(c,3);}
 
+}
+inline void appendExpansion(identity::Catalog& c){
+    constexpr Vec blackSteel{.085f,.095f,.115f},blackHide{.105f,.09f,.085f},ash{.37f,.39f,.43f},oat{.70f,.66f,.57f};
+    auto add=[&](const char* name,size_t slot,int style,Vec color,int main,int trim){
+        auto p=fitted(name,int(slot),style,color);p.materialPrimary=main;p.materialSecondary=trim;
+        c.parts[slot].push_back(std::move(p));
+    };
+    // Two original outfits, available as separate layers.
+    add("VIAJERO NOCTURNO - JUBON",0,2,ash,6,4);
+    add("VIAJERO NOCTURNO - PANTALON",1,2,blackHide,4,5);
+    add("VIAJERO NOCTURNO - BOTAS",2,1,blackHide,4,5);
+    add("PEREGRINO DEL ALBA - CAMISA",0,2,oat,9,5);
+    add("PEREGRINO DEL ALBA - PANTALON",1,2,ash,7,5);
+    add("PEREGRINO DEL ALBA - ZAPATOS",2,0,leather,5,4);
+    // Articulated original dark steel set: no baked-in color or character geometry.
+    add("VIGILIA OBSIDIANA - PETO",0,1,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - GREBAS",1,0,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - ESCARPES",2,2,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - FALDON",3,0,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - HOMBRERAS",10,0,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - BRAZALES",10,1,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - GUANTELETES",10,2,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - CINTURON",14,0,blackSteel,3,3);
+    add("VIGILIA OBSIDIANA - GORJAL",15,0,blackSteel,3,3);
+    // Pleated fabric cape fixed at the upper back; free hem is simulated.
+    Builder b("VIGILIA OBSIDIANA - CAPA");
+    b.part.materialPrimary=8;b.part.materialSecondary=3;
+    auto point=[](float u,float t){return Vec{u*(3.2f+1.7f*t),29.25f-23.5f*t,2.6f+2.5f*t+.27f*std::cos(u*7*pi)*t};};
+    for(int j=0;j<14;++j)for(int k=0;k<16;++k){
+        float u=-1.f+j/7.f,v=-1.f+(j+1)/7.f,t=k/16.f,d=(k+1)/16.f;
+        auto co=blank::mul(ash,(j%2)?.71f:.60f);b.quad(4,point(u,t),point(v,t),point(v,d),point(u,d),co);
+    }
+    size_t first=b.part.triangles.size();
+    for(float sign:{-1.f,1.f})b.rod(4,{sign*2.5f,29.3f,2.8f},{sign*2.5f,29.55f,-1.4f},.20f,.15f,silver);
+    for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=1;
+    b.add(c,13);
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }

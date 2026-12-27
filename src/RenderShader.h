@@ -16,16 +16,23 @@ float4 PS(P p):SV_TARGET {
   float3 color=p.c;float alpha=1;
   if(p.mat>=1000.5){
     // Fine material grain is suppressed when smaller than a screen pixel.
-    float2 q=p.fabric*(p.mat<1001.5?155.0:105.0);
-    float2 cell=floor(q);
-    float n=pixelNoise(cell);
-    float fade=1.0-saturate(max(length(ddx(q)),length(ddy(q)))-0.5);
-    if(p.mat<1001.5){
+    int fabric=(int)p.mat-1000;
+    if(fabric!=3){
+      float scale=fabric==1?155.0:(fabric==4||fabric==5)?72.0:fabric==8?54.0:105.0;
+      float2 q=p.fabric*scale;
+      float2 cell=floor(q);
+      float n=pixelNoise(cell);
+      float fade=1.0-saturate(max(length(ddx(q)),length(ddy(q)))-0.5);
       float weave=sin(q.y*3.14159)*sin(q.x*3.14159);
-      color*=1.0+fade*(.025*weave+.025*(n-.5));
-    }else if(p.mat<1002.5){
       float nap=pixelNoise(floor(q*.34));
-      color*=1.0+fade*(.21*(n-.5)+.10*(nap-.5));
+      float textureValue=0;
+      if(fabric==1)textureValue=.025*weave+.025*(n-.5);
+      else if(fabric==2||fabric==8)textureValue=.22*(n-.5)+.13*(nap-.5);
+      else if(fabric==4||fabric==5)textureValue=.16*(n-.5)+.07*(nap-.5);
+      else if(fabric==6)textureValue=.035*weave+.03*(n-.5);
+      else if(fabric==7)textureValue=.065*weave+.045*(n-.5);
+      else if(fabric==9)textureValue=.085*weave+.07*(n-.5);
+      color*=1.0+fade*textureValue;
     }
   }else if(p.mat>0.5){
     int code=(int)p.mat-1;

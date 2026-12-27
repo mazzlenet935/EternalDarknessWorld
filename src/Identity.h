@@ -19,8 +19,8 @@ struct Reader {
 struct Layer{float x,y,w,h;uint32_t cols,rows;std::vector<unsigned char> rgba;};
 struct Face{std::string name;std::vector<Layer> layers;};
 struct Triangle{int bone;std::array<Vec,3> points;Vec color;std::array<unsigned char,3> joints{};unsigned char channel=0;std::array<Vec,3> shellOffset{};};
-struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};bool mpm=false,replacesLegs=false,useSkin=false;int ysmTail=0;bool alignedWing=false;};
-inline bool armor(const Part& p){return p.name.starts_with("SOMBRA CARMESI - ");}
+struct Part{std::string name;std::vector<Triangle> triangles;int fittedSlot=-1,style=0;Vec garmentColor{};bool mpm=false,replacesLegs=false,useSkin=false;int ysmTail=0;bool alignedWing=false;int materialPrimary=0,materialSecondary=0;};
+inline bool armor(const Part& p){return p.name.starts_with("SOMBRA CARMESI - ")||p.name.starts_with("VIGILIA OBSIDIANA - ");}
 inline bool dualColor(size_t slot,const Part& p){return slot<4||armor(p);}
 #include "YsmHair.inl"
 struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};

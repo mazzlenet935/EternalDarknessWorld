@@ -1,7 +1,9 @@
 #pragma once
 #include "CreatorUI.h"
 namespace edw::gizmo {
-enum Tool{Move,Rotate,Scale};
+enum Tool{Move,Rotate,Scale,Select};
+inline bool transforms(Tool tool){return tool!=Select;}
+inline bool clickGesture(int x,int y,int sx,int sy){return std::abs(x-sx)<=4&&std::abs(y-sy)<=4;}
 constexpr size_t none=size_t(-1);
 struct Range{size_t first,last,id;std::array<Vec,3> axes;};
 struct Handle{float x,y,dx,dy;int axis;float units;};
@@ -34,6 +36,7 @@ inline size_t pick(const std::vector<Vec>& points,const std::vector<Range>& rang
     return hit;
 }
 inline creator::Layer transform(creator::Layer initial,Tool tool,Handle h,float dx,float dy,bool fine){
+    if(!transforms(tool))return initial;
     float length=std::hypot(h.dx,h.dy);
     if(length<.001f||h.axis<0||h.axis>2)return initial;
     float amount=(dx*h.dx+dy*h.dy)/length*(fine?.2f:1.f);

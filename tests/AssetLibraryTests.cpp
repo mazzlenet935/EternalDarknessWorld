@@ -16,6 +16,9 @@ int main(int argc,char** argv){
     mpm::append(identity,base/"assets"/"identity"/"mpm.edb");
     const size_t oldTails=identity.parts[6].size();
     tails::append(identity,base/"assets"/"identity");
+    std::array<size_t,identity::partSlots> beforeExpansion{};
+    for(size_t i=0;i<beforeExpansion.size();++i)beforeExpansion[i]=identity.parts[i].size();
+    original::appendExpansion(identity);
     c.refresh(base,identity);
     const size_t added=identity.parts[6].size()-oldTails;
     if((added!=18&&added!=20)||c.filter(library::Accessories,"YSM").size()!=added)return 81;
@@ -122,8 +125,10 @@ int main(int argc,char** argv){
     if(!creator::writeModel(badModel,model)||creator::readModel(badModel,loaded,identity))return 33;
     if(c.filter(library::Bodies,"").size()!=2||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
-    if(original!=51){std::cerr<<"Expected 51 generated entries, got "<<original<<"\n";return 3;}
+    if(original!=67){std::cerr<<"Expected 67 generated entries, got "<<original<<"\n";return 3;}
     if(c.filter(library::All,"SOMBRA CARMESI").size()!=7||c.filter(library::Armor,"SOMBRA CARMESI").size()!=7||!c.filter(library::Clothes,"SOMBRA CARMESI").empty()){std::cerr<<"Crimson Shadow catalog incomplete\n";return 90;}
+    if(c.filter(library::Armor,"VIGILIA OBSIDIANA").size()!=10||c.filter(library::Clothes,"VIAJERO NOCTURNO").size()!=3||c.filter(library::Clothes,"PEREGRINO DEL ALBA").size()!=3)return 91;
+    for(size_t i=0;i<beforeExpansion.size();++i)for(size_t j=0;j<beforeExpansion[i];++j)if(original::obsidian(identity.parts[i][j]))return 92;
     if(c.filter(library::All,"mochila").empty()||c.filter(library::Bodies,"MASCULINO").size()!=1)return 4;
     auto tmp=fs::temp_directory_path()/("edw-library-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{tmp};
@@ -181,6 +186,6 @@ int main(int argc,char** argv){
     c.refresh(tmp,identity);if(c.filter(library::Items,"My Item").size()!=1)return 27;
     if(!c.discard(dest)||!c.package.empty())return 28;
     c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"Fuego Azul").empty())return 16;
-    std::cout<<"Asset library categorization, 51 procedural entries, 27 sound entries, filesystem catalog, search and pagination passed\n";
+    std::cout<<"Asset library categorization, 67 procedural entries, 27 sound entries, filesystem catalog, search and pagination passed\n";
 }
 
