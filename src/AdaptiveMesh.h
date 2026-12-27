@@ -126,13 +126,13 @@ inline bool sameMotion(const identity::Triangle& a,const identity::Triangle& b){
 struct FittedCache{
     using Mesh=std::vector<identity::Triangle>;
     struct Entry{std::shared_ptr<const Mesh> mesh;size_t used;};
-    using K=std::tuple<const lowpoly::Mesh*,const identity::Part*,bool>;
+    using K=std::tuple<const lowpoly::Mesh*,const identity::Part*,bool,bool,bool>;
     std::map<K,Entry> entries;size_t clock=0,triangles=0,hits=0,misses=0;
-    std::shared_ptr<const Mesh> get(const identity::Part& part,const lowpoly::Mesh& body,bool under){
-        K k{&body,&part,under};auto it=entries.find(k);
+    std::shared_ptr<const Mesh> get(const identity::Part& part,const lowpoly::Mesh& body,bool under,bool hideRear=false,bool skirt=false){
+        K k{&body,&part,under,hideRear,skirt};auto it=entries.find(k);
         if(it!=entries.end()){it->second.used=++clock;++hits;return it->second.mesh;}
         ++misses;
-        auto mesh=std::make_shared<const Mesh>(original::fit(part,body,under));triangles+=mesh->size();
+        auto mesh=std::make_shared<const Mesh>(original::fit(part,body,under,hideRear,skirt));triangles+=mesh->size();
         entries.emplace(k,Entry{mesh,++clock});
         while(triangles>400000&&entries.size()>1){
             auto oldest=std::min_element(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.second.used<b.second.used;});

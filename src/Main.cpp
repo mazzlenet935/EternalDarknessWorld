@@ -362,7 +362,7 @@ static size_t layerIndex=0;
 static bool layerPanel=false;
 static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
-struct LayerCache{adaptive::Plan<identity::Triangle> meshPlan;size_t meshRevision=0;bool under=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
+struct LayerCache{adaptive::Plan<identity::Triangle> meshPlan;size_t meshRevision=0;bool under=false,hideRear=false,skirt=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{
  adaptive::Coverage coverage;
  adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
@@ -372,7 +372,7 @@ struct AvatarCache{
  size_t geometryEpoch=0;
  bool overBudget=false;states::Player actions;secondary::Rig dynamics;std::vector<LayerCache> layers;size_t footBody=size_t(-1);std::array<float,appearance::MorphCount> footMorph{};float restFoot=0;
  size_t fitBody=999,cachedBody=999;
- std::array<size_t,identity::partSlots> fittedChoice{};std::array<bool,identity::partSlots> fittedUnder{};std::array<std::shared_ptr<const std::vector<identity::Triangle>>,identity::partSlots> fittedMeshes;
+ std::array<size_t,identity::partSlots> fittedChoice{};std::array<bool,identity::partSlots> fittedUnder{},fittedHideRear{},fittedSkirt{};std::array<std::shared_ptr<const std::vector<identity::Triangle>>,identity::partSlots> fittedMeshes;
  std::array<size_t,identity::faceSlots> cached{};std::array<std::vector<surface::Patch>,identity::faceSlots> decals;int decalBlink=-1;
 };
 static AvatarCache playerAvatarCache;
@@ -491,6 +491,16 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,identity::partSlots+k,l.mirror?-l.side:l.side,false,l.mirror});
             }
         }
+        bool umbralCapeEquipped=false, armorSkirtEquipped=false;
+        auto noteGarment=[&](size_t slot,const identity::Part& item){
+            umbralCapeEquipped|=slot==13&&original::umbral(item);
+            armorSkirtEquipped|=slot==3&&original::heraldic(item);
+        };
+        for(auto e:equipped)noteGarment(e.slot,*e.part);
+        if(extra&&identityCatalog&&!first)for(auto& l:extra->layers)if(!l.face&&l.choice)
+            noteGarment(l.slot,identityCatalog->parts[l.slot][l.choice-1]);
+        auto hideRearCrest=[&](const identity::Part& item,size_t slot){return umbralCapeEquipped&&slot==0&&original::umbral(item);};
+        auto coverSkirt=[&](const identity::Part& item,size_t slot){return armorSkirtEquipped&&slot==13&&original::umbral(item);};
         auto underlayer=[&](const identity::Part& item,size_t slot){
             if(slot==13&&original::umbral(item)){
                 bool chest=false,cloth=false;
@@ -537,8 +547,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(slot==13&&!item.mpm){
                 Vec q=anatomy::rest(joint,local);
                 // The upper seam and shoulder straps stay anchored; only the hanging cloth bends.
-                if(q.y>=29.10f||q.z<.65f)return local;
-                auto moved=materials::capePoint(q,windLocal,dynamics.clothLag,clock,profile);
+                bool close=original::umbral(item);
+                if(q.y>=(close?28.35f:29.10f)||q.z<.65f)return local;
+                auto moved=materials::capePoint(q,windLocal,dynamics.clothLag,clock,profile,close);
+                if(close)moved.z=std::max(moved.z,q.z-.08f-.12f*anatomy::ease((15.f-q.y)/8.f));
                 return original::local(joint,moved);
             }
             float weight=original::fabricFreedom(item,slot,rest);
@@ -586,6 +598,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         auto garmentContact=[&](const identity::Part& item,size_t slot,int bone,Vec local,Vec q){
             Vec rest=anatomy::rest(bone,local);
+            if(slot==13&&original::umbral(item)&&rest.z>.25f){
+                // The authored envelope already clears the hip and skirt.
+                // Only the moving lower legs need a dynamic collision proxy.
+                if(rest.y>=13.f)return q;
+                Vec corrected=q;
+                for(int leg:{36,39}){float side=leg==36?1.f:-1.f;
+                    corrected=capsule(corrected,at(leg,{side*1.85f,10,0}),at(leg,{side*1.85f,14,0}),hasLegArmor?.112f:.090f,true);
+                    corrected=capsule(corrected,at(leg+1,{side*1.85f,4,0}),at(leg+1,{side*1.85f,10,0}),.105f,true);
+                }
+                return blank::mix(q,corrected,anatomy::ease((13.f-rest.y)/3.f));
+            }
             if(slot==13&&!item.mpm&&rest.z>.65f&&original::fabricFreedom(item,slot,rest)>0){
                 float w=anatomy::ease((29.05f-rest.y)/3.2f);
                 Vec corrected=q;
@@ -637,7 +660,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         auto rigidPoint=[&](const identity::Part& item,const identity::Triangle& t,Vec point){
             Vec anchor=t.detailAnchor;
-            Vec moved=original::necklace(item)?necklacePoint(anchor):deformPart(t.bone,anchor,false,true,identity::armor(item));
+            Vec moved=original::necklace(item)?necklacePoint(anchor):deformPart(t.bone,anchor,false,true,identity::armor(item)||(item.fittedSlot==13&&original::umbral(item)));
             Vec base=original::necklace(item)?appearance::point(matrices,t.bone,moved,look):appearance::surfacePoint(matrices,t.bone,moved,look);
             Vec offset=blank::vector(matrices[t.bone],blank::mul(blank::sub(point,anchor),16.f));
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
@@ -752,9 +775,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i]){
                 const auto& part=identityCatalog->parts[i][identityLook.part[i]-1];
                 if(alternateLegs&&!part.replacesLegs&&(i==1||i==2))continue;
-                bool under=underlayer(part,i);
-                if(part.fittedSlot>=0&&(fittedChoice[i]!=identityLook.part[i]||cache.fittedUnder[i]!=under)){
-                    fittedChoice[i]=identityLook.part[i];cache.fittedUnder[i]=under;fittedMeshes[i]=sharedFitted.get(part,body,under);cache.partPlans[i].invalidate();
+                bool under=underlayer(part,i),hideRear=hideRearCrest(part,i),skirt=coverSkirt(part,i);
+                if(part.fittedSlot>=0&&(fittedChoice[i]!=identityLook.part[i]||cache.fittedUnder[i]!=under||cache.fittedHideRear[i]!=hideRear||cache.fittedSkirt[i]!=skirt)){
+                    fittedChoice[i]=identityLook.part[i];cache.fittedUnder[i]=under;cache.fittedHideRear[i]=hideRear;cache.fittedSkirt[i]=skirt;fittedMeshes[i]=sharedFitted.get(part,body,under,hideRear,skirt);cache.partPlans[i].invalidate();
                 }
                 const auto& triangles=part.fittedSlot>=0?*fittedMeshes[i]:part.triangles;
                 auto& plan=cache.partPlans[i];
@@ -773,9 +796,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(i==6||i==7)local=dynamics.appendages.deform(local,joint,i,part.mpm,part.ysmTail!=0,part.alignedWing);
                         if(i==6){Vec tail=lowpoly::rebase(local,joint,33);local=windFlex(local,std::clamp((std::sqrt(lowpoly::dot(tail,tail))-.22f)/.65f,0.f,1.f),.85f);}
                         if(!part.replacesLegs){Vec base=blank::sub(local,t.shellOffset[index]);
-                            local=blank::add(deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13),identity::armor(part)),t.shellOffset[index]);
+                            local=blank::add(deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13)||(i==13&&original::umbral(part)),identity::armor(part)|| (i==13&&original::umbral(part))),t.shellOffset[index]);
                             local=clothFlex(part,i,joint,base,local);}
-                        Vec q=((i<4||(identity::armor(part)&&i!=13))&&!part.replacesLegs&&!(i==3&&original::heraldic(part))?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
+                        Vec q=((i<4||(identity::armor(part)&&i!=13)||(i==13&&original::umbral(part)&&anatomy::rest(joint,local).y>26.f))&&!part.replacesLegs&&!(i==3&&original::heraldic(part))?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
                         return worldPoint(i==4&&joint==10?contact.resolve(q,local):garmentContact(part,i,joint,local,q));
                     };
                     std::array<Vec,3> points;
@@ -802,8 +825,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     float spacing=gap*.008f+l.eyeDistance*.004f;
                     const int eyeBlink=l.face&&l.slot<2&&l.blink?blinkStep:4;
                     bool under=!l.face&&underlayer(identityCatalog->parts[l.slot][l.choice-1],l.slot);
-                    if(stored.body!=bodyChoice||stored.spec!=l||stored.gap!=gap||stored.blinkStep!=eyeBlink||stored.under!=under){
-                        stored.under=under;
+                    bool hideRear=!l.face&&hideRearCrest(identityCatalog->parts[l.slot][l.choice-1],l.slot);
+                    bool skirt=!l.face&&coverSkirt(identityCatalog->parts[l.slot][l.choice-1],l.slot);
+                    if(stored.body!=bodyChoice||stored.spec!=l||stored.gap!=gap||stored.blinkStep!=eyeBlink||stored.under!=under||stored.hideRear!=hideRear||stored.skirt!=skirt){
+                        stored.under=under;stored.hideRear=hideRear;stored.skirt=skirt;
                         stored.gap=gap;stored.blinkStep=eyeBlink;
                         stored.body=bodyChoice;stored.spec=l;
                         if(l.face){
@@ -821,7 +846,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             stored.meshPlan.invalidate();++stored.meshRevision;
                             stored.patches.clear();
                             auto& part=identityCatalog->parts[l.slot][l.choice-1];
-                            stored.mesh=part.fittedSlot>=0?*sharedFitted.get(part,body,under):part.triangles;
+                            stored.mesh=part.fittedSlot>=0?*sharedFitted.get(part,body,under,hideRear,skirt):part.triangles;
                             if(!part.mpm&&l.slot<4&&part.fittedSlot<0)for(auto& t:stored.mesh)for(auto& p:t.points)
                                 p=anatomy::sculpt(t.bone,p,lowpoly::femaleBody(bodyChoice));
                             workshop::isolate(stored.mesh,l.side);
@@ -983,10 +1008,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             Vec point=lowpoly::rebase(rest,t.bone,joint);
                             if(!l.anchor&&!legModel){const auto& item=identityCatalog->parts[l.slot][l.choice-1];
                                 Vec base=blank::sub(point,t.shellOffset[q]);
-                                point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13),identity::armor(item)),t.shellOffset[q]);
+                                point=blank::add(deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13)||(l.slot==13&&original::umbral(item)),identity::armor(item)||(l.slot==13&&original::umbral(item))),t.shellOffset[q]);
                                 point=clothFlex(item,l.slot,joint,base,point,l.primaryMaterial);
                             }
-                            auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13))&&!l.anchor&&!(l.slot==3&&original::heraldic(identityCatalog->parts[l.slot][l.choice-1]))?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
+                            auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13)||(l.slot==13&&original::umbral(layerPart)&&anatomy::rest(joint,point).y>26.f))&&!l.anchor&&!(l.slot==3&&original::heraldic(identityCatalog->parts[l.slot][l.choice-1]))?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             if(!l.face&&!l.anchor&&!legModel)mapped=garmentContact(identityCatalog->parts[l.slot][l.choice-1],l.slot,joint,point,mapped);
                             remember(worldPoint(mapped));
@@ -3297,7 +3322,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.60 Material Atelier",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.61 Garment Refinement",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);

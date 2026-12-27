@@ -64,12 +64,47 @@ int main(int argc,char** argv){
 
         for(auto slot:{0,14,13}){
             auto& p=part(slot,slot==0?"CORAZON UMBRIO - PETO":slot==14?"CORAZON UMBRIO - CINTURON":"CORAZON UMBRIO - CAPA");
-            auto mesh=original::fit(p,body,true);std::set<std::array<int,3>> anchors;size_t gems=0,gold=0;
+            auto mesh=original::fit(p,body,true,false,true);std::set<std::array<int,3>> anchors;size_t gems=0,gold=0;
             for(auto& t:mesh)if(t.rigidDetail){auto a=anatomy::rest(t.bone,t.detailAnchor);anchors.insert({int(a.x*100),int(a.y*100),int(a.z*100)});gems+=t.materialPreset==11;gold+=t.materialPreset==10;}
             if(anchors.size()!=size_t(slot==14?1:2)||gems<10||gold<30){std::cerr<<p.name<<" anchors "<<anchors.size()<<" gems "<<gems<<" gold "<<gold<<"\n";return 11;}
             if(slot!=13)for(auto a:anchors){float d=0;if(!original::shellDepth(mesh,a[0]/100.f,a[1]/100.f,a[2]<0?-1.f:1.f,d)||std::abs(d-std::abs(a[2]/100.f))>.15f)return 12;}
         }
-        std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, all 5 jewel mounts verified\n";
+        // Equipment-dependent crest: never generate the hidden rear jewel,
+        // but restore it immediately when the cape is taken off.
+        auto& peto=part(0,"CORAZON UMBRIO - PETO");
+        auto withCape=original::fit(peto,body,true,true);
+        std::set<std::array<int,3>> chestAnchors;
+        for(auto& t:withCape)if(t.rigidDetail){
+            auto a=anatomy::rest(t.bone,t.detailAnchor);
+            if(a.z>=0)return 17;
+            chestAnchors.insert({int(a.x*100),int(a.y*100),int(a.z*100)});
+        }
+        if(chestAnchors.size()!=1)return 18;
+        auto& capePart=part(13,"CORAZON UMBRIO - CAPA");
+        auto cape=original::fit(capePart,body,true,false,true);
+        std::set<int> sides;
+        for(auto& t:cape)if(t.rigidDetail){
+            Vec a=anatomy::rest(t.bone,t.detailAnchor);float d=0;
+            if(a.z<=0||!original::shellDepth(withCape,a.x,a.y,1,d)||std::abs(d-a.z)>.04f)return 19;
+            sides.insert(a.x>0?1:-1);
+        }
+        if(sides.size()!=2)return 20;
+        // Centerline rests outside the armor skirt, without a sharp change of
+        // angle or a reverse curl. A completely still material stays pinned.
+        auto skirtShape=original::skirtShape(body,true);
+        float minSkirtGap=100;
+        for(auto& t:cape)if(!t.rigidDetail)for(auto v:t.points){
+            auto q=anatomy::rest(t.bone,v);
+            if(std::abs(q.x)<.02f&&q.y>12.f&&q.y<19.f){
+                float st=std::clamp((19.65f-q.y)/8.f,0.f,1.f);
+                minSkirtGap=std::min(minSkirtGap,q.z-skirtShape.point(0,st,.19f).z);
+            }
+        }
+        if(minSkirtGap<.04f||minSkirtGap>5.f){std::cerr<<"skirt gap "<<minSkirtGap<<"\n";return 21;}
+        Vec pinned{2,28.35f,2},restHem{2,4.65f,4};
+        if(distance(pinned,materials::capePoint(pinned,wind,lag,1,materials::get(8),true))>1.e-6f)return 22;
+        if(distance(restHem,materials::capePoint(restHem,{}, {},1,materials::get(8),true))>.25f)return 23;
+        std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);
     std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].secondaryMaterial!=11)return 14;

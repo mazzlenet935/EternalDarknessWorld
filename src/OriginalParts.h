@@ -168,57 +168,72 @@ inline void mountedHeart(Builder& b,const std::vector<Triangle>& shell,int bone,
     // A fitted metal seat starts on the actual plate, not the deepest
     // unrelated vertex of the chest/hips. Gem remains a rigid faceted solid.
     float top=center,low=center;
-    for(float dx:{-.65f,0.f,.65f})for(float dy:{-.55f,0.f,.55f}){float d;
+    for(float dx:{-1.f,-.5f,0.f,.5f,1.f})for(float dy:{-.9f,-.45f,0.f,.45f,.9f}){float d;
         if(shellDepth(shell,x+dx*size,y+dy*size,direction,d)){top=std::max(top,d);low=std::min(low,d);}}
-    float base=top+.025f+extra;
+    float base=top+.015f+extra;
     size_t first=b.part.triangles.size();
-    solidHeart(b,bone,{x,y,direction*base},size,direction,base-low+.10f);
+    solidHeart(b,bone,{x,y,direction*base},size,direction,base-low+.23f);
     for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].detailAnchor=local(bone,{x,y,direction*center});
 }
 inline bool necklace(const Part& p){return p.name=="COLLAR DE JADE"||p.name=="AMULETO LUNAR";}
 // A hanging armor skirt is a separate hollow envelope, never a copy of
 // the thighs. Sample hip dimensions from the actual body, then flare.
-inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
-    float waistX=2.6f,waistZ=1.7f,hipX=3.5f,hipZ=2.3f;
-    for(const auto& t:body)if(t.bone==4||t.bone==33||t.bone==36||t.bone==39)
-        for(auto v:t.points){auto q=anatomy::rest(t.bone,v);
-            if(q.y>19.4f&&q.y<21.f){waistX=std::max(waistX,std::abs(q.x));waistZ=std::max(waistZ,std::abs(q.z));}
-            if(q.y>14.0f&&q.y<19.5f){hipX=std::max(hipX,std::abs(q.x));hipZ=std::max(hipZ,std::abs(q.z));}
-        }
-    float pad=under?.75f:.53f;waistX+=pad;waistZ+=pad;hipX+=pad;hipZ+=pad;
-    Vec trim=umbral(p)?Vec{.68f,.53f,.32f}:Vec{.34f,.38f,.43f};
-    auto ring=[&](float a,float t,float extra=0.f){
-        float blend=anatomy::ease(t*2.1f);
-        float rx=waistX+(hipX-waistX)*blend+1.0f*t+extra;
-        float rz=waistZ+(hipZ-waistZ)*blend+.80f*t+extra;
-        float length=umbral(p)?7.2f+1.5f*std::abs(std::sin(a))-1.45f*std::max(0.f,-std::cos(a)):7.5f;
-        return Vec{rx*std::sin(a),19.65f-length*t,rz*std::cos(a)};
-    };
-    auto quad=[&](Vec a,Vec c,Vec d,Vec e,Vec color,int channel){size_t first=b.part.triangles.size();b.quad(33,a,c,d,e,color);for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=static_cast<unsigned char>(channel);};
-    // Continuous inner flexible lining covers the gaps between plates.
-    for(int i=0;i<24;++i){float a=2*pi*i/24,z=2*pi*(i+1)/24;
-        for(int r=0;r<5;++r){float t=r*.18f,u=(r+1)*.18f;
-            quad(ring(a,t,-.14f),ring(z,t,-.14f),ring(z,u,-.14f),ring(a,u,-.14f),blank::mul(p.garmentColor,.65f),0);
-        }
+struct SkirtShape {
+    float wx=2.6f,wz=1.7f,hx=3.5f,hz=2.3f;
+    Vec point(float a,float t,float extra=0)const{
+        float blend=anatomy::ease(t*2.5f);
+        // Take the widest hip section as a minimum; gravity continues the
+        // fall almost vertically, rather than making a second bulging hip.
+        float rx=wx+(hx-wx)*blend+.65f*t+extra;
+        float rz=wz+(hz-wz)*blend+.24f*t+extra;
+        return {rx*std::sin(a),19.65f-8.0f*t,rz*std::cos(a)};
     }
-    // Twelve thick overlapping tassets, tapered to a point and separated
-    // vertically; all hang from one pelvis pivot, not the individual legs.
-    for(int i=0;i<12;++i){float center=2*pi*(i+.5f)/12,span=pi/12;
-        for(int row=0;row<3;++row){
-            float t=row*.30f,u=t+.36f;
-            float notch=row==2?.05f:0;
-            auto a=ring(center-span*1.02f,t,.08f),c=ring(center+span*1.02f,t,.08f);
-            auto d=ring(center+span*.93f,u-notch,.21f),e=ring(center-span*.93f,u-notch,.21f),m=ring(center,u+.055f,.28f);
-            Vec mid=ring(center,t,.19f);
-            b.tri(33,a,mid,e,p.garmentColor);b.tri(33,mid,m,e,p.garmentColor);
-            b.tri(33,mid,c,d,p.garmentColor);b.tri(33,mid,d,m,p.garmentColor);
-            auto inset=[&](Vec q){q.x*=.97f;q.z*=.97f;return q;};
-            quad(a,e,inset(e),inset(a),trim,1);quad(e,m,inset(m),inset(e),trim,1);
-            quad(m,d,inset(d),inset(m),trim,1);quad(d,c,inset(c),inset(d),trim,1);
-            // Raised central narrow ridge with a secondary metal color.
-            auto r0=ring(center-.017f,t,.23f),r1=ring(center+.017f,t,.23f);
-            auto r2=ring(center+.017f,u,.31f),r3=ring(center-.017f,u,.31f);
-            quad(r0,r1,r2,r3,trim,1);
+};
+inline SkirtShape skirtShape(const lowpoly::Mesh& body,bool under){
+    SkirtShape q;
+    for(const auto& t:body)if(t.bone==4||t.bone==33||t.bone==36||t.bone==39)
+        for(auto v:t.points){auto p=anatomy::rest(t.bone,v);
+            if(p.y>19.4f&&p.y<21.f){q.wx=std::max(q.wx,std::abs(p.x));q.wz=std::max(q.wz,std::abs(p.z));}
+            if(p.y>14.f&&p.y<19.5f){q.hx=std::max(q.hx,std::abs(p.x));q.hz=std::max(q.hz,std::abs(p.z));}
+        }
+    float pad=under?.48f:.32f;q.wx+=pad;q.wz+=pad;q.hx=std::max(q.wx,q.hx+pad);q.hz=std::max(q.wz,q.hz+pad);
+    return q;
+}
+inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
+    auto shape=skirtShape(body,under);
+    Vec trim=umbral(p)?Vec{.68f,.53f,.32f}:Vec{.34f,.38f,.43f};
+    auto ring=[&](float a,float t,float offset=0.f){return shape.point(a,t,offset);};
+    auto quad=[&](Vec a,Vec c,Vec d,Vec e,Vec color,int channel){
+        auto first=b.part.triangles.size();b.quad(33,a,c,d,e,color);
+        for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].channel=static_cast<unsigned char>(channel);
+    };
+    for(int i=0;i<36;++i)for(int r=0;r<8;++r){
+        float a=2*pi*i/36,z=2*pi*(i+1)/36,t=r*.12f,u=(r+1)*.12f;
+        quad(ring(a,t,-.09f),ring(z,t,-.09f),ring(z,u,-.09f),ring(a,u,-.09f),blank::mul(p.garmentColor,.65f),0);
+    }
+    // Long articulated panels: constant-depth seams, a continuous silhouette,
+    // narrow gold edges and shallow overlapping lame joints.
+    for(int i=0;i<12;++i){
+        float center=2*pi*(i+.5f)/12,span=pi/12;
+        auto panel=[&](float u,float t,float lift=0.f){
+            float a=center+span*u*(1.f-.07f*t);
+            float end=t>.91f?(t-.91f)/.09f:0;
+            auto q=ring(a,t,.11f+.08f*(1-u*u)+lift);
+            q.y+=end*.42f*std::abs(u);
+            return q;
+        };
+        for(int k=0;k<9;++k){
+            float t=k/9.f,u=(k+1)/9.f;
+            for(int j=0;j<4;++j){
+                float x=-1+j*.5f,y=x+.5f;
+                quad(panel(x,t),panel(y,t),panel(y,u),panel(x,u),p.garmentColor,0);
+            }
+            for(float side:{-1.f,1.f})
+                quad(panel(side,t,.018f),panel(side*.94f,t,.018f),panel(side*.94f,u,.018f),panel(side,u,.018f),trim,1);
+        }
+        for(float t:{.34f,.67f})for(int j=0;j<4;++j){
+            float x=-1+j*.5f,y=x+.5f;
+            quad(panel(x,t-.018f,.025f),panel(y,t-.018f,.025f),panel(y,t,.025f),panel(x,t,.025f),trim,1);
         }
     }
 }
@@ -243,24 +258,45 @@ inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
     std::vector<Vec> head;
     for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);head.push_back(q);rx=std::max(rx,std::abs(q.x));loZ=std::min(loZ,q.z);hiZ=std::max(hiZ,q.z);top=std::max(top,q.y);bottom=std::min(bottom,q.y);}
     if(head.empty())return;
-    const float cz=(loZ+hiZ)*.5f,rz=(hiZ-loZ)*.5f;
-    // Each ring encloses the adjacent cross-sections, including their edges.
-    // The face opening is an arch, and the crown is a continuous full ring.
+    const float cz=(loZ+hiZ)*.5f;
     struct Ring{float y,x,z,c,opening;int bone;};
-    std::vector<Ring> r={{28.85f,2.65f,2.15f,.1f,pi,4},{30.0f,1.95f,1.93f,-.25f,pi,7}};
-    constexpr int rows=10, sides=32;
-    float first=bottom-.30f,last=top+.42f,dy=(last-first)/rows;
+    std::vector<Ring> r={{28.70f,2.55f,2.03f,.05f,pi,4},{29.65f,2.22f,1.95f,.02f,pi,7},{30.35f,1.85f,1.75f,cz,2.12f,7}};
+    constexpr int rows=18,sides=40;
+    float first=bottom-.28f,last=top+.20f,dy=(last-first)/rows;
     for(int k=0;k<=rows;++k){
-        float y=first+dy*k,rad=.40f;
-        for(auto q:head)if(std::abs(q.y-y)<dy+1.25f)
-            rad=std::max(rad,std::hypot(q.x/std::max(rx,.1f),(q.z-cz)/std::max(rz,.1f)));
-        float u=float(k)/rows;
-        float opening=1.98f+.22f*std::sin(u*pi)+1.17f*anatomy::ease((u-.62f)/.38f);
-        opening=std::min(opening,pi);
+        float y=first+k*dy,u=float(k)/rows;
+        float x=.25f,front=cz-.25f,back=cz+.25f;
+        // Local horizontal section, not the global head-sized cylinder.
+        for(auto& f:body)if(f.bone==10)for(int j=0;j<3;++j){
+            Vec a=anatomy::rest(10,f.points[j]),d=anatomy::rest(10,f.points[(j+1)%3]);
+            for(float yy:{y-dy*.55f,y,y+dy*.55f}){
+                if((a.y-yy)*(d.y-yy)>0||std::abs(d.y-a.y)<1.e-5f)continue;
+                auto q=blank::mix(a,d,std::clamp((yy-a.y)/(d.y-a.y),0.f,1.f));
+                x=std::max(x,std::abs(q.x));front=std::min(front,q.z);back=std::max(back,q.z);
+            }
+        }
+        float c=(front+back)*.5f,rz=(back-front)*.5f,scale=1.f;
+        // Preserve elliptical clearance for corners in the sampled section.
+        for(auto q:head)if(std::abs(q.y-y)<dy*.82f)
+            scale=std::max(scale,std::hypot(q.x/std::max(x,.15f),(q.z-c)/std::max(rz,.15f)));
+        // Rounded arch: open sides near the eyes; closure occurs progressively
+        // over the crown, with no split or horizontal visor.
+        float opening=2.00f+.15f*std::sin(u*pi)+1.22f*anatomy::ease((u-.48f)/.38f);
         if(k==rows)opening=pi;
-        r.push_back({y,rx*rad+.42f,rz*rad+.46f,cz,opening,10});
+        float crown=anatomy::ease((u-.86f)/.14f);
+        float pad=.35f+.10f*(1-crown);
+        r.push_back({y,x*scale+pad,rz*scale+pad,c,std::min(pi,opening),10});
     }
-    r.push_back({top+.86f,0.f,0.f,cz,pi,10});
+    // Blend the ring dimensions without sacrificing any measured clearance.
+    auto raw=r;
+    for(size_t k=3;k+1<r.size();++k){
+        for(size_t j=std::max<size_t>(3,k-2);j<=std::min(raw.size()-1,k+2);++j){
+            float fall=.32f*std::abs(int(j)-int(k));
+            r[k].x=std::max(r[k].x,raw[j].x-fall);
+            r[k].z=std::max(r[k].z,raw[j].z+std::abs(raw[j].c-raw[k].c)-fall);
+        }
+    }
+    r.push_back({top+.48f,0.f,0.f,r.back().c,pi,10});
     auto at=[&](int row,int i,float inset=0.f){auto a=r[row];float angle=(i/float(sides)*2-1)*a.opening;return Vec{(a.x-inset)*std::sin(angle),a.y,a.c+(a.z-inset)*std::cos(angle)};};
     auto tr=[&](int a,int ai,int c,int ci,int d,int di,Vec color,int channel,float inset=0.f){
         size_t k=b.part.triangles.size();b.tri(r[a].bone,at(a,ai,inset),at(c,ci,inset),at(d,di,inset),color);
@@ -270,7 +306,7 @@ inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
         Vec color=blank::mul(p.garmentColor,.94f+.06f*std::cos(i*.55f));
         tr(row,i,row,i+1,row+1,i+1,color,0);tr(row,i,row+1,i+1,row+1,i,color,0);
         // Same skinning at both sides of the gold-bound opening, no loose rods.
-        if(row>=2&&row<rows+2&&(i==0||i==sides-1)){
+        if(row>=2&&row+1<int(r.size())-1&&r[row].opening<pi-.03f&&(i==0||i==sides-1)){
             int edge=i==0?0:sides,inner=i==0?1:sides-1;
             tr(row,edge,row+1,edge,row+1,inner,gold,1,-.035f);
             tr(row,edge,row+1,inner,row,inner,gold,1,-.035f);
@@ -368,31 +404,72 @@ inline float clearance(const Part& p,Vec rest,bool under){
     float base=p.fittedSlot==0&&p.style==2?.013f:.011f;
     return base+.015f*fabricFreedom(p,size_t(p.fittedSlot),rest);
 }
-inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
-    const float clearance=under?.85f:.65f;
-    const float shoulder=surfaceDepth(body,29.f,1.4f,3.4f,true)+clearance;
-    auto point=[&](float u,float t){
-        float y=29.15f-24.5f*t;
-        float z=surfaceDepth(body,std::max(y,17.f),2.0f,4.2f,true)+clearance;
-        z=shoulder+(z-shoulder)*anatomy::ease(t*5.f);
-        return Vec{u*(2.75f+1.45f*t),y,z+.09f*std::cos(u*6*pi)*anatomy::ease(t*3.f)};
+inline std::vector<Triangle> fit(const Part&,const lowpoly::Mesh&,bool under=false,bool hideRear=false,bool skirt=false);
+inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under,bool skirt){
+    auto chestPart=fitted("CORAZON UMBRIO - PETO",0,1,{.105f,.115f,.14f});
+    chestPart.materialPrimary=3;chestPart.materialSecondary=10;
+    const auto chest=fit(chestPart,body,under,true,false);
+    constexpr float top=28.35f,length=23.7f;
+    constexpr int rows=32,cols=24;
+    auto hips=skirtShape(body,true);
+    float sideX=2.28f,pinDepth=0;
+    while(sideX>1.3f&&!shellDepth(chest,sideX,top,1,pinDepth))sideX-=.12f;
+    if(pinDepth<=0)pinDepth=surfaceDepth(body,top,.8f,2.6f,true);
+    std::array<float,rows+1> depth{};
+    // Measure once per row. A continuous fabric envelope follows the upper
+    // back, then falls over the outermost skirt and continues under gravity.
+    for(int k=0;k<=rows;++k){
+        float t=float(k)/rows,y=top-length*t,d=0;
+        if(y>=20.f){
+            if(!shellDepth(chest,0,y,1,d))d=surfaceDepth(body,y,1.0f,2.8f,true)+.32f;
+            d+=.12f;
+        }else{
+            d=surfaceDepth(body,std::max(y,14.f),1.2f,4.f,true)+.25f;
+            if(skirt){
+                float st=std::clamp((19.65f-y)/8.f,0.f,1.f);
+                float outer=hips.point(0,st,.36f).z;
+                d=std::max(d,outer);
+            }
+        }
+        depth[k]=d;
+    }
+    // Anticipate the hip by a few rows and keep the lower cape tangent to
+    // the skirt rather than curling inwards under it.
+    auto raw=depth;
+    for(int k=1;k<=rows;++k){
+        float d=raw[k];
+        for(int j=std::max(0,k-3);j<=std::min(rows,k+3);++j)d=std::max(d,raw[j]-.28f*std::abs(j-k));
+        depth[k]=d;
+    }
+    raw=depth;
+    for(int k=1;k<rows;++k)depth[k]=std::max(raw[k],(raw[k-1]+2*raw[k]+raw[k+1])*.25f);
+    auto point=[&](int j,int k){
+        float u=2.f*j/cols-1,t=float(k)/rows,y=top-length*t;
+        float x=u*(sideX+1.12f*anatomy::ease(t*1.45f));
+        float z=depth[k]-.18f*u*u+.075f*std::cos(u*5*pi)*anatomy::ease(t*4);
+        float seat=0;
+        if(k<=3){
+            if(!shellDepth(chest,u*sideX,top,1,seat))seat=pinDepth;
+            z=seat+.08f+(z-seat-.08f)*anatomy::ease(k/3.f);
+        }
+        return Vec{x,y,z};
     };
-    for(int j=0;j<20;++j)for(int k=0;k<28;++k){float u=-1+j*.1f,v=u+.1f,t=k/28.f,d=(k+1)/28.f;
-        size_t first=b.part.triangles.size();b.quad(4,point(u,t),point(v,t),point(v,d),point(u,d),(j==0||j==19)?gold:p.garmentColor);
-        if(j==0||j==19)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=8;}
+    for(int j=0;j<cols;++j)for(int k=0;k<rows;++k){
+        size_t first=b.part.triangles.size();bool edge=j==0||j==cols-1;
+        b.quad(4,point(j,k),point(j+1,k),point(j+1,k+1),point(j,k+1),edge?gold:p.garmentColor);
+        if(edge)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=8;}
     }
-    for(float side:{-1.f,1.f}){
-        auto anchor=point(side,0.f);
-        solidHeart(b,4,anchor,.49f,1.f,.12f);
-    }
+    // Seat and jewel are a single rigid assembly embedded in the true
+    // chest shell. The fabric's corners meet the same surface, behind them.
+    for(float side:{-1.f,1.f})mountedHeart(b,chest,4,side*sideX,top,.49f,1,.06f);
 }
 // The fitted shell and its relief share bind positions and follow all body morphs.
-inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under=false){
+inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool under,bool hideRear,bool skirt){
     std::vector<Triangle> out;
     if(p.fittedSlot<0)return out;
     bool armored=identity::armor(p), forged=heraldic(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
-    if(p.fittedSlot==13&&umbral(p)){umbralCape(raised,p,body,under);return raised.part.triangles;}
+    if(p.fittedSlot==13&&umbral(p)){umbralCape(raised,p,body,under,skirt);return raised.part.triangles;}
     if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==3&&forged){faulds(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==8&&umbral(p)){if(p.style==1)umbralMask(raised,body);else umbralHood(raised,p,body);return raised.part.triangles;}
@@ -524,7 +601,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     }
     if(umbral(p)&&p.fittedSlot==0){
         mountedHeart(raised,out,4,0,28.05f,1.03f,-1);
-        mountedHeart(raised,out,4,0,27.15f,.84f,1);
+        if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
     for(auto& [k,e]:edges)addHem(e);

@@ -35,19 +35,21 @@ inline float flutter(const Profile& p){return p.flexibility*p.wind/(.55f+.45f*p.
 inline const char* shapeName(Shape s){switch(s){case Cloth:return "TELA / FLEXIBLE";case Plate:return "PLACA / RIGIDO";case Gem:return "GEMA / RIGIDO";default:return "SOLIDO / RIGIDO";}}
 // Smoothly integrate the hanging length instead of translating each row by
 // an unrelated sinusoid. All columns use the same continuous field.
-inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p){
-    float t=std::clamp((29.15f-q.y)/24.5f,0.f,1.f);
+inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool closeDrape=false){
+    float pin=closeDrape?28.35f:29.15f;
+    float length=closeDrape?23.7f:24.5f;
+    float t=std::clamp((pin-q.y)/length,0.f,1.f);
     if(t<=0||p.flexibility<=0)return q;
     float response=std::clamp(flutter(p),0.f,1.4f);
-    float length=24.5f;
     float ax=std::clamp(wind.x*.11f+lag.x*11.f,-.55f,.55f)*response;
-    float az=std::clamp(.12f+wind.z*.13f+lag.z*14.f,-.42f,.65f)*response;
+    float az=std::clamp((closeDrape?0.f:.12f)+wind.z*.13f+lag.z*14.f,-.42f,.65f)*response;
     float x=0,y=0,z=0;constexpr int steps=12;
     for(int i=0;i<steps;++i){
         float s=t*(i+.5f)/steps;
         float wave=std::sin(clock*(2.3f-.9f*p.damping)-s*6.f+q.x*.19f);
         float a=(ax*s+.085f*response*wave*s*s);
         float b=(az*s+.13f*response*std::cos(clock*1.65f-s*5.f+q.x*.23f)*s*s);
+        if(closeDrape)b*=.55f;
         x+=std::sin(a);z+=std::sin(b)*std::cos(a);y+=1-std::cos(a)*std::cos(b);
     }
     float ds=length*t/steps;
