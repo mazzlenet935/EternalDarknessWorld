@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.0.65 LANGUAGES CXX)
+project(EternalDarknessWorld VERSION 0.0.66 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -143,3 +143,7 @@ add_test(NAME GarmentMaterials COMMAND GarmentMaterialTests "${CMAKE_CURRENT_SOU
 add_executable(SmoothTerrainTests tests/SmoothTerrainTests.cpp)
 target_include_directories(SmoothTerrainTests PRIVATE src)
 add_test(NAME SmoothTerrain COMMAND SmoothTerrainTests)
+
+add_executable(BuilderRealmTests tests/BuilderRealmTests.cpp)
+target_include_directories(BuilderRealmTests PRIVATE src)
+add_test(NAME BuilderRealm COMMAND BuilderRealmTests)

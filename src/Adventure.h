@@ -74,7 +74,7 @@ inline const char* mobName(size_t i,bool hostile){static const char* n[]={"AKARI
 inline bool armed(const voxel::Terrain& t,size_t i){return i<t.mobs.size()&&(t.mobs[i].kind==3?(i%7!=0):(i%6==2));}
 inline void populate(voxel::Terrain& t){
  if(!t.mobs.empty())return;
- for(int i=0;i<12;++i){float a=i*6.2831853f/12,r=i<6?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
+ for(int i=0;i<12;++i){float a=i*6.2831853f/(t.smooth?6:12),r=m.kind==0?12.f:23.f;float x=std::cos(a)*r,z=std::sin(a)*r;float y=t.floorBelow(x,voxel::Top,z);t.mobs.push_back({x,y,z,a,20,uint8_t(i<6?0:3)});}
 }
 inline status::ProcList meleeProcs(int item,float charge){status::ProcList p;
  if(item==Sword)p.add(status::Bleed,charge>.65f?.70f:.22f);
@@ -100,7 +100,7 @@ inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
 }
 inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,float defense=0,float damageMultiplier=1.f,const std::function<void(size_t,float)>& onHit={},const std::function<void(size_t)>& onDotDefeat={},const std::function<void(const status::Step&)>& onDotDamage={}){
  for(size_t i=0;i<t.mobs.size();++i){auto& m=t.mobs[i];
-   if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/12,r=i<6?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.statuses.clear();m.respawn=0;}continue;}
+   if(m.hp<=0){m.respawn+=dt;if(m.respawn>=20){float a=i*6.2831853f/(t.smooth?6:12),r=m.kind==0?12.f:23.f;m.x=std::cos(a)*r;m.z=std::sin(a)*r;m.y=t.floorBelow(m.x,voxel::Top,m.z);m.hp=m.profile.stats().healthMax;m.angry=false;m.statuses.clear();m.respawn=0;}continue;}
    auto tick=m.statuses.tick(dt,m.hp,m.profile.stats());if(tick.damage>0&&onDotDamage)onDotDamage(tick);if(m.hp<=0){m.statuses.clear();if(tick.lethalSource==status::Player&&onDotDefeat)onDotDefeat(i);continue;}
    auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f)*(1.f-combat::percent(m.profile.stats().elementResist,80)));if(m.hp<=0){m.statuses.clear();continue;}if(fluid==voxel::Lava)m.statuses.apply(status::Burn,4,.8f,status::Environment,status::Policy::Refresh);else m.statuses.apply(status::Poison,6,.5f,status::Environment,status::Policy::Refresh);}else if(fluid==voxel::Water)m.statuses.remove(status::Burn);m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=!m.statuses.has(status::Dominated)&&(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;

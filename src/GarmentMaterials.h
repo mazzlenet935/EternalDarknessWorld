@@ -106,7 +106,7 @@ struct DrapeFrame{
 };
 // Smoothly integrate the hanging length instead of translating each row by
 // an unrelated sinusoid. All columns use the same continuous field.
-inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool closeDrape=false){
+inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool closeDrape=false,float fall=0){
     float pin=closeDrape?28.35f:29.15f;
     float length=closeDrape?23.7f:24.5f;
     float t=std::clamp((pin-q.y)/length,0.f,1.f);
@@ -114,6 +114,7 @@ inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool cl
     float response=std::clamp(flutter(p),0.f,1.4f);
     float ax=std::clamp(wind.x*.11f+lag.x*23.f,-.55f,.55f)*response;
     float az=std::clamp((closeDrape?0.f:.12f)+wind.z*.13f+lag.z*29.f+std::max(0.f,lag.y)*19.f,-.42f,.65f)*response;
+    float lift=std::clamp(fall,0.f,1.f)*std::min(2.15f,2.45f*std::sqrt(response));
     float x=0,y=0,z=0;constexpr int steps=8;
     for(int i=0;i<steps;++i){
         float s=t*(i+.5f)/steps;
@@ -121,6 +122,7 @@ inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool cl
         float a=(ax*s+.085f*response*wave*s*s);
         float b=(az*s+.13f*response*std::cos(clock*1.65f-s*5.f+q.x*.23f)*s*s);
         if(closeDrape)b*=.85f;
+        b+=lift*std::sqrt(s);
         x+=std::sin(a);z+=std::sin(b)*std::cos(a);y+=1-std::cos(a)*std::cos(b);
     }
     float ds=length*t/steps;

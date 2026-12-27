@@ -19,11 +19,12 @@ inline constexpr Definition catalog[]={
  {"PLUMA OSCURA",Kind::Material,Rarity::Uncommon,0},{"PLUMA FENIX",Kind::Material,Rarity::Epic,0},{"EMBLEMA TIGRE",Kind::Talisman,Rarity::Rare,4},{"ESCAMA AZUL",Kind::Material,Rarity::Rare,0},{"HUEVO MISTERIOSO",Kind::Artifact,Rarity::Epic,0},
  {"LOTO CARMESI",Kind::Material,Rarity::Rare,0},{"PIEDRA VOLCANICA",Kind::Material,Rarity::Uncommon,0},{"RUBI CARMESI",Kind::Material,Rarity::Rare,0},{"PERLA LUNAR",Kind::Rune,Rarity::Epic,5},{"PIEDRA DE VIENTO",Kind::Rune,Rarity::Uncommon,2},
  {"CAMPANA SAGRADA",Kind::Artifact,Rarity::Rare,0},{"ESPEJO LUNAR",Kind::Artifact,Rarity::Epic,0},{"MASCARA KITSUNE",Kind::Talisman,Rarity::Epic,5},{"MASCARA ONI",Kind::Talisman,Rarity::Epic,5},{"RELOJ DEL TIEMPO",Kind::Artifact,Rarity::Legendary,0},
- {"COFRE MISTERIOSO",Kind::Artifact,Rarity::Rare,0},{"MAPA DEL VALLE",Kind::Quest,Rarity::Uncommon,0},{"NUDO SAKURA",Kind::Talisman,Rarity::Rare,3},{"SELLO LUNAR",Kind::Rune,Rarity::Legendary,7},{"CORAZON DEL COSMOS",Kind::Rune,Rarity::Mythic,10}
+ {"COFRE MISTERIOSO",Kind::Artifact,Rarity::Rare,0},{"MAPA DEL VALLE",Kind::Quest,Rarity::Uncommon,0},{"NUDO SAKURA",Kind::Talisman,Rarity::Rare,3},{"SELLO LUNAR",Kind::Rune,Rarity::Legendary,7},{"CORAZON DEL COSMOS",Kind::Rune,Rarity::Mythic,10},
+ {"MADERA",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0}
 };
-inline constexpr int Base=200,Count=50,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
+inline constexpr int Base=200,Count=50,CatalogCount=53,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
 inline constexpr int SlotCount=17; // ring, 8 runes, 8 talismans
-inline int index(int id){if(id>=Base&&id<Base+Count)return id-Base;if(id>=InstanceBase){int n=id-InstanceBase;if(n/Count>=1&&n/Count<=MaxSerial)return n%Count;}return -1;}
+inline int index(int id){if(id>=Base&&id<Base+CatalogCount)return id-Base;if(id>=InstanceBase){int n=id-InstanceBase;if(n/Count>=1&&n/Count<=MaxSerial)return n%Count;}return -1;}
 inline const Definition* get(int id){int n=index(id);return n<0?nullptr:&catalog[n];}
 inline bool unique(Kind k){return k==Kind::Ring||k==Kind::Rune||k==Kind::Talisman||k==Kind::Artifact;}
 inline bool valid(int id){auto d=get(id);return d&&d->kind!=Kind::Currency&&unique(d->kind)==(id>=InstanceBase);}
@@ -37,7 +38,7 @@ struct Inventory {
  int count(int id)const{auto i=stock.find(id);return i==stock.end()?0:i->second;}
  bool equipped(int id)const{return id&&std::find(worn.begin(),worn.end(),id)!=worn.end();}
  bool grant(int id,int n=1){
-  auto d=get(id);if(!d||id<Base||id>=Base+Count||n<=0||n>MaxStack)return false;
+  auto d=get(id);if(!d||id<Base||id>=Base+CatalogCount||n<=0||n>MaxStack)return false;
   if(d->kind==Kind::Currency){if(yen>1000000000-n)return false;yen+=n;return true;}
   if(unique(d->kind)){if(serial+n>MaxSerial||stock.size()+size_t(n)>10000)return false;for(int j=0;j<n;++j)stock[InstanceBase+serial++*Count+index(id)]=1;return true;}
   if(count(id)>MaxStack-n)return false;stock[id]+=n;return true;
@@ -64,7 +65,7 @@ struct UV {float x0,y0,x1,y1;};
 inline UV uv(int id){
  constexpr float xs[]={10,162,313,465,617,769,921,1073,1224,1376,1527};
  constexpr float ys[]={55,212,372,532,691,865};
- int n=index(id);if(n<0)return {};int x=n%10,y=n/10;
+ int n=index(id);if(n<0||n>=Count)return {};int x=n%10,y=n/10;
  return {(xs[x]+5)/1536.f,(ys[y]+5)/883.f,(xs[x+1]-5)/1536.f,(ys[y+1]-5)/883.f};
 }
 }

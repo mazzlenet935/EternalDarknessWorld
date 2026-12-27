@@ -33,7 +33,7 @@ inline std::vector<std::string> choices(const std::vector<std::string>& w,size_t
  if((c=="/status"||c=="/estado")&&n==2)return {"1","5","10","30","60","target"};
  if((c=="/status"||c=="/estado")&&n==3)return {"self","target"};
  if(c=="/wand"&&n==1)return {"on","off"};if(c=="/flyspeed"&&n==1)return {"1","5","10","20","30"};
- if(c=="/giveitem"&&n==1){std::vector<std::string> a;for(int i=1;i<=50;++i)a.push_back(std::to_string(i));return a;}if(c=="/giveitem"&&n==2)return {"1","5","10","25","99"};
+ if(c=="/giveitem"&&n==1){std::vector<std::string> a;for(int i=1;i<=(smoothCommands?53:50);++i)a.push_back(std::to_string(i));return a;}if(c=="/giveitem"&&n==2)return {"1","5","10","25","99"};
  return {};
 }
 inline std::vector<std::string> suggest(const std::string& line){

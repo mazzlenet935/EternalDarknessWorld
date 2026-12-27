@@ -140,6 +140,9 @@ int main(int argc,char** argv){
         auto jump=materials::capePoint(restHem,{}, {0,.04f,0},1,materials::get(8),true);
         auto fall=materials::capePoint(restHem,{}, {0,-.04f,0},1,materials::get(8),true);
         if(distance(jump,fall)<.15f)return 30;
+        auto raised=materials::capePoint(restHem,{}, {},1,materials::get(8),true,1.f);
+        auto quiet=materials::capePoint(restHem,{}, {},1,materials::get(8),true,0.f);
+        if(raised.y<quiet.y+3.f||distance(pinned,materials::capePoint(pinned,{}, {},1,materials::get(8),true,1.f))>.001f)return 53;
         // The cowl is a single smooth dome, with no repeated bumps in width.
         std::map<float,float> widths;
         for(auto& f:h)if(!f.channel&&f.bone==10)for(auto v:f.points){auto q=anatomy::rest(f.bone,v);widths[q.y]=std::max(widths[q.y],std::abs(q.x));}

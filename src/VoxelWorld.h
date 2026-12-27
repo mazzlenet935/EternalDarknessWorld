@@ -134,13 +134,17 @@ public:
     for(int cy=floorDiv(Top);cy>=floorDiv(Bottom);--cy){auto it=chunks.find({floorDiv(x),cy,floorDiv(z)});if(it==chunks.end()||!it->second.count)continue;for(int y=15;y>=0;--y){auto b=Block(it->second.cells[idx(local(x),y,local(z))]);if(b!=Air)return b;}}return Air;
  }
  float floorBelow(float x,float y,float z)const{
-    if(smooth)return surfaceField.floorBelow(x,y,z);
+    if(smooth){float floor=surfaceField.floorBelow(x,y,z);for(auto& b:dynamicBoxes)if(std::abs(x-b.x)<b.w*.5f&&std::abs(z-b.z)<b.d*.5f&&b.y+b.h<=y+.05f)floor=std::max(floor,b.y+b.h);return floor;}
     int bx=int(std::floor(x)),bz=int(std::floor(z));int mx=std::clamp(int((x-bx)*16),0,15),mz=std::clamp(int((z-bz)*16),0,15);
     for(int by=std::min(Top,int(std::floor(y)));by>=Bottom;--by){I p{bx,by,bz};if(!solid(get(p)))continue;auto m=matter.find(p);if(m==matter.end())return float(by+1);
        for(int my=15;my>=0;--my)if(m->second.test(idx(mx,my,mz)))return by+(my+1)/16.f;}return Bottom;
  }
  Hit ray(float x,float y,float z,float dx,float dy,float dz,float length=6,bool includeLiquids=true)const{
-    if(smooth){auto r=surfaceField.ray({x,y,z},{dx,dy,dz},length);if(!r.hit)return {};I p{int(std::floor(r.p.x)),int(std::floor(r.p.y)),int(std::floor(r.p.z))};return {p,p,{}, {},Grass,true};}
+    if(smooth){auto r=surfaceField.ray({x,y,z},{dx,dy,dz},length);float near=r.hit?surfaceworld::length(r.p-surfaceworld::Point{x,y,z}):length;bool hit=r.hit;
+      for(auto& b:dynamicBoxes){float lo=0,hi=near;float p[]={x,y,z},d[]={dx,dy,dz},mn[]={b.x-b.w*.5f,b.y,b.z-b.d*.5f},mx[]={b.x+b.w*.5f,b.y+b.h,b.z+b.d*.5f};bool valid=true;
+        for(int i=0;i<3;++i){if(std::abs(d[i])<.00001f){if(p[i]<mn[i]||p[i]>mx[i]){valid=false;break;}continue;}float a=(mn[i]-p[i])/d[i],c=(mx[i]-p[i])/d[i];if(a>c)std::swap(a,c);lo=std::max(lo,a);hi=std::min(hi,c);if(lo>hi){valid=false;break;}}
+        if(valid&&lo<near){near=lo;hit=true;}}
+      if(!hit)return {};I p{int(std::floor(x+dx*near)),int(std::floor(y+dy*near)),int(std::floor(z+dz*near))};return {p,p,{}, {},Grass,true};}
     // Exact grid traversal at microvoxel resolution; every crossing has a single face.
     float v[3]={x,y,z},d[3]={dx,dy,dz};int g[3],step[3];float next[3],delta[3];
     for(int i=0;i<3;++i){g[i]=int(std::floor(v[i]*Micro));step[i]=d[i]>=0?1:-1;

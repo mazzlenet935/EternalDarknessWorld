@@ -161,7 +161,7 @@ int main(int argc,char** argv){
      <<"p.png\tassets/library/particulas/FX-2026/p.png\t3\tready\t1x1\tfuego\n"
      <<"s.ogg\tassets/library/sonidos/FX-2026/s.ogg\t3\tready\t\tmagia\n"
      <<"r.png\tassets/fx-review/FX-2026/r.png\t3\treview_crop\t1x1\tmagia\n";}
-    c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"p.png").empty()||c.filter(library::Items,"").size()!=50)return 11;
+    c.refresh(tmp,identity);if(c.fxReady||!c.filter(library::Particles,"p.png").empty()||c.filter(library::Items,"").size()!=items::CatalogCount)return 11;
     auto p=c.folder(library::Particles)/"p.png";
     std::ofstream(p)<<"png";std::ofstream(tmp/"fx-v2.index")<<"particulas/p.png\n";
     c.refresh(tmp,identity);if(c.fxReady!=1||c.filter(library::Particles,"FX V2").size()!=1)return 12;
