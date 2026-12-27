@@ -60,6 +60,16 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body){
             q.points[i]=blank::add(v,blank::mul(normal,p.style==2?.024f:.014f));}
         out.push_back(q);
     }
+    // Raised collar, overlapping lapels and embroidered metal clasps.
+    if(p.fittedSlot==0&&p.style==2){
+        Builder b("LUNAR RELIEF");
+        for(float side:{-1.f,1.f}){
+            Vec a{side*1.4f,29.8f,-1.8f},m{side*2.1f,26.7f,-3.1f},d{0,21.3f,-2.9f};
+            b.rod(4,a,m,.24f,.32f,gold,6);b.rod(4,m,d,.32f,.19f,gold,6);
+        }
+        for(int j=0;j<3;++j){float y=25.f-j*1.25f;b.leaf(4,{0,y+.5f,-3.25f},{0,y,-3.45f},{0,y-.5f,-3.25f},.38f,gold);}
+        out.insert(out.end(),b.part.triangles.begin(),b.part.triangles.end());
+    }
     return out;
 }
 inline void append(identity::Catalog& c){
@@ -112,6 +122,40 @@ inline void append(identity::Catalog& c){
         b.rod(4,{-2.7f,29.2f,-1.9f},{2.7f,29.2f,-1.9f},.22f,.22f,gold);b.add(c,13);}
     for(int i=0;i<2;++i){Builder b(i==0?"CINTURON DE CUERO":"FAJA CEREMONIAL");b.rings(33,{{19.3f,4.05f,2.54f},{20.4f,4.05f,2.54f}},i==0?leather:wine,16,false);b.box(33,{0,19.85f,-2.68f},{1.5f,1.1f,.4f},gold);b.add(c,14);}
     for(int i=0;i<2;++i){Builder b(i==0?"COLLAR DE JADE":"AMULETO LUNAR");b.rod(4,{-1.7f,30.1f,-1.15f},{0,26.5f,-2.65f},.17f,.12f,gold);b.rod(4,{1.7f,30.1f,-1.15f},{0,26.5f,-2.65f},.17f,.12f,gold);b.leaf(4,{0,26.5f,-2.9f},{0,25.7f,-3.f},{0,24.9f,-2.9f},.65f,i==0?jade:silver);b.add(c,15);}
+    // Crimson Shadow: independently selectable leather and metal equipment.
+    {Builder b("SOMBRA CARMESI - PETO");
+        b.rings(4,{{20.4f,3.35f,2.55f},{22.1f,3.45f,2.65f},{25.4f,4.05f,3.15f},{28.2f,4.15f,2.65f},{29.4f,3.15f,2.15f}},ink,20,false);
+        for(float side:{-1.f,1.f}){
+            for(int j=0;j<3;++j){float y=22.4f+j*1.6f;
+                b.leaf(4,{side*.15f,y-.7f,-2.95f},{side*1.7f,y,-3.25f},{side*3.1f,y+.8f,-2.05f},.72f,leather);}
+            b.rod(4,{side*2.5f,29.f,-1.8f},{side*1.3f,21.f,-2.85f},.22f,.25f,wine,8);
+        }
+        for(int j=0;j<4;++j){float y=22.4f+j*1.35f;b.box(4,{0,y,-3.35f},{.75f,.35f,.26f},silver);}
+        b.add(c,0);}
+    c.parts[1].push_back(fitted("SOMBRA CARMESI - PANTALON",1,0,ink));
+    c.parts[2].push_back(fitted("SOMBRA CARMESI - BOTAS",2,2,ink));
+    {Builder b("SOMBRA CARMESI - HOMBRERAS");
+        for(float side:{-1.f,1.f}){int bone=side>0?15:21;
+            for(int j=0;j<3;++j){float y=29.5f-j*.85f,x=side*(4.3f+j*.35f);
+                b.rings(bone,{{y+.65f,1.55f,1.65f,x},{y,2.05f,2.05f,x},{y-.48f,1.85f,1.85f,x}},j==0?wine:ink,12,false);
+                b.rings(bone,{{y-.35f,1.91f,1.91f,x},{y-.5f,1.87f,1.87f,x}},silver,12,false);}
+        }b.add(c,10);}
+    {Builder b("SOMBRA CARMESI - BRAZALES");
+        for(float side:{-1.f,1.f}){int bone=side>0?16:22;float x=side*3.75f;
+            b.rings(bone,{{18.f,1.2f,1.25f,x},{20.2f,1.65f,1.65f,x},{22.4f,1.5f,1.5f,x}},wine,12,false);
+            for(float y:{18.3f,21.9f})b.rings(bone,{{y,1.67f,1.67f,x},{y+.32f,1.67f,1.67f,x}},ink,12,false);
+            b.leaf(bone,{x,18.4f,-1.65f},{x,20.4f,-1.85f},{x,22.1f,-1.55f},.65f,silver);
+        }b.add(c,10);}
+    {Builder b("SOMBRA CARMESI - CINTURON");
+        b.rings(33,{{19.2f,4.1f,2.65f},{20.4f,4.1f,2.65f}},wine,20,false);
+        b.box(33,{0,19.8f,-2.9f},{1.5f,1.1f,.48f},silver);
+        for(float side:{-1.f,1.f}){b.box(33,{side*3.3f,18.3f,-.8f},{1.65f,2.8f,1.8f},leather);b.box(33,{side*3.3f,19.3f,-1.1f},{1.8f,.8f,1.8f},wine);}
+        b.add(c,14);}
+    {Builder b("SOMBRA CARMESI - FALDON");
+        for(float side:{-1.f,1.f})for(int j=0;j<3;++j){float x=side*(1.6f+j*.8f);
+            b.leaf(33,{x,19.5f,-2.7f},{x*1.2f,15.5f,-3.1f},{x*1.3f,11.f+j,-2.8f},.68f,j==0?wine:ink);}
+        b.add(c,3);}
+
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }
