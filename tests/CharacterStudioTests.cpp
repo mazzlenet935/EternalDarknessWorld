@@ -3,6 +3,7 @@
 #include "OriginalParts.h"
 #include "RaceCatalog.h"
 #include "SecondaryMotion.h"
+#include "SurfaceDecals.h"
 #include <iostream>
 using namespace edw;
 int main(int argc,char** argv){
@@ -72,6 +73,49 @@ int main(int argc,char** argv){
     for(int i=0;i<42;++i)if(identity::oppositeBone(identity::oppositeBone(i))!=i)return 19;
     for(auto name:{"male.bin","female.bin"}){
         auto mesh=lowpoly::load(std::filesystem::path(argv[1]).parent_path()/"lowpoly"/name);
+        // Every catalog design projects onto actual skin triangles.
+        for(size_t slot=0;slot<7;++slot)for(size_t i=0;i<bank.faces[slot].size();++i){
+            creator::Layer layer{true,slot,i+1};
+            auto layout=surface::layout(mesh,layer);
+            if(surface::project(mesh,bank.faces[slot][i],slot,layout).empty())return 61;
+        }
+        for(int anchor=1;anchor<=6;++anchor)for(size_t slot:{0u,3u,4u,5u,6u})for(bool mirrored:{false,true}){
+            creator::Layer layer{true,slot,1,0,.06f,-.025f,.24f,1.25f,25.f};
+            layer.anchor=anchor;layer.mirror=mirrored;layer.ry=28;layer.rx=12;
+            auto layout=surface::layout(mesh,layer);
+            auto patch=surface::project(mesh,bank.faces[slot][0],slot,layout);
+            if(patch.empty())return 62;
+            // Test a moved and deformed pose, including a body scale and
+            // bend at the anchor. All artwork stays on the same skin surface.
+            appearance::Appearance look;look.body=std::string(name)=="female.bin"?1:0;
+            look.morph[appearance::Build]=1.18f;
+            blank::Pose pose{};pose[layout.bone].rotation={18,42,10};
+            auto matrices=appearance::transforms(pose,look);
+            for(auto& q:patch){
+                const auto& t=mesh[q.skin];if(!surface::contains(layout.bone,t.bone))return 63;
+                std::array<Vec,3> posed;
+                for(size_t j=0;j<3;++j){
+                    int joint=lowpoly::vertexBone(t.bone,t.joints[j]);
+                    Vec p=lowpoly::rebase(t.points[j],t.bone,joint);
+                    posed[j]=appearance::surfacePoint(matrices,joint,morphology::compose(joint,p,9,10),look);
+                }
+                auto points=surface::posed(q,posed,.001f);
+                for(size_t j=0;j<3;++j){
+                    Vec w=q.weights[j];
+                    if(w.x<-.0001f||w.y<-.0001f||w.z<-.0001f||std::abs(w.x+w.y+w.z-1.f)>.0001f)return 64;
+                    Vec delta=blank::sub(points[j],surface::interpolate(posed,w));
+                    if(std::abs(std::sqrt(lowpoly::dot(delta,delta))-.001f)>.00001f)return 65;
+                }
+            }
+        }
+        for(size_t i=0;i<bank.faces[0].size();++i)for(int side:{-1,1}){
+            creator::Layer layer{true,0,i+1};layer.side=side;
+            auto layout=surface::layout(mesh,layer,0,.5f);
+            if(surface::project(mesh,bank.faces[0][i],0,layout).empty())return 66;
+            auto iris=surface::project(mesh,bank.faces[1][0],1,layout,&bank.faces[0][i]);
+            if(iris.empty()!=identity::closedLid(i+1,side))return 67;
+        }
+        std::cout<<"All skin decals, six anchors, wrap, mirror and posed skin attachment passed\n";
         std::erase_if(mesh,[](const auto& t){return t.bone!=10;});
         for(auto& design:bank.faces[0]){
             auto left=identity::project(mesh,design,0,0,0,0,1,0,-1);

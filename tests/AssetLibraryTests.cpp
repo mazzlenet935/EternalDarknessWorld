@@ -36,7 +36,7 @@ int main(int argc,char** argv){
     for(size_t slot:{6u,7u})for(const auto& part:identity.parts[slot]){
         float peak=0;
         for(const auto& tri:part.triangles)for(Vec point:tri.points){
-            Vec q=motion.deform(point,tri.bone,slot,part.mpm,part.ysmTail!=0);
+            Vec q=motion.deform(point,tri.bone,slot,part.mpm,part.ysmTail!=0,part.alignedWing);
             if(!std::isfinite(q.x+q.y+q.z))return 85;
             auto d=blank::sub(q,point);
             peak=std::max(peak,lowpoly::dot(d,d));
@@ -44,6 +44,21 @@ int main(int argc,char** argv){
         if(peak<.000001f||peak>2.f){std::cerr<<"Invalid appendage motion: "<<part.name<<'\n';return 86;}
         ++animated;
     }
+    size_t repaired=0;
+    for(const auto& part:identity.parts[7])if(part.alignedWing){
+        ++repaired;
+        if(part.triangles.size()%2)return 87;
+        size_t half=part.triangles.size()/2;
+        for(size_t i=0;i<half;++i){
+            auto t=part.triangles[i];identity::reflect(t);
+            const auto& other=part.triangles[half+i];
+            for(size_t j=0;j<3;++j){
+                if(lowpoly::dot(blank::sub(t.points[j],other.points[j]),blank::sub(t.points[j],other.points[j]))>1.e-12f)return 88;
+            }
+        }
+    }
+    if(repaired!=4)return 89;
+    std::cout<<"Four imported wing pairs aligned and reflected\n";
     std::cout<<"Animated appendages: "<<animated<<" ("<<identity.parts[6].size()<<" tails, "<<identity.parts[7].size()<<" wings)\n";
     if(argc==3){
         auto count=[&](library::Category cat){return std::count_if(c.entries.begin(),c.entries.end(),[&](const auto& e){return e.category==cat&&e.origin=="FX V2";});};

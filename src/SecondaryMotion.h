@@ -149,7 +149,7 @@ struct Appendages {
             wing[i]=rotation({wh,sign*sweep+.52f*wt,-sign*flap+.40f*wt});
         }
     }
-    Vec deform(Vec p,int bone,size_t slot,bool mpm,bool ysm)const{
+    Vec deform(Vec p,int bone,size_t slot,bool mpm,bool ysm,bool alignedWing=false)const{
         const int rootBone=slot==6?33:4;
         Vec local=lowpoly::rebase(p,bone,rootBone);
         if(slot==6){
@@ -164,7 +164,7 @@ struct Appendages {
         }
         if(slot==7){
             int i=local.x>=0?1:0;
-            Vec pivot{i?.081f:-.081f,mpm?.006f:.175f,mpm?.097f:.206f};
+            Vec pivot{i?.081f:-.081f,alignedWing?.16f:mpm?.006f:.175f,alignedWing?.106f:mpm?.097f:.206f};
             Vec d=blank::sub(local,pivot);
             float r2=lowpoly::dot(d,d);
             // Keep the center seam and proximal wing roots stable, including

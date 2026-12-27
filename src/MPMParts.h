@@ -1,6 +1,27 @@
 #pragma once
 #include "Identity.h"
 namespace edw::mpm {
+// V68 simple wing planes have one incorrect rotation/translation origin.
+inline void alignWing(identity::Part& p){
+    if(p.name!="ANGEL"&&p.name!="HADA"&&p.name!="SEGADOR"&&p.name!="REPTIL")return;
+    std::vector<identity::Triangle> right;
+    for(const auto& t:p.triangles)
+        if(t.points[0].x+t.points[1].x+t.points[2].x<0)right.push_back(t);
+    if(right.empty())return;
+    float inner=-100,back=100;
+    for(const auto& t:right)for(Vec v:t.points){inner=std::max(inner,v.x);back=std::min(back,v.z);}
+    float y0=100,y1=-100;
+    for(const auto& t:right)for(Vec v:t.points)
+        if(v.x>=inner-.002f&&v.z<=back+.002f){y0=std::min(y0,v.y);y1=std::max(y1,v.y);}
+    if(y0>y1)return;
+    // Preserve the good half, move its inner edge onto the shoulder blade,
+    // then reflect its geometry and colors. IDs and the original bank remain unchanged.
+    Vec offset{-.081f-inner,.16f-.5f*(y0+y1),.106f-back};
+    for(auto& t:right)for(auto& v:t.points)v=blank::add(v,offset);
+    p.triangles=right;
+    for(auto t:right){identity::reflect(t);p.triangles.push_back(t);}
+    p.alignedWing=true;
+}
 // Append only after OriginalParts so legacy one-based layer IDs never move.
 inline void append(identity::Catalog& bank,const std::filesystem::path& path){
     identity::Reader r(path,"MPM1");
@@ -26,6 +47,7 @@ inline void append(identity::Catalog& bank,const std::filesystem::path& path){
             p.triangles.push_back({b,{v[0],v[1],v[2]},tint});
             p.triangles.push_back({b,{v[0],v[2],v[3]},tint});
         }
+        if(slot==7)alignWing(p);
         bank.parts[slot].push_back(std::move(p));
     }
     if(r.f.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected MPM data");
