@@ -20,7 +20,7 @@ inline constexpr Definition catalog[]={
  {"LOTO CARMESI",Kind::Material,Rarity::Rare,0},{"PIEDRA VOLCANICA",Kind::Material,Rarity::Uncommon,0},{"RUBI CARMESI",Kind::Material,Rarity::Rare,0},{"PERLA LUNAR",Kind::Rune,Rarity::Epic,5},{"PIEDRA DE VIENTO",Kind::Rune,Rarity::Uncommon,2},
  {"CAMPANA SAGRADA",Kind::Artifact,Rarity::Rare,0},{"ESPEJO LUNAR",Kind::Artifact,Rarity::Epic,0},{"MASCARA KITSUNE",Kind::Talisman,Rarity::Epic,5},{"MASCARA ONI",Kind::Talisman,Rarity::Epic,5},{"RELOJ DEL TIEMPO",Kind::Artifact,Rarity::Legendary,0},
  {"COFRE MISTERIOSO",Kind::Artifact,Rarity::Rare,0},{"MAPA DEL VALLE",Kind::Quest,Rarity::Uncommon,0},{"NUDO SAKURA",Kind::Talisman,Rarity::Rare,3},{"SELLO LUNAR",Kind::Rune,Rarity::Legendary,7},{"CORAZON DEL COSMOS",Kind::Rune,Rarity::Mythic,10},
- {"MADERA",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0}
+ {"TRONCO",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0}
 };
 inline constexpr int Base=200,Count=50,CatalogCount=53,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
 inline constexpr int SlotCount=17; // ring, 8 runes, 8 talismans
