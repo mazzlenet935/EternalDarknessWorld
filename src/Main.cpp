@@ -369,6 +369,7 @@ struct AvatarCache{
  adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
  std::array<adaptive::Plan<identity::Triangle>,identity::partSlots> partPlans;
  std::array<cloth::Patch,identity::partSlots> clothPatches;
+ construction::Hood hood;
  struct Occluder{size_t owner,slot;int priority;adaptive::Volume volume;};
  std::vector<Occluder> occluders;
  size_t geometryEpoch=0;
@@ -440,6 +441,23 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         motionFrame.flying=!preview&&w.flying;
         motionFrame.airborne=!preview&&!w.grounded;
         dynamics.update(motionFrame,identityClock);
+        bool wearingHood=false;
+        if(identityCatalog){
+            if(identityLook.part[8])wearingHood=original::hood(identityCatalog->parts[8][identityLook.part[8]-1],8);
+            if(extra)for(auto& l:extra->layers)if(!l.face&&l.slot==8&&l.choice&&!l.anchor)
+                wearingHood|=original::hood(identityCatalog->parts[8][l.choice-1],8);
+        }
+        // A shared wind gust is infrequent; landing and rapid movement also
+        // release the hood. Preview uses the same state at full detail.
+        float gust=std::pow(std::max(0.f,std::sin(clock*.31f+p.x*.12f)),24.f)*5.8f;
+        cache.hood.step(identityClock,motionFrame.torso,motionFrame.airborne?1.f:0.f,1.5f+gust,wearingHood);
+        if(wearingHood&&cache.hood.handWeight()>0&&!first){
+            int hand=leftItem==adventure::Empty?17:23,upper=hand==17?15:21,lower=upper+1;
+            float side=hand==17?1.f:-1.f;
+            Vec target=construction::hoodFold({side*2.5f,36.f,1.8f},cache.hood.angle);
+            Vec destination=blank::point(matrices[4],appearance::deform(target,look));
+            procedural::reachArm(matrices,look,upper,lower,hand,destination,cache.hood.handWeight(),side);
+        }
         secondary::HairContacts contact;
         contact.fit(matrices,look,extra?extra->glutes:0);
         if(extra){
@@ -449,7 +467,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(int i:{2,3,4})contact.bounds[i].r+=.025f*(fat+muscle);
         }
         // Shared world-space wind field, sampled continuously in time and space.
-        Vec windWorld{1.5f+.8f*std::sin(clock*.71f+p.z*.13f),.12f*std::sin(clock*1.3f),.7f*std::cos(clock*.49f+p.x*.17f)};
+        Vec windWorld{1.5f+gust+.8f*std::sin(clock*.71f+p.z*.13f),.12f*std::sin(clock*1.3f),.7f*std::cos(clock*.49f+p.x*.17f)};
         Vec windLocal{windWorld.x*std::cos(yaw)-windWorld.z*std::sin(yaw),windWorld.y,windWorld.x*std::sin(yaw)+windWorld.z*std::cos(yaw)};
         auto windFlex=[&](Vec q,float weight,float mass){return blank::add(q,blank::mul(windLocal,.012f*weight/std::max(.1f,mass)));};
         bool chestLocked=false,glutesLocked=false;
@@ -565,16 +583,18 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                    (slot==1&&e.slot==2&&rest.y<original::bootTop(*e.part)+.3f))return local;
             }
             const auto& motionProfile=(slot==3&&original::heraldic(item))?materials::get(4):profile;
+            if(slot==1||slot==3){construction::Waist waist{wearsBelt};weight*=waist.mobility(rest.y);}
+            if(original::hood(item,slot))return local; // separate sewn cowl simulation
             Vec d=blank::add(blank::mul(dynamics.clothLag,motionProfile.flexibility),blank::mul(windLocal,.0035f*materials::flutter(motionProfile)));
             d.y-=.0025f;
             float maxMove=item.fittedSlot>=0?.008f:.028f;
             maxMove*=std::max(.15f,motionProfile.flexibility);
             if(slot==13){maxMove=.065f;d=blank::add(d,{.007f*std::sin(clock*2.0f+rest.y*.24f),0,.013f*std::cos(clock*1.7f+rest.y*.31f)});}
-            if(slot==3){maxMove=original::heraldic(item)?.035f:.075f;
-                d=blank::add(blank::mul(dynamics.clothLag,original::heraldic(item)?.65f:1.15f),blank::mul(windLocal,.006f*materials::flutter(motionProfile)));
+            if(slot==3){maxMove=original::heraldic(item)?.012f:.025f;
+                d=blank::add(blank::mul(dynamics.clothLag,original::heraldic(item)?.22f:.42f),blank::mul(windLocal,.006f*materials::flutter(motionProfile)));
                 // A falling cloth billows radially and remains pinned at waist.
                 Vec radial=lowpoly::unit(Vec{rest.x,0,rest.z});
-                d=blank::add(d,blank::mul(radial,std::max(0.f,dynamics.clothLag.y)*.40f));
+                d=blank::add(d,blank::mul(radial,std::max(0.f,dynamics.clothLag.y)*.12f));
             }
             // Fitted cloth cannot move inward through its shared skin shell.
             if(lowpoly::dot(shellOffset,shellOffset)>1.e-8f){
@@ -639,6 +659,23 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             int leg=j?39:36;float side=j?-1.f:1.f;
             limbs[j]={at(leg,{side*1.85f,17.5f,0}),at(leg,{side*1.85f,10,0}),at(leg+1,{side*1.85f,4,0})};
         }
+        auto hoodContact=[&](const identity::Part& item,size_t slot,Vec bind,Vec q){
+            if(!original::hood(item,slot)||bind.y<30.f)return q;
+            float a=cache.hood.angle;
+            if(a<.001f)return q;
+            Vec fold=construction::hoodFold(bind,a);
+            Vec moved=at(4,fold);
+            float seam=anatomy::ease((bind.y-30.f)/2.5f);
+            // Blend into the collar rather than detaching the entire hood.
+            auto result=blank::mix(q,moved,seam*anatomy::ease(a/.55f));
+            // Keep the folding shell outside the head and upper torso.
+            for(int i:{0,1,2,6}){const auto& b=contact.bounds[i];
+                Vec d=blank::sub(result,b.a);d=blank::sub(d,blank::mul(b.axis,std::clamp(lowpoly::dot(d,b.axis)*b.inv,0.f,1.f)));
+                float len=cloth::length(d),r=b.r+.025f;
+                if(len<r&&seam>.05f)result=blank::add(result,blank::mul(len>.001f?blank::mul(d,1.f/len):rear,(r-len)*seam));
+            }
+            return result;
+        };
         auto garmentContact=[&](const identity::Part& item,size_t slot,int bone,Vec local,Vec q){
             Vec rest=anatomy::rest(bone,local);
             if(slot==13&&!item.mpm&&rest.z>.25f){
@@ -673,9 +710,22 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 float w=anatomy::ease((17.5f-rest.y)/3.f);
                 if(w<=0)return corrected;
                 Vec safe=corrected;
+                // Resolve toward the exterior of the original angular sector;
+                // never push a panel across the opposite thigh or invert it.
+                Vec local=drapeFrame.toLocal(corrected);
+                float angle=std::atan2(rest.x,rest.z);
+                Vec radial=lowpoly::unit(blank::sub(drapeFrame.toWorld({std::sin(angle),local.y,std::cos(angle)}),drapeFrame.toWorld({0,local.y,0})));
                 for(int pass=0;pass<2;++pass)for(auto& limb:limbs){
-                    safe=capsule(safe,limb.upper,limb.knee,hasLegArmor?.126f:.108f,false);
-                    safe=capsule(safe,limb.knee,limb.ankle,.105f,false);
+                    for(int segment=0;segment<2;++segment){
+                        Vec a=segment?limb.knee:limb.upper,b=segment?limb.ankle:limb.knee;
+                        auto axis=blank::sub(b,a);auto d=blank::sub(safe,a);
+                        d=blank::sub(d,blank::mul(axis,std::clamp(lowpoly::dot(d,axis)/std::max(1.e-6f,lowpoly::dot(axis,axis)),0.f,1.f)));
+                        float radius=segment?.105f:(hasLegArmor?.126f:.108f);
+                        float l2=lowpoly::dot(d,d);
+                        if(l2<radius*radius){float k=lowpoly::dot(d,radial);
+                            safe=blank::add(safe,blank::mul(radial,std::max(0.f,-k+std::sqrt(std::max(0.f,k*k+radius*radius-l2)))));
+                        }
+                    }
                 }
                 return blank::mix(corrected,safe,w);
             }
@@ -767,6 +817,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(!patch.ready||!patch.valid()||(slot==13&&bind.z<.45f))return q;
             auto offset=patch.displacement(bind);
             if(cloth::length(offset)<.0001f)return q;
+            if(slot==3){
+                auto local=drapeFrame.toLocal(toAvatar(q));
+                auto changed=drapeFrame.toLocal(toAvatar(blank::add(q,offset)));
+                float angle=std::atan2(local.x,local.z),a=std::atan2(changed.x,changed.z);
+                a=angle+std::clamp(std::remainder(a-angle,2*original::pi),-.07f,.07f);
+                float r=std::clamp(std::hypot(changed.x,changed.z),std::hypot(local.x,local.z)-.12f,std::hypot(local.x,local.z)+.40f);
+                changed={r*std::sin(a),local.y+std::clamp(changed.y-local.y,-.22f,.12f),r*std::cos(a)};
+                auto safe=worldPoint(garmentContact(item,slot,33,original::local(33,bind),drapeFrame.toWorld(changed)));
+                if(clothSolid(safe)&&!clothSolid(q))safe=cloth::sweep(q,safe,clothSolid).p;
+                return safe;
+            }
             auto moved=patchContact(item,slot,bind,blank::add(q,offset));
             if(clothSolid(moved))moved=cloth::sweep(q,moved,clothSolid).p;
             return moved;
@@ -941,7 +1002,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             local=blank::add((i==3&&!part.mpm)?base:deformPart(joint,base,i==4,i<4||(identity::armor(part)&&i!=13)||(i==13&&original::umbral(part)),identity::armor(part)|| (i==13&&original::umbral(part))),t.shellOffset[index]);
                             local=clothFlex(part,i,joint,base,local,0,t.shellOffset[index]);}
                         Vec q=((i<4||(identity::armor(part)&&i!=13)||(i==13&&original::umbral(part)&&anatomy::rest(joint,local).y>26.f))&&!part.replacesLegs&&!(i==3&&!part.mpm)?appearance::surfacePoint:appearance::point)(matrices,joint,local,look);
-                        auto posed=worldPoint(i==4&&joint==10?contact.resolve(q,local):garmentContact(part,i,joint,local,q));
+                        auto posed=worldPoint(i==4&&joint==10?contact.resolve(q,local):hoodContact(part,i,anatomy::rest(t.bone,t.points[index]),garmentContact(part,i,joint,local,q)));
                         return applyCloth(clothPatch,part,i,anatomy::rest(t.bone,t.points[index]),posed);
                     };
                     std::array<Vec,3> points;
@@ -1158,6 +1219,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13)||(l.slot==13&&original::umbral(layerPart)&&anatomy::rest(joint,point).y>26.f))&&!l.anchor&&!(l.slot==3&&!layerPart.mpm)?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
                             if(!l.anchor&&!l.face&&l.slot==4&&t.bone==10)mapped=contact.resolve(mapped,point);
                             if(!l.face&&!l.anchor&&!legModel)mapped=garmentContact(identityCatalog->parts[l.slot][l.choice-1],l.slot,joint,point,mapped);
+                            if(standard&&!l.face)mapped=hoodContact(layerPart,l.slot,anatomy::rest(t.bone,t.points[q]),mapped);
                             remember(applyCloth(stored.clothPatch,layerPart,l.slot,anatomy::rest(t.bone,t.points[q]),worldPoint(mapped)));
                         }
                         const auto& part=identityCatalog->parts[l.slot][l.choice-1];
@@ -3466,7 +3528,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.63 Cloth Dynamics",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.64 Tailored Dynamics",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);

@@ -170,8 +170,32 @@ int main(int argc,char** argv){
         float maxLag=0;for(auto& n:cp.nodes)if(!n.pin)maxLag=std::max(maxLag,distance(n.pos,n.target));
         if(maxLag<.005f||maxLag>.36f)return 41;
         for(auto& e:cp.links)if(e.rest>.025f&&distance(cp.nodes[e.a].pos,cp.nodes[e.b].pos)>e.rest*1.65f)return 42;
+        // Fast vertical acceleration cannot bring the hem up through the waist.
+        sp.step(0,target,passthrough,clear);
+        for(int tick=1;tick<120;++tick){
+            auto jumping=[&](Vec p){auto q=target(p);q.y+=1.8f*std::sin(tick*.055f);q.x+=.3f*std::sin(tick*.04f);return q;};
+            sp.step(tick/60.f,jumping,passthrough,clear);
+            for(auto& n:sp.nodes)if(distance(n.pos,n.target)>.065f)return 43;
+        }
+        auto trouser=original::fit(part(1,"PANTALON LIENZO"),body);
+        if(std::count_if(trouser.begin(),trouser.end(),[](auto& t){return t.materialPreset==4;})<36)return 44;
+        for(auto slot:{3,13,14}){
+            const auto& g=part(slot,slot==3?"FALDA CORTA":slot==13?"CAPA DE VIAJERO":"CINTURON DE CUERO");
+            if(g.fittedSlot!=slot||original::fit(g,body).empty())return 45;
+        }
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
+    construction::Hood hood;
+    for(int i=0;i<180&&!hood.down;++i)hood.step(i/60.f,{},0,8.f,true);
+    if(!hood.down)return 46;
+    float now=hood.time;
+    while(hood.angle<1.95f){now+=1.f/60.f;hood.step(now,{},0,0,true);}
+    for(int i=0;i<170;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);}
+    if(hood.restoring)return 47;
+    bool reached=false;
+    for(int i=0;i<100;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);reached|=hood.handWeight()>.5f;}
+    if(!reached||hood.down||hood.restoring||hood.angle>.02f)return 48;
+    if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);
     std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].secondaryMaterial!=11)return 14;
     std::cout<<"Material catalog, rigid presets, silk/leather response, pinned cape and new material IDs passed\n";

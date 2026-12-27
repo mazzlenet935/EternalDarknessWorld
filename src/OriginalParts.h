@@ -251,6 +251,19 @@ inline materials::DrapeProfile drapeProfile(const lowpoly::Mesh& body,const appe
     }
     return d;
 }
+// A belt passes through a hollow bridge sewn at both ends, not a
+// solid block across the waist. Loops follow the same pelvis as the garment.
+inline void beltLoops(Builder& b,float rx,float rz,float y,Vec color){
+    for(int i=0;i<6;++i){
+        float a=(i+.5f)*2*pi/6;
+        auto pt=[&](float side,float dy,float lift){return Vec{(rx+lift)*std::sin(a+side),y+dy,(rz+lift)*std::cos(a+side)};};
+        size_t start=b.part.triangles.size();
+        auto band=[&](float y0,float y1,float a0,float a1){b.quad(33,pt(-.065f,y0,a0),pt(.065f,y0,a0),pt(.065f,y1,a1),pt(-.065f,y1,a1),color);};
+        band(-.76f,-.48f,.02f,.40f);band(-.48f,.48f,.40f,.40f);band(.48f,.76f,.40f,.02f);
+        for(size_t j=start;j<b.part.triangles.size();++j)b.part.triangles[j].materialPreset=4;
+    }
+}
+inline bool hood(const Part& p,size_t slot){return slot==8&&!p.mpm&&p.name.find("CAPUCHA")!=std::string::npos;}
 inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
     auto shape=skirtShape(body,under);
     Vec trim=umbral(p)?Vec{.68f,.53f,.32f}:Vec{.34f,.38f,.43f};
@@ -290,6 +303,7 @@ inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under
             quad(panel(x,t-.018f,.025f),panel(y,t-.018f,.025f),panel(y,t,.025f),panel(x,t,.025f),trim,1);
         }
     }
+    beltLoops(b,shape.wx,shape.wz,19.65f,trim);
 }
 inline void umbralMask(Builder& b,const lowpoly::Mesh& body){
     for(auto& t:body)if(t.bone==10){
@@ -420,18 +434,22 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t){
     }
     if(p.fittedSlot==3&&heraldic(p))return false;
     if(p.fittedSlot==15&&heraldic(p))return b==7&&y<31.2f;
+    if(p.fittedSlot==14&&!p.triangles.empty())return false;
     if(p.fittedSlot==14)return is({4,33})&&y>19.25f&&y<20.6f;
     return false;
 }
 inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
-    if(p.mpm||p.replacesLegs)return 0;
+    if(p.replacesLegs)return 0;
+    if(p.mpm)return slot==0||slot==1?.14f:slot==3||slot==13?.25f:0.f;
     if(slot==13&&heraldic(p))return anatomy::ease((28.f-rest.y)/10.f);
     if(slot==3&&heraldic(p))return .60f*anatomy::ease((19.6f-rest.y)/5.f);
     if(identity::armor(p))return 0;
     if(p.fittedSlot==0&&p.style==2)return .72f*anatomy::ease((std::abs(rest.x)-2.7f)/1.25f)*anatomy::band(rest.y,20.7f,3.3f);
-    if(slot==0)return .32f*anatomy::band(rest.y,20.8f,2.2f)+.25f*anatomy::band(rest.y,19.5f,1.9f)*anatomy::ease((std::abs(rest.x)-2.5f)/1.2f);
+    if(slot==0)return .32f*anatomy::band(rest.y,20.8f,2.2f)+.25f*anatomy::band(rest.y,19.5f,1.9f)*anatomy::ease((std::abs(rest.x)-2.5f)/1.2f)+.16f*anatomy::ease((std::abs(rest.x)-3.f)/2.f);
     if(p.fittedSlot==1&&p.style==2)return .68f*anatomy::band(rest.y,12.f,7.8f)*anatomy::ease((std::abs(rest.x)-.24f)/.8f);
-    if(slot==1)return .24f*anatomy::band(rest.y,8.f,5.5f);
+    if(slot==1)return .32f*anatomy::band(rest.y,10.f,8.f);
+    if(slot==2||slot==10)return .10f;
+    if(hood(p,slot))return .12f*anatomy::ease((rest.y-30.f)/5.f);
     if(slot==3)return anatomy::ease((19.f-rest.y)/7.f);
     if(slot==13)return anatomy::ease((28.f-rest.y)/8.f);
     return 0;
@@ -512,6 +530,23 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     if(p.fittedSlot<0)return out;
     bool armored=identity::armor(p), forged=heraldic(p), lunar=p.fittedSlot==0&&p.style==2&&!p.materialPrimary;
     Builder raised("RAISED DETAILS");
+    // Scale authored loose garments against actual body geometry before
+    // applying the user's morphs / rig. Preserve silhouettes and material IDs.
+    if(!forged&&(p.fittedSlot==3||p.fittedSlot==13||p.fittedSlot==14)&&!p.triangles.empty()){
+        auto shape=skirtShape(body,under);
+        float shoulders=3.4f,back=2.0f;
+        for(auto& t:body)if(t.bone==4||t.bone==15||t.bone==21)for(auto v:t.points){
+            auto q=anatomy::rest(t.bone,v);if(q.y>26.f&&q.y<30.f){shoulders=std::max(shoulders,std::abs(q.x));back=std::max(back,q.z);}
+        }
+        auto mapped=[&](int bone,Vec v){auto q=anatomy::rest(bone,v);
+            if(p.fittedSlot==13){q.x*=shoulders/4.2f;q.z+=back-2.0f;}
+            else{q.x*=shape.wx/3.9f;q.z*=shape.wz/2.4f;}
+            return local(bone,q);
+        };
+        out=p.triangles;for(auto& t:out){for(auto& v:t.points)v=mapped(t.bone,v);if(t.rigidDetail)t.detailAnchor=mapped(t.bone,t.detailAnchor);}
+        return out;
+    }
+    if(hood(p,8)&&p.fittedSlot==8&&!umbral(p)){umbralHood(raised,p,body);return raised.part.triangles;}
     if(p.fittedSlot==13&&umbral(p)){umbralCape(raised,p,body,under,skirt);return raised.part.triangles;}
     if(p.fittedSlot==2){footwear(raised,p,body,under);return raised.part.triangles;}
     if(p.fittedSlot==3&&forged){faulds(raised,p,body,under);return raised.part.triangles;}
@@ -647,6 +682,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
+    if(p.fittedSlot==1&&!armored){auto shape=skirtShape(body,under);beltLoops(raised,shape.wx-.16f,shape.wz-.16f,19.65f,p.garmentColor);}
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
@@ -682,6 +718,7 @@ inline Fabric fabric(const Part& p,const Triangle& t,int primary=0,int secondary
     if(p.fittedSlot==0&&p.style==2&&!identity::armor(p))return t.channel?Metal:Silk;
     if(p.fittedSlot==1&&p.style==2&&!identity::armor(p))return t.channel?Suede:Silk;
     if(identity::armor(p))return t.color.z>.4f?Metal:BlackLeather;
+    if(p.name.starts_with("FALDA"))return t.channel?fabricPreset(10):fabricPreset(8);
     if(!p.mpm&&p.fittedSlot==2)return t.channel?BrownLeather:BlackLeather;
     if(!p.mpm&&p.fittedSlot>=0)return t.channel?BrownLeather:Linen;
     return Plain;
@@ -703,7 +740,7 @@ inline void append(identity::Catalog& c){
             auto ring=[&](float t){return Builder::Ring{20.1f+(bottom-20.1f)*t,3.9f+(.9f+i*.55f)*t,2.4f+(1.f+i*.25f)*t};};
             b.rings(33,{ring(k/10.f),ring((k+1)/10.f)},co,24,false);
         }
-        b.rings(33,{{19.6f,4.0f,2.5f},{20.5f,3.9f,2.4f}},gold,16,false);b.add(c,3);}
+        b.rings(33,{{19.6f,4.0f,2.5f},{20.5f,3.9f,2.4f}},gold,16,false);beltLoops(b,4.f,2.5f,20.f,co);b.part.fittedSlot=3;b.part.garmentColor=co;b.add(c,3);}
     // Ears, all attached to the head.
     for(int i=0;i<3;++i){Builder b(i==0?"OREJAS GATO":i==1?"OREJAS ZORRO":"OREJAS CONEJO");float h=i==0?4.f:i==1?5.3f:8.f;Vec co=i==0?ink:i==1?fur:ivory;
         for(float s:{-1.f,1.f}){Vec a{s*.9f,36.3f,.2f},d{s*(i==2?2.6f:4.4f),37.2f+h,.6f},m{s*2.5f,37.7f+h*.29f,.15f};
@@ -725,7 +762,7 @@ inline void append(identity::Catalog& c){
     {Builder b("SOMBRERO DE MAGO");b.rings(10,{{37.1f,5.3f,5.3f},{37.6f,5.3f,5.3f}},ink,20);b.rings(10,{{37.5f,3.5f,3.5f},{40.6f,2.8f,2.8f},{44.f,1.1f,1.1f,.9f},{46.5f,.05f,.05f,2.f}},wine,16);b.rings(10,{{38.1f,3.5f,3.5f},{38.8f,3.35f,3.35f}},gold,16,false);b.add(c,8);}
     {Builder b("SOMBRERO ANCHO");b.rings(10,{{37.2f,6.2f,5.7f},{37.7f,6.2f,5.7f}},ink,24);b.rings(10,{{37.5f,3.6f,3.6f},{40.5f,3.25f,3.2f}},wine,16);b.rings(10,{{38.0f,3.6f,3.6f},{38.55f,3.55f,3.55f}},gold,16,false);b.add(c,8);}
     {Builder b("CAPUCHA DE MONJE");b.rings(10,{{31.8f,3.75f,3.5f,0,.9f},{34.5f,3.85f,3.4f,0,.8f},{37.8f,3.6f,3.3f,0,.5f},{39.5f,1.1f,1.2f,0,.7f}},ink,14,false); // cut front opening
-        b.part.triangles.erase(std::remove_if(b.part.triangles.begin(),b.part.triangles.end(),[](const Triangle& t){return (t.points[0].z+t.points[1].z+t.points[2].z)/3<-.085f&&(t.points[0].y+t.points[1].y+t.points[2].y)/3<.40f;}),b.part.triangles.end());b.add(c,8);}
+        b.part.triangles.erase(std::remove_if(b.part.triangles.begin(),b.part.triangles.end(),[](const Triangle& t){return (t.points[0].z+t.points[1].z+t.points[2].z)/3<-.085f&&(t.points[0].y+t.points[1].y+t.points[2].y)/3<.40f;}),b.part.triangles.end());b.part.fittedSlot=8;b.part.garmentColor=ink;b.add(c,8);}
     {Builder b("CUERNOS DE JADE");for(float s:{-1.f,1.f}){Vec a{s*2.f,36.8f,0},d{s*3.8f,40.f,1.f},e{s*3.2f,43.0f,1.2f};b.rod(10,a,d,1.15f,.68f,jade);b.rod(10,d,e,.68f,.04f,gold);}b.add(c,9);}
     {Builder b("DIADEMA LUNAR");b.rings(10,{{35.8f,3.45f,3.8f},{36.45f,3.45f,3.8f}},gold,16,false);b.leaf(10,{0,35.2f,-3.88f},{0,36.7f,-4.0f},{0,38.2f,-3.8f},.66f,jade);b.add(c,9);}
     {Builder b("PASADOR FLORAL");b.rod(10,{1.f,37.5f,-1.0f},{4.9f,38.8f,-1.3f},.17f,.17f,gold);for(int i=0;i<5;++i){float t=2*pi*i/5;b.leaf(10,{3.9f,38.3f,-1.5f},{3.9f+.75f*std::cos(t),38.3f+.75f*std::sin(t),-1.7f},{3.9f+1.4f*std::cos(t),38.3f+1.4f*std::sin(t),-1.5f},.42f,pink);}b.add(c,9);}
@@ -743,8 +780,8 @@ inline void append(identity::Catalog& c){
         b.rod(bone,blank::mix(a,d,.17f),blank::mix(a,d,.25f),.75f,.60f,leather,12);if(i==1)b.rod(bone,blank::mix(a,d,.91f),d,.42f,.42f,gold);for(size_t j=woodEnd;j<b.part.triangles.size();++j)b.part.triangles[j].materialPreset=9;b.add(c,12);}
     for(int i=0;i<3;++i){Builder b(i==0?"CAPA DE VIAJERO":i==1?"CAPA LUNAR":"MANTO CEREMONIAL");Vec co=i==0?jade:i==1?ink:wine;b.part.materialPrimary=i==1?1:8;float low=i==2?9.f:i==1?15.f:19.f;
         for(int j=0;j<10;++j){float x=-1.f+j*.2f,x2=x+.2f;auto pt=[&](float u,float t){return Vec{u*(3.4f+t*2.1f),29.1f-(29.1f-low)*t,2.8f+t*2.7f+.22f*std::cos(u*5*pi)};};for(int row=0;row<16;++row){float t=row/16.f,d=(row+1)/16.f;b.quad(4,pt(x,t),pt(x2,t),pt(x2,d),pt(x,d),row==15?gold:co);}}
-        b.rod(4,{-2.7f,29.2f,-1.9f},{2.7f,29.2f,-1.9f},.22f,.22f,gold);b.add(c,13);}
-    for(int i=0;i<2;++i){Builder b(i==0?"CINTURON DE CUERO":"FAJA CEREMONIAL");b.rings(33,{{19.3f,4.05f,2.54f},{20.4f,4.05f,2.54f}},i==0?leather:wine,16,false);b.box(33,{0,19.85f,-2.68f},{1.5f,1.1f,.4f},gold);b.add(c,14);}
+        b.rod(4,{-2.7f,29.2f,-1.9f},{2.7f,29.2f,-1.9f},.22f,.22f,gold);b.part.fittedSlot=13;b.part.garmentColor=co;b.add(c,13);}
+    for(int i=0;i<2;++i){Builder b(i==0?"CINTURON DE CUERO":"FAJA CEREMONIAL");b.rings(33,{{19.3f,4.05f,2.54f},{20.4f,4.05f,2.54f}},i==0?leather:wine,16,false);b.box(33,{0,19.85f,-2.68f},{1.5f,1.1f,.4f},gold);b.part.fittedSlot=14;b.part.garmentColor=i==0?leather:wine;b.add(c,14);}
     for(int i=0;i<2;++i){Builder b(i==0?"COLLAR DE JADE":"AMULETO LUNAR");b.part.materialPrimary=10;b.part.materialSecondary=i==0?15:12;
         auto chain=[](float a){float front=std::max(0.f,-std::cos(a));return Vec{1.55f*std::sin(a),30.0f-3.55f*front*front,1.50f*std::cos(a)-1.25f*front*front};};
         for(int j=0;j<40;++j){float a=2*pi*j/40,d=2*pi*(j+1)/40;b.rod(4,chain(a),chain(d),.085f,.085f,gold,6);}

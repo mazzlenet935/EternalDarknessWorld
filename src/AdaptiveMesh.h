@@ -37,7 +37,7 @@ inline bool coveredBy(const Equipped& e,const lowpoly::Triangle& t){
     return e.part&&skinnedCover(*e.part)&&onSide(e,t)&&original::covers(*e.part,t);
 }
 inline bool staticRigid(const identity::Part& p,size_t slot){
-    return p.fittedSlot<0&&!p.mpm&&!p.replacesLegs&&!original::necklace(p)&&
+    return p.fittedSlot<0&&!p.mpm&&!p.replacesLegs&&!original::necklace(p)&&!original::hood(p,slot)&&
         slot!=3&&slot!=4&&slot!=6&&slot!=7&&slot!=13&&slot>=5;
 }
 inline bool restrainsChest(const identity::Part& p,size_t slot){return identity::armor(p)&&slot==0;}

@@ -108,6 +108,20 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
     k=pivot(m,knee,a);f=pivot(m,foot,a);orient(m,knee,k,blank::sub(f,k),blank::sub(solvedF,k),weight);
     f=pivot(m,foot,a);orient(m,foot,f,blank::vector(m[foot],{0,1,0}),{0,1,0},weight);
 }
+inline void reachArm(lowpoly::Matrices& m,const appearance::Appearance& a,int upper,int lower,int hand,Vec target,float weight,float side){
+    Vec h=pivot(m,upper,a),k=pivot(m,lower,a),f=pivot(m,hand,a);
+    float l1=length(blank::sub(k,h)),l2=length(blank::sub(f,k));
+    if(l1<.03f||l2<.03f)return;
+    Vec dir=unit(blank::sub(target,h));
+    float d=std::clamp(length(blank::sub(target,h)),std::abs(l1-l2)+.01f,(l1+l2)*.998f);
+    Vec pole={side,0,-.25f};pole=unit(blank::sub(pole,blank::mul(dir,dot(pole,dir))),{0,0,-1});
+    float along=(l1*l1+d*d-l2*l2)/(2*d),bend=std::sqrt(std::max(0.f,l1*l1-along*along));
+    Vec elbow=blank::add(h,blank::add(blank::mul(dir,along),blank::mul(pole,bend)));
+    Vec wrist=blank::add(h,blank::mul(dir,d));
+    orient(m,upper,h,blank::sub(k,h),blank::sub(elbow,h),weight);
+    k=pivot(m,lower,a);f=pivot(m,hand,a);orient(m,lower,k,blank::sub(f,k),blank::sub(wrist,k),weight);
+    f=pivot(m,hand,a);orient(m,hand,f,blank::vector(m[hand],{0,-1,0}),blank::sub(target,f),weight*.65f);
+}
 inline const identity::Motion* findMotion(const identity::Catalog* bank,const std::string& name){
     if(bank)for(auto& m:bank->motions)if(m.name==name)return &m;return nullptr;
 }
