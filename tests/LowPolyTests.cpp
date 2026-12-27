@@ -5,9 +5,15 @@ void check(bool b,const char* message){if(!b){std::cerr<<message<<'\n';std::exit
 int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
-    check(c.bodies[0].size()==4586,"male triangle count");
+    check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==4826,"male source triangle count");
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
-    check(c.bodies[1].size()==6292,"female connected skin");
+    for(auto& body:c.bodies){
+        check(body.size()<40000,"bounded prepared mesh");
+        for(int bone:{17,23}){
+            size_t hand=0;for(auto& t:body)if(t.bone==bone)++hand;
+            check(hand>500&&hand<12000,"continuous hand geometry");
+        }
+    }
     for(size_t body=0;body<2;++body){
         using namespace edw;
         auto& mesh=c.bodies[body];

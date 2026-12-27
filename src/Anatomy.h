@@ -120,14 +120,14 @@ inline void continuousHands(Mesh& mesh,bool female){
             thumb=merge(thumb,ell({cx+.08f,-1.62f,-width*1.30f},{.245f,.32f,width*.26f}),.12f);
             return merge(d,thumb,.20f);
         };
-        constexpr float step=.16f;constexpr int nx=15,ny=25,nz=26;
-        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-3.48f+y*step,-2.04f+z*step};};
+        constexpr float step=.16f;constexpr int nx=15,ny=16,nz=26;
+        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-3.445f+y*step,-2.04f+z*step};};
         std::vector<float> values((nx+1)*(ny+1)*(nz+1));
         auto index=[&](int x,int y,int z){return (x*(ny+1)+y)*(nz+1)+z;};
         for(int x=0;x<=nx;++x)for(int y=0;y<=ny;++y)for(int z=0;z<=nz;++z)values[index(x,y,z)]=sdf(grid(x,y,z));
         Mesh hand;
         auto emit=[&](Vec a,Vec b,Vec c){
-            Vec n=lowpoly::cross(blank::sub(b,a),blank::sub(c,a));if(lowpoly::dot(n,n)<1.e-10f)return;
+            Vec n=lowpoly::cross(blank::sub(b,a),blank::sub(c,a));if(lowpoly::dot(n,n)<1.e-16f)return;
             Vec center=blank::mul(blank::add(a,blank::add(b,c)),1.f/3.f);
             if(sdf(blank::add(center,blank::mul(lowpoly::unit(n),.01f)))<sdf(blank::sub(center,blank::mul(lowpoly::unit(n),.01f))))std::swap(b,c);
             if(side<0)std::swap(b,c);
@@ -140,13 +140,51 @@ inline void continuousHands(Mesh& mesh,bool female){
             Vec v[8];float f[8];
             for(int i=0;i<8;++i){int xx=x+(i&1),yy=y+((i>>1)&1),zz=z+((i>>2)&1);v[i]=grid(xx,yy,zz);f[i]=values[index(xx,yy,zz)];}
             for(auto& t:tetra){int in[4],out[4],ni=0,no=0;for(int i:t){if(f[i]<0)in[ni++]=i;else out[no++]=i;}if(!ni||!no)continue;
-                auto edge=[&](int a,int b){return blank::mix(v[a],v[b],f[a]/(f[a]-f[b]));};
+                auto edge=[&](int a,int b){if(a>b)std::swap(a,b);return blank::mix(v[a],v[b],f[a]/(f[a]-f[b]));};
                 if(ni==1)emit(edge(in[0],out[0]),edge(in[0],out[1]),edge(in[0],out[2]));
                 else if(no==1)emit(edge(out[0],in[0]),edge(out[0],in[1]),edge(out[0],in[2]));
                 else {Vec a=edge(in[0],out[0]),b=edge(in[1],out[0]),c=edge(in[1],out[1]),d=edge(in[0],out[1]);emit(a,b,c);emit(a,c,d);}
             }
         }
-        if(!hand.empty()){mesh.erase(std::remove_if(mesh.begin(),mesh.end(),[&](const auto& t){return t.bone==bone;}),mesh.end());mesh.insert(mesh.end(),hand.begin(),hand.end());}
+        // Retain the authored wrist collar at exactly the shared joint ring.
+        // The implicit palm ends below it; bridge both open contours so the
+        // new hand is continuous with the forearm during animation.
+        Mesh collar;
+        const float wrist=blank::bones[bone].pivot.y;
+        for(const auto& t:mesh)if(t.bone==bone&&std::all_of(t.points.begin(),t.points.end(),[](Vec v){return v.y*16.f>=-.7501f;}))collar.push_back(t);
+        auto rim=[&](const Mesh& source,float y){
+            using K=joints::Key;
+            struct RimEdge{int count=0;K from{},to{};};
+            std::map<std::pair<K,K>,RimEdge> edges;
+            std::map<K,Vec> points;
+            for(const auto& t:source)for(int i=0;i<3;++i){
+                Vec a=rest(bone,t.points[i]),b=rest(bone,t.points[(i+1)%3]);
+                if(std::abs(a.y-y)>.0001f||std::abs(b.y-y)>.0001f)continue;
+                auto u=joints::key(a),v=joints::key(b);if(u==v)continue;
+                points[u]=a;points[v]=b;
+                auto pair=std::minmax(u,v);auto& e=edges[{pair.first,pair.second}];++e.count;e.from=u;e.to=v;
+            }
+            std::map<K,std::vector<K>> next;
+            for(auto& [k,e]:edges)if(e.count==1){next[k.first].push_back(k.second);next[k.second].push_back(k.first);}
+            joints::Loop loop;if(next.empty())return loop;
+            for(auto& [k,v]:next)if(v.size()!=2)return joints::Loop{};
+            auto start=next.begin()->first,prev=start,cur=next[start][0];
+            auto pair=std::minmax(start,cur);bool reverse=edges[{pair.first,pair.second}].from==start;
+            loop.push_back({bone,points[start]});
+            while(cur!=start&&loop.size()<=next.size()){
+                loop.push_back({bone,points[cur]});auto& n=next[cur];auto nextKey=n[0]==prev?n[1]:n[0];prev=cur;cur=nextKey;
+            }
+            if(loop.size()!=next.size()||cur!=start)return joints::Loop{};
+            if(reverse)std::reverse(loop.begin(),loop.end());return loop;
+        };
+        auto top=rim(collar,wrist-.75f),bottom=rim(hand,wrist-3.445f+ny*step);
+        if(!hand.empty()&&top.size()>=8&&bottom.size()>=8){
+            size_t first=hand.size();joints::join(hand,top,bottom,bone);
+            for(size_t k=first;k<hand.size();++k)hand[k].joints={};
+            hand.insert(hand.end(),collar.begin(),collar.end());
+            mesh.erase(std::remove_if(mesh.begin(),mesh.end(),[&](const auto& t){return t.bone==bone;}),mesh.end());
+            mesh.insert(mesh.end(),hand.begin(),hand.end());
+        }
     }
 }
 inline void prepare(Mesh& mesh,bool female,bool skin){
