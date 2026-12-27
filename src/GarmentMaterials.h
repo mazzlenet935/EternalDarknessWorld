@@ -33,6 +33,57 @@ inline constexpr int count=int(std::size(profiles));
 inline constexpr const Profile& get(int id){return profiles[id>=0&&id<count?id:0];}
 inline float flutter(const Profile& p){return p.flexibility*p.wind/(.55f+.45f*p.mass);}
 inline const char* shapeName(Shape s){switch(s){case Cloth:return "TELA / FLEXIBLE";case Plate:return "PLACA / RIGIDO";case Gem:return "GEMA / RIGIDO";default:return "SOLIDO / RIGIDO";}}
+// Bind-space collision envelope after body morphs. The skirt is not
+// skinned to individual glute/thigh volume: its lower radius never contracts.
+struct DrapeProfile {
+    Vec waist{3.0f,2.0f,2.0f},hip{4.0f,2.9f,3.0f}; // width, front, rear
+    float height=1.f,beltRear=0.f;
+    Vec radius(float y)const{
+        float drop=std::max(0.f,19.65f-(y+.2f)/height+.2f);
+        float t=std::min(1.f,drop/3.4f),flare=std::min(drop,13.f);
+        Vec r=blank::mix(waist,hip,t);
+        return blank::add(r,{.12f*flare,.075f*flare,.075f*flare});
+    }
+    Vec skirt(Vec p)const{
+        float y=(p.y+.2f)/height-.2f;
+        if(y>=19.65f)return p;
+        auto r=radius(p.y);float z=p.z>=0?r.z:r.y;
+        float e=std::hypot(p.x/std::max(.1f,r.x),p.z/std::max(.1f,z));
+        if(e<1.f&&e>1.e-5f){float w=std::clamp((19.65f-y)/.75f,0.f,1.f);w=w*w*(3.f-2.f*w);float expand=1.f+(1.f/e-1.f)*w;p.x*=expand;p.z*=expand;}
+        return p;
+    }
+    float rearWall(Vec p,bool skirtPresent)const{
+        float y=(p.y+.2f)/height-.2f;
+        Vec r=radius(p.y);
+        if(!skirtPresent){
+            // For bare hips stop expanding below the gluteal region.
+            float fade=std::clamp((y-11.5f)/4.f,0.f,1.f);
+            r=blank::mix(waist,hip,fade);
+        }
+        float side=std::abs(p.x)/(r.x+.20f);
+        float wall=side<1.f?(r.z+.18f)*std::sqrt(std::max(0.f,1.f-side*side)):0.f;
+        // Include the measured belt/jewel envelope, with soft vertical edges.
+        float beltWeight=std::clamp(1.f-std::max(0.f,std::abs(y-20.05f)-.65f)/1.2f,0.f,1.f);
+        beltWeight=beltWeight*beltWeight*(3.f-2.f*beltWeight);
+        if(std::abs(p.x)<waist.x+.5f)wall=std::max(wall,beltRear*beltWeight+wall*(1-beltWeight));
+        return wall;
+    }
+};
+// Invert the actual animated pelvis basis, including custom rig scale.
+inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+struct DrapeFrame{
+    Vec origin,x,y,z,ix{},iy{},iz{};
+    DrapeFrame(Vec p,Vec a,Vec b,Vec c):origin(p),x(a),y(b),z(c){
+        auto yz=cross(y,z),zx=cross(z,x),xy=cross(x,y);float det=dot(x,yz);
+        if(std::abs(det)>1.e-9f){ix=blank::mul(yz,1.f/det);iy=blank::mul(zx,1.f/det);iz=blank::mul(xy,1.f/det);}
+    }
+    Vec toLocal(Vec p)const{
+        auto d=blank::sub(p,origin);
+        return {dot(d,ix),dot(d,iy),dot(d,iz)};
+    }
+    Vec toWorld(Vec p)const{return blank::add(origin,blank::add(blank::mul(x,p.x),blank::add(blank::mul(y,p.y),blank::mul(z,p.z))));}
+};
 // Smoothly integrate the hanging length instead of translating each row by
 // an unrelated sinusoid. All columns use the same continuous field.
 inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool closeDrape=false){
@@ -41,18 +92,18 @@ inline Vec capePoint(Vec q,Vec wind,Vec lag,float clock,const Profile& p,bool cl
     float t=std::clamp((pin-q.y)/length,0.f,1.f);
     if(t<=0||p.flexibility<=0)return q;
     float response=std::clamp(flutter(p),0.f,1.4f);
-    float ax=std::clamp(wind.x*.11f+lag.x*11.f,-.55f,.55f)*response;
-    float az=std::clamp((closeDrape?0.f:.12f)+wind.z*.13f+lag.z*14.f,-.42f,.65f)*response;
-    float x=0,y=0,z=0;constexpr int steps=12;
+    float ax=std::clamp(wind.x*.11f+lag.x*23.f,-.55f,.55f)*response;
+    float az=std::clamp((closeDrape?0.f:.12f)+wind.z*.13f+lag.z*29.f+std::max(0.f,lag.y)*19.f,-.42f,.65f)*response;
+    float x=0,y=0,z=0;constexpr int steps=8;
     for(int i=0;i<steps;++i){
         float s=t*(i+.5f)/steps;
         float wave=std::sin(clock*(2.3f-.9f*p.damping)-s*6.f+q.x*.19f);
         float a=(ax*s+.085f*response*wave*s*s);
         float b=(az*s+.13f*response*std::cos(clock*1.65f-s*5.f+q.x*.23f)*s*s);
-        if(closeDrape)b*=.55f;
+        if(closeDrape)b*=.85f;
         x+=std::sin(a);z+=std::sin(b)*std::cos(a);y+=1-std::cos(a)*std::cos(b);
     }
     float ds=length*t/steps;
-    return {q.x+x*ds,q.y+y*ds,q.z+z*ds};
+    return {q.x+x*ds,q.y+y*ds+lag.y*16.f*response*t*t,q.z+z*ds};
 }
 }

@@ -104,6 +104,43 @@ int main(int argc,char** argv){
         Vec pinned{2,28.35f,2},restHem{2,4.65f,4};
         if(distance(pinned,materials::capePoint(pinned,wind,lag,1,materials::get(8),true))>1.e-6f)return 22;
         if(distance(restHem,materials::capePoint(restHem,{}, {},1,materials::get(8),true))>.25f)return 23;
+        // Real morphed body: the lower skirt can never taper back onto the
+        // enlarged hips; the rear cape wall includes the belt and the skirt.
+        appearance::Appearance broad; broad.morph[appearance::Hips]=1.26f;
+        auto neutral=original::drapeProfile(body,appearance::Appearance{},0,0,0);
+        auto expanded=original::drapeProfile(body,broad,10,0,6);
+        if(expanded.hip.z<neutral.hip.z+.4f)return 24;
+        Vec last=expanded.radius(19.65f);
+        for(float y=19.4f;y>=7.f;y-=.25f){
+            auto r=expanded.radius(y);
+            if(r.x<last.x-1.e-5f||r.y<last.y-1.e-5f||r.z<last.z-1.e-5f)return 25;
+            auto v=expanded.skirt({0,y,.5f});
+            if(y<18.85f&&v.z<r.z-.001f)return 26;last=r;
+        }
+        size_t collisionSamples=0;
+        for(auto& f:body)if(f.bone==33||f.bone==36||f.bone==39)for(auto v:f.points){
+            auto raw=anatomy::rest(f.bone,v);if(raw.y<14.f||raw.y>18.8f)continue;
+            auto p=appearance::deform(anatomy::rest(f.bone,morphology::compose(f.bone,secondary::gluteVolume(v,f.bone,10),0,6)),broad);
+            auto r=expanded.radius(p.y);
+            if(std::hypot(p.x/r.x,p.z/(p.z>=0?r.z:r.y))>1.001f)return 32;
+            ++collisionSamples;
+        }
+        if(collisionSamples<100)return 33;
+        expanded.beltRear=expanded.waist.z+1.2f;
+        if(expanded.rearWall({0,20.05f,0},true)<expanded.beltRear-.001f)return 27;
+        auto wall=expanded.rearWall({0,15,0},true);
+        if(wall<expanded.radius(15).z)return 28;
+        materials::DrapeFrame frame{{.3f,.4f,.5f},{0,0,.05f},{0,.06f,0},{-.04f,0,0}};
+        Vec test{2,16,4};if(distance(test,frame.toLocal(frame.toWorld(test)))>.0001f)return 29;
+        // Jump / fall produces a distinct drape without moving the shoulder pin.
+        auto jump=materials::capePoint(restHem,{}, {0,.04f,0},1,materials::get(8),true);
+        auto fall=materials::capePoint(restHem,{}, {0,-.04f,0},1,materials::get(8),true);
+        if(distance(jump,fall)<.15f)return 30;
+        // The cowl is a single smooth dome, with no repeated bumps in width.
+        std::map<float,float> widths;
+        for(auto& f:h)if(!f.channel&&f.bone==10)for(auto v:f.points){auto q=anatomy::rest(f.bone,v);widths[q.y]=std::max(widths[q.y],std::abs(q.x));}
+        bool descending=false;float prevWidth=0;
+        for(auto [y,x]:widths){if(x<prevWidth-.03f)descending=true;if(descending&&x>prevWidth+.03f)return 31;prevWidth=x;}
         std::cout<<sex<<" hood "<<tested<<" sampled covered vertices, min clearance "<<minGap<<"; crown closed, 5 jewel mounts and equipment-dependent rear crest verified\n";
     }
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=10;l.secondaryMaterial=11;e.extra.layers.push_back(l);

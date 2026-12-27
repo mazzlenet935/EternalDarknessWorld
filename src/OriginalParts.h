@@ -1,6 +1,7 @@
 #pragma once
 #include "Identity.h"
 #include "GarmentMaterials.h"
+#include "SecondaryMotion.h"
 // Original EDW low-poly collection. Coordinates are authored in the Base Blank
 // bind-space units; no geometry from third-party wardrobe assets is used.
 namespace edw::original {
@@ -181,11 +182,11 @@ inline bool necklace(const Part& p){return p.name=="COLLAR DE JADE"||p.name=="AM
 struct SkirtShape {
     float wx=2.6f,wz=1.7f,hx=3.5f,hz=2.3f;
     Vec point(float a,float t,float extra=0)const{
-        float blend=anatomy::ease(t*2.5f);
+        float blend=std::min(1.f,t/.42f);
         // Take the widest hip section as a minimum; gravity continues the
         // fall almost vertically, rather than making a second bulging hip.
-        float rx=wx+(hx-wx)*blend+.65f*t+extra;
-        float rz=wz+(hz-wz)*blend+.24f*t+extra;
+        float rx=wx+(hx-wx)*blend+1.05f*t+extra;
+        float rz=wz+(hz-wz)*blend+.65f*t+extra;
         return {rx*std::sin(a),19.65f-8.0f*t,rz*std::cos(a)};
     }
 };
@@ -198,6 +199,40 @@ inline SkirtShape skirtShape(const lowpoly::Mesh& body,bool under){
         }
     float pad=under?.48f:.32f;q.wx+=pad;q.wz+=pad;q.hx=std::max(q.wx,q.hx+pad);q.hz=std::max(q.wz,q.hz+pad);
     return q;
+}
+inline materials::DrapeProfile drapeProfile(const lowpoly::Mesh& body,const appearance::Appearance& look,int glutes,int muscle,int fat){
+    materials::DrapeProfile d;d.height=look.morph[appearance::Height];
+    auto base=skirtShape(body,true);
+    auto w=appearance::deform({base.wx,19.65f,base.wz},look);
+    auto h=appearance::deform({base.hx,16.3f,base.hz},look);
+    d.waist={w.x,w.z,w.z};d.hip={h.x,h.z,h.z};
+    std::vector<Vec> samples;
+    for(const auto& t:body)if(t.bone==4||t.bone==33||t.bone==36||t.bone==39)for(auto v:t.points){
+        auto r=anatomy::rest(t.bone,v);if(r.y<14.f||r.y>21.f)continue;
+        auto shaped=secondary::gluteVolume(v,t.bone,glutes);
+        shaped=morphology::compose(t.bone,shaped,muscle,fat);
+        auto q=appearance::deform(anatomy::rest(t.bone,shaped),look);samples.push_back(q);
+        auto& extent=r.y>=19.65f?d.waist:d.hip;
+        extent.x=std::max(extent.x,std::abs(q.x)*1.07f+.35f);
+        if(q.z>=0)extent.z=std::max(extent.z,q.z*1.10f+.40f);
+        else extent.y=std::max(extent.y,-q.z*1.07f+.35f);
+    }
+    d.hip={std::max(d.waist.x,d.hip.x),std::max(d.waist.y,d.hip.y),std::max(d.waist.z,d.hip.z)};
+    // Fit the elliptical cross-section, not only its independent maxima.
+    // Increase the shared waist/hip dimensions rather than creating a
+    // local bulge where a single glute or thigh protrudes.
+    for(auto q:samples){
+        float drop=19.65f-(q.y+.2f)/d.height+.2f;
+        if(drop<.25f)continue;
+        auto r=d.radius(q.y);float z=q.z>=0?r.z:r.y;
+        float e=std::hypot(q.x/std::max(.1f,r.x),q.z/std::max(.1f,z));
+        if(e<=.96f)continue;
+        float factor=e/.96f,t=std::min(1.f,drop/3.4f);
+        Vec increase{r.x*(factor-1),r.y*(factor-1),r.z*(factor-1)};
+        if(t<.30f){d.waist=blank::add(d.waist,increase);d.hip=blank::add(d.hip,increase);}
+        else d.hip=blank::add(d.hip,blank::mul(increase,1.f/t));
+    }
+    return d;
 }
 inline void faulds(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
     auto shape=skirtShape(body,under);
@@ -258,45 +293,32 @@ inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
     std::vector<Vec> head;
     for(auto& t:body)if(t.bone==10)for(auto v:t.points){auto q=anatomy::rest(10,v);head.push_back(q);rx=std::max(rx,std::abs(q.x));loZ=std::min(loZ,q.z);hiZ=std::max(hiZ,q.z);top=std::max(top,q.y);bottom=std::min(bottom,q.y);}
     if(head.empty())return;
-    const float cz=(loZ+hiZ)*.5f;
+    const float cz=(loZ+hiZ)*.5f-.15f;
     struct Ring{float y,x,z,c,opening;int bone;};
-    std::vector<Ring> r={{28.70f,2.55f,2.03f,.05f,pi,4},{29.65f,2.22f,1.95f,.02f,pi,7},{30.35f,1.85f,1.75f,cz,2.12f,7}};
-    constexpr int rows=18,sides=40;
-    float first=bottom-.28f,last=top+.20f,dy=(last-first)/rows;
-    for(int k=0;k<=rows;++k){
-        float y=first+k*dy,u=float(k)/rows;
-        float x=.25f,front=cz-.25f,back=cz+.25f;
-        // Local horizontal section, not the global head-sized cylinder.
-        for(auto& f:body)if(f.bone==10)for(int j=0;j<3;++j){
-            Vec a=anatomy::rest(10,f.points[j]),d=anatomy::rest(10,f.points[(j+1)%3]);
-            for(float yy:{y-dy*.55f,y,y+dy*.55f}){
-                if((a.y-yy)*(d.y-yy)>0||std::abs(d.y-a.y)<1.e-5f)continue;
-                auto q=blank::mix(a,d,std::clamp((yy-a.y)/(d.y-a.y),0.f,1.f));
-                x=std::max(x,std::abs(q.x));front=std::min(front,q.z);back=std::max(back,q.z);
-            }
-        }
-        float c=(front+back)*.5f,rz=(back-front)*.5f,scale=1.f;
-        // Preserve elliptical clearance for corners in the sampled section.
-        for(auto q:head)if(std::abs(q.y-y)<dy*.82f)
-            scale=std::max(scale,std::hypot(q.x/std::max(x,.15f),(q.z-c)/std::max(rz,.15f)));
-        // Rounded arch: open sides near the eyes; closure occurs progressively
-        // over the crown, with no split or horizontal visor.
-        float opening=2.00f+.15f*std::sin(u*pi)+1.22f*anatomy::ease((u-.48f)/.38f);
-        if(k==rows)opening=pi;
-        float crown=anatomy::ease((u-.86f)/.14f);
-        float pad=.35f+.10f*(1-crown);
-        r.push_back({y,x*scale+pad,rz*scale+pad,c,std::min(pi,opening),10});
+    std::vector<Ring> r={{28.70f,2.55f,2.03f,.05f,pi,4},{29.65f,2.24f,1.95f,.02f,pi,7},{30.35f,1.96f,1.85f,cz,2.05f,7}};
+    constexpr int rows=18,sides=48;
+    const float first=bottom-.30f,last=top+.90f;
+    // A single smooth cowl, rather than independently fitted rings. Fit a
+    // continuous dome around the entire skull and taper it into the neckline.
+    auto silhouette=[](float u){
+        if(u<=.48f)return .68f+.32f*anatomy::ease(u/.48f);
+        float t=(u-.48f)/.52f;
+        return std::sqrt(std::max(0.f,1.f-t*t));
+    };
+    float rz=std::max(hiZ-cz,cz-loZ),scale=1.f;
+    for(auto q:head){
+        float u=std::clamp((q.y-first)/(last-first),0.f,.999f);
+        scale=std::max(scale,std::hypot(q.x/std::max(rx,.1f),(q.z-cz)/std::max(rz,.1f))/std::max(.15f,silhouette(u)));
     }
-    // Blend the ring dimensions without sacrificing any measured clearance.
-    auto raw=r;
-    for(size_t k=3;k+1<r.size();++k){
-        for(size_t j=std::max<size_t>(3,k-2);j<=std::min(raw.size()-1,k+2);++j){
-            float fall=.32f*std::abs(int(j)-int(k));
-            r[k].x=std::max(r[k].x,raw[j].x-fall);
-            r[k].z=std::max(r[k].z,raw[j].z+std::abs(raw[j].c-raw[k].c)-fall);
-        }
+    float sx=rx*scale+.35f,sz=rz*scale+.46f;
+    for(int k=0;k<rows;++k){
+        float u=k/float(rows),y=first+(last-first)*u,f=silhouette(u);
+        float opening=2.04f+.06f*std::sin(u*pi)+1.19f*anatomy::ease((u-.43f)/.38f);
+        // A slightly projecting brow casts a shadow without a rigid visor.
+        float brow=.25f*anatomy::band(u,.66f,.28f);
+        r.push_back({y,sx*f,sz*f+brow,cz-brow*.55f,std::min(pi,opening),10});
     }
-    r.push_back({top+.48f,0.f,0.f,r.back().c,pi,10});
+    r.push_back({last,0.f,0.f,cz,pi,10});
     auto at=[&](int row,int i,float inset=0.f){auto a=r[row];float angle=(i/float(sides)*2-1)*a.opening;return Vec{(a.x-inset)*std::sin(angle),a.y,a.c+(a.z-inset)*std::cos(angle)};};
     auto tr=[&](int a,int ai,int c,int ci,int d,int di,Vec color,int channel,float inset=0.f){
         size_t k=b.part.triangles.size();b.tri(r[a].bone,at(a,ai,inset),at(c,ci,inset),at(d,di,inset),color);
@@ -388,7 +410,9 @@ inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
     if(slot==3&&heraldic(p))return .60f*anatomy::ease((19.6f-rest.y)/5.f);
     if(identity::armor(p))return 0;
     if(p.fittedSlot==0&&p.style==2)return .72f*anatomy::ease((std::abs(rest.x)-2.7f)/1.25f)*anatomy::band(rest.y,20.7f,3.3f);
+    if(slot==0)return .32f*anatomy::band(rest.y,20.8f,2.2f)+.25f*anatomy::band(rest.y,19.5f,1.9f)*anatomy::ease((std::abs(rest.x)-2.5f)/1.2f);
     if(p.fittedSlot==1&&p.style==2)return .68f*anatomy::band(rest.y,12.f,7.8f)*anatomy::ease((std::abs(rest.x)-.24f)/.8f);
+    if(slot==1)return .24f*anatomy::band(rest.y,8.f,5.5f);
     if(slot==3)return anatomy::ease((19.f-rest.y)/7.f);
     if(slot==13)return anatomy::ease((28.f-rest.y)/8.f);
     return 0;
@@ -656,7 +680,10 @@ inline void append(identity::Catalog& c){
     c.parts[1].push_back(fitted("PANTALON LIENZO",1,0,ink));c.parts[1].push_back(fitted("PANTALON CORTO",1,1,leather));c.parts[1].push_back(fitted("PANTALON SEDA",1,2,jade));
     c.parts[2].push_back(fitted("ZAPATOS VIAJERO",2,0,leather));c.parts[2].push_back(fitted("BOTAS CORTAS",2,1,ink));c.parts[2].push_back(fitted("BOTAS ALTAS",2,2,wine));
     for(int i=0;i<3;++i){Builder b(i==0?"FALDA CORTA":i==1?"FALDA PLEGADA":"FALDA CEREMONIAL");float bottom=i==0?14.f:i==1?11.f:7.5f;Vec co=i==0?jade:i==1?ink:wine;
-        b.rings(33,{{20.1f,3.9f,2.4f},{18.f,4.0f,2.6f},{bottom,4.8f+i*.55f,3.4f+i*.25f}},co,16,false);
+        for(int k=0;k<10;++k){
+            auto ring=[&](float t){return Builder::Ring{20.1f+(bottom-20.1f)*t,3.9f+(.9f+i*.55f)*t,2.4f+(1.f+i*.25f)*t};};
+            b.rings(33,{ring(k/10.f),ring((k+1)/10.f)},co,24,false);
+        }
         b.rings(33,{{19.6f,4.0f,2.5f},{20.5f,3.9f,2.4f}},gold,16,false);b.add(c,3);}
     // Ears, all attached to the head.
     for(int i=0;i<3;++i){Builder b(i==0?"OREJAS GATO":i==1?"OREJAS ZORRO":"OREJAS CONEJO");float h=i==0?4.f:i==1?5.3f:8.f;Vec co=i==0?ink:i==1?fur:ivory;
