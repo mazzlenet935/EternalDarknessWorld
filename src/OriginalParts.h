@@ -255,9 +255,10 @@ inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
         for(auto q:head)if(std::abs(q.y-y)<dy+1.25f)
             rad=std::max(rad,std::hypot(q.x/std::max(rx,.1f),(q.z-cz)/std::max(rz,.1f)));
         float u=float(k)/rows;
-        float opening=2.12f+.10f*std::cos(u*pi)+1.02f*anatomy::ease((u-.70f)/.30f);
+        float opening=1.98f+.22f*std::sin(u*pi)+1.17f*anatomy::ease((u-.62f)/.38f);
+        opening=std::min(opening,pi);
         if(k==rows)opening=pi;
-        r.push_back({y,rx*rad+.33f,rz*rad+.39f,cz,opening,10});
+        r.push_back({y,rx*rad+.42f,rz*rad+.46f,cz,opening,10});
     }
     r.push_back({top+.86f,0.f,0.f,cz,pi,10});
     auto at=[&](int row,int i,float inset=0.f){auto a=r[row];float angle=(i/float(sides)*2-1)*a.opening;return Vec{(a.x-inset)*std::sin(angle),a.y,a.c+(a.z-inset)*std::cos(angle)};};
@@ -368,24 +369,21 @@ inline float clearance(const Part& p,Vec rest,bool under){
     return base+.015f*fabricFreedom(p,size_t(p.fittedSlot),rest);
 }
 inline void umbralCape(Builder& b,const Part& p,const lowpoly::Mesh& body,bool under){
-    float back=surfaceDepth(body,28.6f,1.1f,3.2f,true)+.60f;
-    auto point=[&](float u,float t){return Vec{u*(2.75f+2.0f*t),29.15f-24.5f*t,back+2.25f*anatomy::ease(t*2.2f)+.15f*std::cos(u*6*pi)*anatomy::ease(t*3)};};
+    const float clearance=under?.85f:.65f;
+    const float shoulder=surfaceDepth(body,29.f,1.4f,3.4f,true)+clearance;
+    auto point=[&](float u,float t){
+        float y=29.15f-24.5f*t;
+        float z=surfaceDepth(body,std::max(y,17.f),2.0f,4.2f,true)+clearance;
+        z=shoulder+(z-shoulder)*anatomy::ease(t*5.f);
+        return Vec{u*(2.75f+1.45f*t),y,z+.09f*std::cos(u*6*pi)*anatomy::ease(t*3.f)};
+    };
     for(int j=0;j<20;++j)for(int k=0;k<28;++k){float u=-1+j*.1f,v=u+.1f,t=k/28.f,d=(k+1)/28.f;
         size_t first=b.part.triangles.size();b.quad(4,point(u,t),point(v,t),point(v,d),point(u,d),(j==0||j==19)?gold:p.garmentColor);
         if(j==0||j==19)for(size_t i=first;i<b.part.triangles.size();++i){b.part.triangles[i].channel=1;b.part.triangles[i].materialPreset=8;}
     }
-    // Rings attach fabric to two shoulder clasps. Front mounting is sampled
-    // from the torso; the cloth straps are continuous over the shoulders.
-    std::vector<Triangle> chest;
-    for(auto& t:body)if(t.bone==4){Triangle q{4,t.points,p.garmentColor};for(int i=0;i<3;++i)q.points[i]=blank::add(q.points[i],blank::mul(t.normals[i],under?.036f:.020f));chest.push_back(q);}
     for(float side:{-1.f,1.f}){
-        float x=side*2.32f,y=28.55f,d=0;if(!shellDepth(chest,x,y,-1,d)){x=side*1.95f;if(!shellDepth(chest,x,y,-1,d))continue;}
-        auto start=point(side,0);Vec end{x,y,-d-.03f};
-        size_t first=b.part.triangles.size();
-        Vec middle{x,29.65f,.15f};
-        b.rod(4,start,middle,.16f,.20f,p.garmentColor);b.rod(4,middle,end,.20f,.23f,p.garmentColor);
-        for(size_t i=first;i<b.part.triangles.size();++i)b.part.triangles[i].materialPreset=8;
-        mountedHeart(b,chest,4,x,y,.49f,-1);
+        auto anchor=point(side,0.f);
+        solidHeart(b,4,anchor,.49f,1.f,.12f);
     }
 }
 // The fitted shell and its relief share bind positions and follow all body morphs.
