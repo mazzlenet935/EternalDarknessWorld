@@ -559,7 +559,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(l.face){
                             stored.mesh.clear();
                             stored.surfaceLayout=surface::layout(body,l,spacing,blinkOpen(eyeBlink));
-                            stored.patches=surface::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,stored.surfaceLayout);
+                            stored.patches.clear();
+                            if(!(l.slot==6&&(l.choice<=120||(l.choice>=135&&l.choice<=160))))stored.patches=surface::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,stored.surfaceLayout);
                             stored.irisStart=stored.patches.size();
                             if(l.iris){
                                 auto iris=surface::project(body,identityCatalog->faces[1][l.iris-1],1,stored.surfaceLayout,&identityCatalog->faces[0][l.choice-1]);
@@ -590,6 +591,48 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                 point=blank::add(blank::rotate(blank::mul(point,l.scale),{l.rx,l.ry,-l.angle}),{l.x,l.y,-l.z});
                         }
                         if(l.mirror&&!l.face)for(auto& t:stored.mesh)identity::reflect(t);
+                    }
+                    if(l.face&&l.slot==6&&(l.choice<=120||(l.choice>=135&&l.choice<=160))){
+                        // Flat, double-sided cutout, anchored at the top of the artwork.
+                        const auto& layout=stored.surfaceLayout;
+                        const auto& design=identityCatalog->faces[6][l.choice-1];
+                        const bool hanging=l.choice<=120||(l.choice>=135&&l.choice<=151);
+                        float angle=layout.centerU/layout.radius*(l.mirror?-1.f:1.f);
+                        if(!l.anchor&&l.choice<=60)angle=(l.mirror?-1.f:1.f)*1.42f+l.x/layout.radius;
+                        Vec origin{layout.x+std::sin(angle)*(layout.rx+.006f),layout.centerY,layout.z-std::cos(angle)*(layout.rz+.006f)};
+                        if(!l.anchor&&l.choice<=60)origin.y+=.035f;
+                        float minX=1.e6f,maxX=-1.e6f,minY=1.e6f,maxY=-1.e6f;
+                        for(const auto& im:design.layers){minX=std::min(minX,im.x);maxX=std::max(maxX,im.x+im.w);minY=std::min(minY,im.y);maxY=std::max(maxY,im.y+im.h);}
+                        float pivotX=(minX+maxX)*.5f,pivotY=hanging?minY:(minY+maxY)*.5f;
+                        auto at=[&](Vec q){return worldPoint(appearance::point(matrices,layout.bone,q,look));};
+                        auto point=[&](float x,float y){
+                            Vec q{(x-pivotX)*.055f*l.scale,-(y-pivotY)*.055f*l.scale,0};
+                            if(hanging)q=blank::rotate(q,{dynamics.appendages.lift.position*.55f,0,dynamics.appendages.side.position*.7f+2.f*std::sin(clock*3.f)});
+                            q=blank::rotate(q,{l.rx,l.ry,-l.angle});
+                            q=blank::rotate(q,{0,-angle*57.29578f,0});
+                            return at(blank::add(origin,q));
+                        };
+                        size_t beginLayer=v.size();
+                        for(const auto& im:design.layers){
+                            if(!im.cols||!im.rows)continue;
+                            float dx=im.w/im.cols,dy=im.h/im.rows;
+                            for(unsigned y=0;y<im.rows;++y)for(unsigned x=0;x<im.cols;++x){
+                                size_t n=(size_t(y)*im.cols+x)*4;
+                                if(n+3>=im.rgba.size()||im.rgba[n+3]<110)continue;
+                                if(budget<4){cache.overBudget=true;break;}budget-=4;
+                                Vec c{im.rgba[n]/255.f,im.rgba[n+1]/255.f,im.rgba[n+2]/255.f};
+                                c=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({.32f,c.x,c.y,c.z})):original::tint(c,l.tint);
+                                float u=im.x+x*dx,t=im.y+y*dy;
+                                auto a=point(u,t),b=point(u+dx,t),d=point(u,t+dy),e=point(u+dx,t+dy);
+                                auto col=material(l.skin?skin:c);
+                                tri(v,a,b,e,col);tri(v,a,e,d,col);tri(v,e,b,a,col);tri(v,d,e,a,col);
+                            }
+                        }
+                        if(preview && &cache==&playerAvatarCache&&v.size()>beginLayer){
+                            auto basis=[&](Vec q){return blank::sub(at(q),at({}));};
+                            direct.ranges.push_back({beginLayer-direct.base,v.size()-direct.base,k,{basis({.1f,0,0}),basis({0,.1f,0}),basis({0,0,-.1f})}});
+                        }
+                        continue;
                     }
                     if(l.face){
                         if(stored.patches.size()>budget){cache.overBudget=true;break;}
@@ -2846,7 +2889,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.50 Surface Fit",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.51 Accessory Physics",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3177,7 +3220,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"ECC 0.0.50",.13f,.012f,aspect,violet);
+                centered(v,"ECC 0.0.51",.13f,.012f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.04f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.015f,.013f,aspect,white);
                     rect(v,-.36f,-.12f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.145f,.013f,aspect,white);
