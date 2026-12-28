@@ -8,7 +8,46 @@ struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:T
 P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=v.c; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
+// Quadratic B-spline reconstruction from the nine surrounding pattern
+// samples. Threshold the continuous field rather than blurring the dyes.
+float field9(uint bits,float2 t){
+    float2 a=.5*(1-t)*(1-t),c=.5*t*t,b=1-a-c;
+    float3 w=float3(a.x,b.x,c.x);
+    return dot(float3(bits&1,(bits>>1)&1,(bits>>2)&1),w)*a.y+
+           dot(float3((bits>>3)&1,(bits>>4)&1,(bits>>5)&1),w)*b.y+
+           dot(float3((bits>>6)&1,(bits>>7)&1,(bits>>8)&1),w)*c.y;
+}
+float3 swatch(uint code){
+    if(code==0)return float3(.055,.19,.19);
+    uint k=code-1,d=k%8,m=(k%40)/8;
+    float3 col=d==0?float3(.90,.82,.65):d==1?float3(.68,.07,.16):
+        d==2?float3(.13,.48,.43):d==3?float3(.16,.27,.57):
+        d==4?float3(.56,.2,.57):d==5?float3(.11,.12,.17):
+        d==6?float3(.95,.62,.16):float3(.88,.40,.5);
+    if(k>=40)col=lerp(col,k<80?float3(1,.9,.69):float3(.29,.13,.05),.32);
+    return col*(m==0?.91:m==1?1.12:m==2?.99:m==3?.82:.71);
+}
 float4 PS(P p):SV_TARGET {
+  if(p.mat>=8192){
+    uint key=(uint)p.mat-8192u;
+    uint a=key&127u,b=(key>>7)&127u;
+    float2 uv=saturate(p.fabric);
+    float f=field9(key>>14,uv);
+    float aa=clamp(.55*fwidth(f),.018,.24);
+    float cover=smoothstep(.5-aa,.5+aa,f);
+    float t=field9((uint)round(p.c.r),uv);
+    float width=max(.008,fwidth(t));
+    float3 col=lerp(swatch(a),swatch(b),cover)*p.c.b;
+    if(p.c.g>=0){
+        col*=1-.39*smoothstep(.45,.55,t);
+        float dash=frac((p.p.x+.67*p.p.y)/10+.5*p.c.g);
+        float stroke=1-smoothstep(.36,1.13,abs(t-.5)/width);
+        col=lerp(col,dash<.6?float3(1,.84,.42):float3(.12,.16,.19),stroke);
+    }
+    if(p.c.g<2 && ((f<.5 && a==0)||(f>=.5 && b==0)))discard;
+    return float4(col,1);
+  }
+
   // Body-space guide lines are part of the white surface, with pixel-width antialiasing.
   if(p.mat==997){
     float3 q=float3(p.fabric,p.c.b);

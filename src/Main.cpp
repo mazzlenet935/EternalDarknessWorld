@@ -463,6 +463,28 @@ static Color threadColor(int code,bool textured){
     constexpr float sheen[]={.91f,1.12f,.99f,.82f,.71f};
     return shade({c.x,c.y,c.z},textured?sheen[(code-1)/8]:1.f);
 }
+// Encode two neighbouring swatches and the 3x3 boundary in one exact
+// 23-bit integer. Only boundary fragments run the spline filter.
+struct ClothFilter {
+    int key=0,traceBits=0;
+    ClothFilter(const tailor::Piece& piece,int i,const tailor::Mask* trace=nullptr){
+        int a=piece.cells[i],b=a,bits=0;
+        for(int j=0;j<9;++j){
+            int x=std::clamp(i%tailor::W+j%3-1,0,tailor::W-1);
+            int y=std::clamp(i/tailor::W+j/3-1,0,tailor::H-1);
+            int k=y*tailor::W+x,c=piece.cells[k];
+            if(c!=a){if(b==a||!c)b=c;bits|=1<<j;}
+            if(trace&&(*trace)[k])traceBits|=1<<j;
+        }
+        if(bits||(traceBits&&traceBits!=511))key=8192+a+128*b+16384*bits;
+    }
+    void put(Vertex& vertex,float u,float v,float light,int blink=-1)const{
+        if(!key)return;
+        vertex.material=float(key);
+        vertex.fabricU=u;vertex.fabricV=v;
+        vertex.r=float(traceBits);vertex.g=float(blink);vertex.b=light;
+    }
+};
 static adaptive::Stats adaptiveFrame;
 static adaptive::FittedCache sharedFitted;
 struct DirectEdit {
@@ -1133,7 +1155,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 int id=sewing.worn[shape];if(id<0||id>=int(sewing.stock.size()))continue;
                 auto& piece=sewing.stock[id];
                 for(auto& f:tailor::surface(body,shape)){
-                    int code=piece.cells[f.cell];if(!code)continue;
+                    int code=piece.cells[f.cell];ClothFilter filter(piece,f.cell);
+                    if(!code&&!filter.key)continue;
                     auto point=[&](const tailor::Point& u){
                         auto base=original::local(u.joint,u.p);
                         auto local=blank::add(deformPart(u.joint,base,false,true),blank::mul(u.n,.0125f));
@@ -1146,6 +1169,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     };
                     auto color=shade(threadColor(code,true),.79f+.21f*std::abs(f.a.n.z));
                     tri(v,point(f.a),point(f.b),point(f.c),color);
+                    int j=3;
+                    for(auto u:{f.a,f.b,f.c}){
+                        filter.put(v[v.size()-j--],u.u-f.cell%tailor::W,u.v-f.cell/tailor::W,.79f+.21f*std::abs(f.a.n.z));
+                    }
                 }
             }
         }
@@ -3817,7 +3844,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.78 Tailor Atelier",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.79 Pattern Atlas",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4188,7 +4215,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.78  /  TAILOR ATELIER",.245f,.009f,aspect,violet);
+                centered(v,"0.0.79  /  PATTERN ATLAS",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

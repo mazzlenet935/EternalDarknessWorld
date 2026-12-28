@@ -4,18 +4,18 @@
 #include <sstream>
 namespace edw::tailor {
 constexpr int W=96,H=80,N=W*H,limit=96;
-enum Shape { Shirt, Skirt, Cap, Shapes };
-constexpr const char* labels[]={"CAMISA","FALDA","GORRO"};
+enum Shape { Shirt, Skirt, Cap, Legs, Feet, Shapes };
+constexpr const char* labels[]={"CAMISA","FALDA","CABEZA","PIERNAS","PIES"};
 constexpr int fabrics[]={7,1,9,8,21};
 constexpr const char* names[]={"ALGODON","SEDA","LINO","LANA","TERCIOPELO"};
 constexpr Vec dyes[]={{.90f,.82f,.65f},{.68f,.07f,.16f},{.13f,.48f,.43f},{.16f,.27f,.57f},{.56f,.2f,.57f},{.11f,.12f,.17f},{.95f,.62f,.16f},{.88f,.40f,.5f}};
 struct Anatomy {
-    bool head=false,torso=false,hips=false;
-    bool accepts(int shape)const{return shape==Cap?head:shape==Shirt?torso:shape==Skirt&&hips;}
+    bool head=false,torso=false,hips=false,legs=false,feet=false;
+    bool accepts(int shape)const{return shape==Legs?legs:shape==Feet?feet:shape==Cap?head:shape==Shirt?torso:shape==Skirt&&hips;}
 };
 inline Anatomy anatomyOf(const lowpoly::Mesh& body){
     Anatomy a;
-    for(auto& t:body){a.head|=t.bone==10;a.torso|=t.bone==4;a.hips|=t.bone==33;}
+    for(auto& t:body){a.head|=t.bone==10;a.torso|=t.bone==4;a.hips|=t.bone==33;a.legs|=t.bone==36||t.bone==39;a.feet|=t.bone==38||t.bone==41;}
     return a;
 }
 enum Outline {Straight,Round,Oval,Rectangle,Freehand};
@@ -94,7 +94,7 @@ struct Piece{
 struct Inventory{
     std::vector<Piece> stock;
     int current=0;
-    std::array<int,Shapes> worn{-1,-1,-1};
+    std::array<int,Shapes> worn{-1,-1,-1,-1,-1};
     Piece& active(){return stock.at(current);}
     bool add(int fabric,int color){
         if(stock.size()>=limit)return false;
@@ -156,14 +156,16 @@ struct Inventory{
         worn[s]=current;return true;
     }
     void write(std::ostream& out)const{
-        out<<"EDW_TAILOR_2 "<<stock.size()<<' '<<current;
+        out<<"EDW_TAILOR_3 "<<stock.size()<<' '<<current;
         for(int id:worn)out<<' '<<id;
         for(auto& p:stock){out<<'\n'<<p.shape;for(int n:p.cells)out<<' '<<n;}
     }
     bool read(std::istream& in){
         Inventory tmp;std::string tag;int count;
-        if(!(in>>tag>>count>>tmp.current)||(tag!="EDW_TAILOR_1"&&tag!="EDW_TAILOR_2")||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
-        for(auto& id:tmp.worn)if(!(in>>id)||id< -1||id>=count)return false;
+        if(!(in>>tag>>count>>tmp.current)||(tag!="EDW_TAILOR_1"&&tag!="EDW_TAILOR_2"&&tag!="EDW_TAILOR_3")||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
+        for(int j=0;j<(tag=="EDW_TAILOR_3"?Shapes:3);++j){
+            auto& id=tmp.worn[j];if(!(in>>id)||id< -1||id>=count)return false;
+        }
         tmp.stock.resize(count);
         for(auto& p:tmp.stock){
             if(!(in>>p.shape)||p.shape<0||p.shape>=Shapes)return false;
@@ -182,12 +184,12 @@ struct Inventory{
 // A cell is a region of the pattern, independent of world units or rig scale.
 // Slice triangles once per body. The rear seam wraps from the last column to 0.
 struct Point{Vec p,n;float u,v;int joint;};
-struct Face{Point a,b,c;int cell;};
+struct Face{Point a,b,c;int cell;int bone=33;};
 using Surface=std::vector<Face>;
 inline Point mix(Point a,Point b,float t){
     return {blank::mix(a.p,b.p,t),blank::mix(a.n,b.n,t),a.u+(b.u-a.u)*t,a.v+(b.v-a.v)*t,t<=.5f?a.joint:b.joint};
 }
-inline void tile(Surface& dest,std::array<Point,3> pts){
+inline void tile(Surface& dest,std::array<Point,3> pts,int bone){
     float lo=W,hi=0,top=H,bottom=0;
     for(auto& p:pts){lo=std::min(lo,p.u);hi=std::max(hi,p.u);}
     if(hi-lo>W*.5f)for(auto& p:pts)if(p.u<W*.5f)p.u+=W;
@@ -207,8 +209,125 @@ inline void tile(Surface& dest,std::array<Point,3> pts){
         };
         clip([&](Point a){return a.u-x;});clip([&](Point a){return x+1-a.u;});
         clip([&](Point a){return a.v-y;});clip([&](Point a){return y+1-a.v;});
-        for(int i=2;i<n;++i)dest.push_back({poly[0],poly[i-1],poly[i],y*W+x%W});
+        for(int i=2;i<n;++i)dest.push_back({poly[0],poly[i-1],poly[i],y*W+x%W,bone});
     }
+}
+// Position the complete arm around the shoulder. Preserve the axial length
+// after the dress form has been widened at the shoulders.
+inline Vec posePoint(Vec p,int bone,bool male,int pose){
+    Vec q=formPoint(p,male);
+    if(pose==2||!((bone>=15&&bone<=17)||(bone>=21&&bone<=23)))return q;
+    float side=bone<20?1.f:-1.f;
+    Vec pivot{side*3.85f,27.7f,0},origin=formPoint(pivot,male);
+    float a=side*(pose==0?1.57079633f:.78539816f);
+    float x=p.x-pivot.x,y=p.y-pivot.y;
+    return {origin.x+x*std::cos(a)-y*std::sin(a),origin.y+x*std::sin(a)+y*std::cos(a),p.z};
+}
+inline bool usesBone(int s,int b){
+    if(s==Shirt)return b==4||b==15||b==16||b==21||b==22;
+    if(s==Legs)return b==33||b==36||b==37||b==39||b==40;
+    if(s==Feet)return b==38||b==41;
+    return s==Cap&&b==10;
+}
+// Split the actual mesh at the seam BEFORE flattening. Each island has
+// independent coordinates, shared by picking, pattern guides and dressing.
+inline Surface panels(const lowpoly::Mesh& mesh,int shape){
+    Surface result;
+    float crown=-100,chin=100;
+    for(auto& t:mesh)if(t.bone==10)for(auto v:t.points){
+        float y=anatomy::rest(10,v).y;crown=std::max(crown,y);chin=std::min(chin,y);
+    }
+    for(auto& t:mesh){
+        int b=t.bone;if(!usesBone(shape,b))continue;
+        bool sleeve=shape==Shirt&&b!=4;
+        float side=(b==21||b==22||b==41)?-1.f:1.f;
+        for(int back=0;back<2;++back){
+            Point q[8],out[8];int n=0;
+            for(int i=0;i<3;++i){
+                auto p=anatomy::rest(b,t.points[i]);
+                q[i]={p,t.normals[i],0,0,lowpoly::vertexBone(b,t.joints[i])};
+            }
+            auto clip=[&](auto distance){
+                int m=0;
+                for(int i=0;i<n;++i){
+                    auto a=q[i],c=q[(i+1)%n];float da=distance(a.p),dc=distance(c.p);
+                    if(da>=0)out[m++]=a;
+                    if((da<0&&dc>0)||(da>0&&dc<0))out[m++]=mix(a,c,da/(da-dc));
+                }
+                n=m;std::copy_n(out,m,q);
+            };
+            n=3;
+            if(shape==Cap)clip([&](Vec p){return p.y-(chin+.67f*(crown-chin));});
+            clip([&](Vec p){return (back?1.f:-1.f)*(shape==Feet?p.x*side-1.8f:p.z);});
+            for(int i=0;i<n;++i){
+                auto& k=q[i];auto p=k.p;
+                float u=back?72.f:24.f,dir=back?-1.f:1.f;
+                if(sleeve){
+                    k.u=u+side*12+dir*(p.x-side*4)*5;
+                    k.v=58+(29.5f-p.y)*1.66f;
+                }else if(shape==Feet){
+                    k.u=u+dir*(p.z+1)*9;
+                    k.v=(side<0?43:3)+(2.5f-p.y)*12;
+                }else if(shape==Cap){
+                    k.u=u+dir*p.x*7;
+                    k.v=40+(p.z*(back?1.f:-1.f)-1.55f)*17;
+                }else{
+                    k.u=u+dir*p.x*4.8f;
+                    k.v=shape==Shirt?4+(30-p.y)*5:4+(20-p.y)*4;
+                }
+                k.u=std::clamp(k.u,.05f,W-.05f);k.v=std::clamp(k.v,.05f,H-.05f);
+            }
+            for(int i=2;i<n;++i)result.push_back({q[0],q[i-1],q[i],0,b});
+        }
+    }
+    return result;
+}
+// Intersect the flattened triangles with evenly spaced scanlines. Merging
+// intervals avoids internal diagonals and also preserves gaps between limbs.
+struct Guide{float x,y,u,v;bool rim;};
+inline std::vector<Guide> patternGuides(const lowpoly::Mesh& mesh,int shape){
+    auto islands=panels(mesh,shape);
+    std::vector<Guide> lines;
+    for(int axis=0;axis<2;++axis){
+        int extent=axis?W:H;
+        std::vector<std::pair<float,float>> last;
+        for(int row=0;row<=extent*4;++row){
+            float y=row*.25f;
+            std::vector<std::pair<float,float>> spans;
+            if(shape==Skirt)spans.emplace_back(0.f,float(axis?H:W));
+            for(auto& f:islands){
+                Point a=f.c;float x[2];int count=0;
+                for(auto b:{f.a,f.b,f.c}){
+                    float ay=axis?a.u:a.v,by=axis?b.u:b.v;
+                    if((ay>y)!=(by>y)&&count<2){
+                        float ax=axis?a.v:a.u,bx=axis?b.v:b.u;
+                        x[count++]=ax+(bx-ax)*(y-ay)/(by-ay);
+                    }
+                    a=b;
+                }
+                if(count==2)spans.emplace_back(std::min(x[0],x[1]),std::max(x[0],x[1]));
+            }
+            std::sort(spans.begin(),spans.end());
+            std::vector<std::pair<float,float>> merged;
+            for(auto s:spans){
+                if(merged.empty()||s.first>merged.back().second+.08f)merged.push_back(s);
+                else merged.back().second=std::max(merged.back().second,s.second);
+            }
+            auto line=[&](float x,float z,float u,float v,bool rim){
+                lines.push_back(axis?Guide{z,x,v,u,rim}:Guide{x,z,u,v,rim});
+            };
+            for(auto [a,b]:merged){
+                if(row%32==0)line(a,y,b,y,false);
+                for(float x:{a,b}){
+                    float nearest=x+1;
+                    for(auto p:last)for(float k:{p.first,p.second})if(std::abs(k-x)<std::abs(nearest-x))nearest=k;
+                    if(std::abs(nearest-x)<.37f)line(nearest,y-.25f,x,y,true);
+                }
+            }
+            last.swap(merged);
+        }
+    }
+    return lines;
 }
 inline Surface wrap(const lowpoly::Mesh& mesh,int shape){
     Surface result;if(!anatomyOf(mesh).accepts(shape))return result;
@@ -224,23 +343,7 @@ inline Surface wrap(const lowpoly::Mesh& mesh,int shape){
         }
         return result;
     }
-    int bone=shape==Cap?10:4;
-    float low=100,high=-100,minZ=100,maxZ=-100;
-    for(auto& t:mesh)if(t.bone==bone)for(auto v:t.points){
-        auto p=anatomy::rest(bone,v);low=std::min(low,p.y);high=std::max(high,p.y);
-        minZ=std::min(minZ,p.z);maxZ=std::max(maxZ,p.z);
-    }
-    if(shape==Cap)low+=(high-low)*.67f;
-    for(auto& t:mesh)if(t.bone==bone){
-        std::array<Point,3> q;
-        for(int i=0;i<3;++i){
-            auto p=anatomy::rest(bone,t.points[i]);float z=p.z-(minZ+maxZ)*.5f;
-            float u=(.5f+std::atan2(p.x,-z)/(2*original::pi))*W;
-            float v=(high-p.y)*H/std::max(.001f,high-low);
-            q[i]={p,t.normals[i],u,v,lowpoly::vertexBone(bone,t.joints[i])};
-        }
-        tile(result,q);
-    }
+    for(auto& f:panels(mesh,shape))tile(result,{f.a,f.b,f.c},f.bone);
     return result;
 }
 inline const Surface& surface(const lowpoly::Mesh& body,int shape){

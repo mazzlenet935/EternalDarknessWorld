@@ -67,6 +67,8 @@ static int target(const World& w){
     return result;
 }
 static Trace mark;
+static int atlasBody=0,pose=0;
+static bool atlasOn=true;
 static int form=Oval,threadKind=1;
 static bool guides=true,inside=false;
 static float tilt=0,mxN=0,myN=0;
@@ -98,7 +100,7 @@ template<class Stroke> static void glyph(int t,Stroke line){
         line(-.22f,.68f,-.94f,.83f,.16f,gold);
     }
 }
-static void changeView(int id){viewId=id;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
+static void changeView(int id){viewId=id;if(id)atlasBody=id-1;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
 static void enter(HWND hwnd){
     mark.clear();inside=false;changeView(aimed);mode=Mode::Tailor;capture(hwnd,false);
     std::fill(std::begin(keys),std::end(keys),false);interactRequest=false;buildHoldTarget=-1;
@@ -119,9 +121,9 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
     int blink=int((GetTickCount64()/350)%2);
     auto preview=[&](int i,Color c){
         if(!editor)return c;
-        if(mark.edge[i]&&((i%W/2+i/W/2+blink)%2))return blink?gold:white;
+
         if(mark.area[i])return shade(c,.57f);
-        return i==hover?gold:c;
+        return drag&&i==hover?gold:c;
     };
     if(!id){
         for(float x:{-.86f,.86f})for(float z:{-.46f,.46f})block(x,0,z,.1f,.83f,.1f,{.27f,.14f,.08f});
@@ -147,30 +149,59 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
             auto color=preview(i,threadColor(cloth.cells[i],true));
             auto a=pos(x,.912f,z),b=pos(x+.014f,.912f,z),c=pos(x+.014f,.912f,z+.014f),d=pos(x,.912f,z+.014f);
             face(a,b,c,color,i);face(a,c,d,color,i);
+            ClothFilter filter(cloth,i,editor?&mark.area:nullptr);
+            if(filter.key)for(int j=0;j<6;++j){
+                auto& vt=v[v.size()-6+j];
+                filter.put(vt,(vt.x-base.x-x)/.014f,1-(vt.z-base.z-z)/.014f,1,editor?float(2+blink):4.f);
+            }
+        }
+        if(editor&&atlasOn){
+            static std::array<std::array<std::vector<Guide>,Shapes>,2> cache;
+            auto& lines=cache[atlasBody][cloth.shape];
+            if(lines.empty())lines=patternGuides(models->bodies[atlasBody],cloth.shape);
+            for(auto g:lines){
+                float x=g.u-g.x,y=g.v-g.y,len=std::hypot(x,y);
+                if(len<.0001f)continue;
+                float k=(g.rim?.145f:.072f)/len,dx=-y*k,dy=x*k;
+                auto pt=[&](float u,float w){return pos((u-W*.5f)*.014f,.915f,(H*.5f-w)*.014f);};
+                int cell=std::clamp(int(g.y),0,H-1)*W+std::clamp(int(g.x),0,W-1);
+                auto col=threadColor(cloth.cells[cell],true);
+                bool light=col.r+2*col.g+col.b>2;
+                Color ink=light?panel:Color{1.f,.94f,.73f};
+                if(!g.rim)ink={(ink.r+2*col.r)/3,(ink.g+2*col.g)/3,(ink.b+2*col.b)/3};
+                quad(v,pt(g.x+dx,g.y+dy),pt(g.u+dx,g.v+dy),pt(g.u-dx,g.v-dy),pt(g.x-dx,g.y-dy),ink);
+            }
         }
         return;
     }
     if(!editor||tilt>-.2f){block(0,0,0,.65f,.05f,.56f,{.19f,.23f,.28f});block(0,.05f,0,.59f,.018f,.51f,gold);}
     auto& body=models->bodies[id-1];
     float scale=blank::modelScale*(editor?sizes[sizeId]:1.f);
-    auto at=[&](Vec p){p=formPoint(p,id==1);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
+    auto at=[&](Vec p,int bone){p=posePoint(p,bone,id==1,pose);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
     for(auto& t:body){
         Vec p[3];
         for(int i=0;i<3;++i)p[i]=anatomy::rest(t.bone,t.points[i]);
         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
-        face(at(p[0]),at(p[1]),at(p[2]),shade({.98f,.97f,.94f},light),-1);
+        face(at(p[0],t.bone),at(p[1],t.bone),at(p[2],t.bone),shade({.98f,.97f,.94f},light),-1);
         if(guides)for(int k=0;k<3;++k){
             auto& vertex=v[v.size()-3+k];
             vertex.material=997;vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
         }
     }
     for(auto& f:tailor::surface(body,cloth.shape)){
-        auto code=cloth.cells[f.cell];if(!code)continue;
-        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,blank::mul(u.n,.20f)));};
+        auto code=cloth.cells[f.cell];
+        ClothFilter filter(cloth,f.cell,editor?&mark.area:nullptr);
+        if(!code&&!filter.key)continue;
+        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,blank::mul(u.n,.20f)),f.bone);};
         auto color=threadColor(code,true);
         color=preview(f.cell,color);
-        face(q(f.a),q(f.b),q(f.c),shade(color,.78f+.21f*std::abs(f.a.n.z)),f.cell);
+        face(q(f.a),q(f.b),q(f.c),shade(color,.78f+.21f*std::abs(f.a.n.z)),code?f.cell:-1);
+        if(filter.key){
+            int j=3;
+            for(auto p:{f.a,f.b,f.c})
+                filter.put(v[v.size()-j--],p.u-f.cell%W,p.v-f.cell/W,.78f+.21f*std::abs(f.a.n.z),editor?float(blink):-1.f);
+        }
     }
 }
 static void fixtures(std::vector<Vertex>& v,Vec eye){
@@ -179,7 +210,7 @@ static void fixtures(std::vector<Vertex>& v,Vec eye){
 }
 static void camera(Vec& eye,Vec& focus){
     float size=sizes[sizeId];
-    float d=(viewId?1.98f*std::max(1.f,size):std::max(1.44f,2.82f*height/std::max(1u,width)))/zoom;
+    float d=(viewId?std::max(1.98f,pose==0?3.15f*height/std::max(1u,width):0.f)*std::max(1.f,size):std::max(1.55f,2.82f*height/std::max(1u,width)))/zoom;
     focus=viewId?Vec{0,.07f+.89f*size+pan,0}:Vec{panX,.91f,pan};
     eye=viewId?Vec{d*std::sin(angle)*std::cos(tilt),focus.y+d*std::sin(tilt),-d*std::cos(angle)*std::cos(tilt)}:Vec{panX,focus.y+d,pan-.001f};
 }
@@ -199,6 +230,37 @@ static int pick(float x,float y){
         float z=u*a.z+w*b.z+(1-u-w)*c.z;if(z>=0&&z<best){answer=f.id;best=z;}
     }
     return answer;
+}
+// Hit the horizontal cutting mat directly; no full mesh search on mouse move.
+static int matCell(float x,float y){
+    auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&matrix));
+    auto a=XMVector3TransformCoord(XMVectorSet(x,y,0,1),inverse);
+    auto b=XMVector3TransformCoord(XMVectorSet(x,y,1,1),inverse);
+    float d=XMVectorGetY(b)-XMVectorGetY(a);
+    if(std::abs(d)<.00001f)return -1;
+    auto p=XMVectorLerp(a,b,(.912f-XMVectorGetY(a))/d);
+    float u=W*.5f+XMVectorGetX(p)/.014f,w=H*.5f-XMVectorGetZ(p)/.014f;
+    return u>=0&&w>=0&&u<W&&w<H?int(w)*W+int(u):-1;
+}
+static std::string sector(int shape,int i){
+    static std::array<std::array<Mask,Shapes>,2> zones{};
+    static bool ready[2][Shapes]{};
+    auto& zone=zones[atlasBody][shape];
+    if(!ready[atlasBody][shape]){
+        for(auto& f:tailor::surface(models->bodies[atlasBody],shape))zone[f.cell]=static_cast<unsigned char>(f.bone);
+        ready[atlasBody][shape]=true;
+    }
+    int b=zone[i];
+    if(!b)return "MARGEN DE TELA";
+    bool back=i%W>=W/2;
+    std::string side=back?"ESPALDA":"FRENTE";
+    if(shape==Cap)return back?"NUCA":"FRENTE";
+    if(shape==Skirt)return i%W<W/4||i%W>=3*W/4?"FALDA / ATRAS":"FALDA / FRENTE";
+    if(shape==Feet)return std::string(b==38?"PIE IZQ":"PIE DER")+(back?" / EXTERIOR":" / INTERIOR");
+    if(b==4)return side+(i/W<16?" / HOMBROS":i/W<35?" / PECHO":" / CINTURA");
+    if(b==33)return side+" / CADERA";
+    if(shape==Shirt)return side+(b<20?" / MANGA IZQ":" / MANGA DER");
+    return side+(b<39?" / PIERNA IZQ":" / PIERNA DER");
 }
 static void ui(std::vector<Vertex>& v,float aspect){
     buttons.clear();auto& p=sewing.active();
@@ -267,7 +329,23 @@ static void ui(std::vector<Vertex>& v,float aspect){
     for(int i=0;i<3;++i)btn(70+i,apply[i],.59f+i*.133f,-.033f,.126f,mark.pending()&&std::min(tool,2)==i);
     btn(7,"TENIR TODO",.59f,-.138f,.19f);btn(9,"DESHACER",.79f,-.138f,.19f);
     label("PRENDA / AJUSTAR",.59f,-.235f,.39f,cyan);
-    for(int i=0;i<3;++i)btn(20+i,labels[i],.59f+i*.133f,-.326f,.126f,i==p.shape);
+    btn(18,"<",.59f,-.326f,.065f);
+    btn(19,labels[p.shape],.664f,-.326f,.24f,true);
+    btn(19,">",.913f,-.326f,.067f);
+    if(!viewId){
+        const char* parts[]={"PECHO","FALDA","CABEZA","PIERNAS","PIES"};
+        for(int i=0;i<Shapes;++i)btn(20+i,parts[i],-.55f+i*.22f,.767f,.21f,i==p.shape);
+        btn(26,atlasOn?"MAPA UV / SI":"MAPA UV / NO",-.55f,-.755f,.29f,atlasOn);
+        btn(27,views[atlasBody+1],.34f,-.755f,.20f);
+        if(atlasOn){
+            const char* legend[]={"FRENTE / ESPALDA  -  MANGAS ABAJO","ESPALDA / FRENTE / ESPALDA","FRENTE / NUCA","FRENTE / ESPALDA","INTERIOR / EXTERIOR"};
+            int cell=inside&&!spin?matCell(mxN,myN):-1;
+            label(cell>=0?sector(p.shape,cell):std::string(legend[p.shape]),-.255f,-.755f,.59f,cyan,.007f);
+        }
+    }else{
+        const char* poses[]={"POSE T","POSE A","REPOSO"};
+        for(int i=0;i<3;++i)btn(80+i,poses[i],-.55f,.756f-.10f*i,.175f,pose==i);
+    }
     const char* arrows[]={"IZQ","DER","SUBIR","BAJAR"};
     for(int i=0;i<4;++i)btn(50+i,arrows[i],.59f+i*.1f,-.425f,.092f);
     btn(13,"CENTRAR",.59f,-.524f,.19f);
@@ -315,6 +393,10 @@ static void applyTrace(int id){
 }
 static void action(HWND hwnd,int id){
     notice.clear();
+    if(id>=80&&id<=82){pose=id-80;picks.clear();return;}
+    if(id==26){atlasOn=!atlasOn;return;}
+    if(id==27){atlasBody=1-atlasBody;return;}
+    if(id==18||id==19)id=20+(sewing.active().shape+Shapes+(id==18?-1:1))%Shapes;
     if(id==65){mark.clear();join=-1;return;}
     if(id>=70&&id<=72){applyTrace(id);return;}
     if(id>=60&&id<=64){form=id-60;mark.clear();return;}
@@ -326,7 +408,7 @@ static void action(HWND hwnd,int id){
         return;
     }
     if(id==16){guides=!guides;return;}
-    if(id==17){changeView(1);return;}
+    if(id==17){changeView(atlasBody+1);return;}
     if(id==9&&mark.pending()){mark.clear();return;}
     if(mark.pending()&&(id>=100||id==6||id==7||id==8||(id>=50&&id<=53))){
         notice="APLICA EL TRAZO O PULSA ESC PARA BORRARLO";return;
@@ -361,7 +443,7 @@ static void action(HWND hwnd,int id){
         remember();
         if(!sewing.equip(anatomyOf(models->bodies[look.body]))){notice="FALTA LA REGION CORPORAL";undo.pop_back();}
         else notice=sewing.worn[sewing.active().shape]>=0?"PRENDA EQUIPADA":"PRENDA RETIRADA";
-    }else if(id>=20&&id<23&&sewing.active().shape!=id-20){remember();sewing.reshape(id-20);changeView(viewId);}
+    }else if(id>=20&&id<20+Shapes&&sewing.active().shape!=id-20){remember();sewing.reshape(id-20);changeView(viewId);}
 
     else if(id>=40&&id<48){dye=id-40;}
     else if(id>=50&&id<54){
@@ -388,6 +470,7 @@ static bool input(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     float x=2.f*mx/std::max(width,1u)-1,y=1-2.f*my/std::max(height,1u);
     if(msg==WM_MOUSEWHEEL){zoom=std::clamp(zoom*(GET_WHEEL_DELTA_WPARAM(wp)>0?1.12f:.893f),.8f,viewId?4.f:2.4f);return true;}
     mxN=x;myN=y;inside=std::abs(x)<.575f&&std::abs(y)<.84f;
+    for(auto b:buttons)if(hitBox(x,y,b.x,b.y,b.w,b.h))inside=false;
     SetCursor(inside?nullptr:LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));
     if(msg==WM_RBUTTONDOWN&&!drag&&inside){spin=true;lastX=mx;lastY=my;SetCapture(hwnd);}
     if(msg==WM_RBUTTONUP&&spin){spin=false;ReleaseCapture();}
@@ -411,7 +494,7 @@ static bool input(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         }
     }
     if(drag&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONUP)){
-        hover=inside?pick(x,y):-1;
+        hover=inside?(viewId?pick(x,y):matCell(x,y)):-1;
         mark.update(hover,form);
         if(msg==WM_LBUTTONUP){drag=false;ReleaseCapture();}
     }
