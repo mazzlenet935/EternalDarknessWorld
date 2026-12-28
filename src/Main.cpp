@@ -59,6 +59,7 @@
 #include "AdaptiveMesh.h"
 #include "RenderSettings.h"
 #include "Blueprints.h"
+#include "Tailoring.h"
 #include <type_traits>
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
@@ -453,6 +454,13 @@ struct AvatarCache{
  std::array<size_t,identity::faceSlots> cached{};std::array<std::vector<surface::Patch>,identity::faceSlots> decals;int decalBlink=-1;
 };
 static AvatarCache playerAvatarCache;
+static tailor::Inventory sewing;
+static Color threadColor(int code,bool textured){
+    if(!code)return {.055f,.19f,.19f};
+    auto c=tailor::dyes[(code-1)%8];
+    constexpr float sheen[]={.91f,1.12f,.99f,.82f,.71f};
+    return shade({c.x,c.y,c.z},textured?sheen[(code-1)/8]:1.f);
+}
 static adaptive::Stats adaptiveFrame;
 static adaptive::FittedCache sharedFitted;
 struct DirectEdit {
@@ -591,7 +599,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,identity::partSlots+k,l.mirror?-l.side:l.side,false,l.mirror});
             }
         }
-        bool flowerSkirt=false,vesperoPanels=false,capeEquipped=false, armorSkirtEquipped=false, looseSkirt=false,looseCape=false,wearsBelt=false;
+        bool flowerSkirt=false,vesperoPanels=false,capeEquipped=false, armorSkirtEquipped=false, looseSkirt=(&cache==&playerAvatarCache&&sewing.worn[tailor::Skirt]>=0),looseCape=false,wearsBelt=false;
         auto noteGarment=[&](size_t slot,const identity::Part& item){
             capeEquipped|=slot==13&&!item.mpm;
             flowerSkirt|=slot==3&&original::flower(item);
@@ -1118,6 +1126,27 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }}
         };
         drawMesh(body,material(skin));
+        if(!first&& &cache==&playerAvatarCache){
+            for(int shape=0;shape<tailor::Shapes;++shape){
+                int id=sewing.worn[shape];if(id<0||id>=int(sewing.stock.size()))continue;
+                auto& piece=sewing.stock[id];
+                for(auto& f:tailor::surface(body,shape)){
+                    int code=piece.cells[f.cell];if(!code)continue;
+                    auto point=[&](const tailor::Point& u){
+                        auto base=original::local(u.joint,u.p);
+                        auto local=blank::add(deformPart(u.joint,base,false,true),blank::mul(u.n,.0125f));
+                        if(shape==tailor::Skirt){
+                            static const auto skirt=original::fitted("SASTRERIA",3,0,original::ink);
+                            auto posed=appearance::point(matrices,33,local,look);
+                            return worldPoint(garmentContact(skirt,3,33,local,posed));
+                        }
+                        return worldPoint(appearance::surfacePoint(matrices,u.joint,local,look));
+                    };
+                    auto color=shade(threadColor(code,true),.79f+.21f*std::abs(f.a.n.z));
+                    tri(v,point(f.a),point(f.b),point(f.c),color);
+                }
+            }
+        }
         auto drawPatch=[&](const surface::Patch& patch,Vec color,float offset){
             if(patch.skin>=skinAt.size())return;
             size_t index=skinAt[patch.skin];
@@ -1556,7 +1585,7 @@ static bool rpgPressed=false;static int rpgPressKind=-1,rpgPressIndex=-1;
 static void resetRpg(){floatingBag.close();rpgPage=rpgBag=0;rpgDragKind=rpgDragIndex=-1;rpgPressed=false;rpgNotice.clear();bagHits.clear();}
 
 static bool keys[256]{},jumpRequest=false,debug=false,focused=true,captured=false,minimized=false;
-static enum class Mode{Menu,Playing,Paused,Creator,Library,Build} mode=Mode::Menu;
+static enum class Mode{Menu,Playing,Paused,Creator,Library,Build,Tailor} mode=Mode::Menu;
 static UINT width=1280,height=720;static float yaw=0,pitch=.24f;static bool magicRequest=false,slashRequest=false,rollRequest=false,dodgeRequest=false;
 static int bagAt(int x,int y,int type){
  float a=2.f*x/std::max(1u,width)-1.f,b=1.f-2.f*y/std::max(1u,height);
@@ -2601,7 +2630,9 @@ static void capture(HWND hwnd,bool on){
     if(on){RECT r;GetClientRect(hwnd,&r);POINT a{r.left,r.top},b{r.right,r.bottom};ClientToScreen(hwnd,&a);ClientToScreen(hwnd,&b);RECT clip{a.x,a.y,b.x,b.y};ClipCursor(&clip);SetCapture(hwnd);ShowCursor(FALSE);SetCursorPos((a.x+b.x)/2,(a.y+b.y)/2);}
     else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
 }
+#include "TailorStudio.inl"
 static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(mode==Mode::Tailor&&atelier::input(hwnd,msg,wp,lp))return 0;
     switch(msg){
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
@@ -2682,6 +2713,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(mode==Mode::Playing&&wp=='M')mapOpen=!mapOpen;
             else if(mode==Mode::Playing&&wp=='I'){inventoryOpen=!inventoryOpen;mineHeld=placeHeld=placeRequest=false;bag.pending=0;resetRpg();capture(hwnd,!inventoryOpen);}
             else if(mode==Mode::Playing&&!inventoryOpen&&wp=='K')meditateRequest=true;
+            else if(mode==Mode::Playing&&!combatMode&&wp=='J')atelier::relocate=true;
             else if(mode==Mode::Playing&&!combatMode&&wp=='E')interactRequest=true;
             
             else if(mode==Mode::Playing&&wp=='Q'&&!inventoryOpen)return 0;
@@ -3783,7 +3815,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.76 Seamwork",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.77 Tailor Studio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -3813,6 +3845,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         }
         loadRaces();
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
+        atelier::models=&catalog;atelier::file=gameDirectory/L"tailoring.edw";
+        {std::ifstream input(atelier::file);if(!sewing.read(input))sewing.start();}
         ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");World world(true,true);activeWorld=&world;auto& terrain=*world.terrain;
         auto worldFile=gameDirectory/L"world-surface.edw";
         {std::ifstream in(worldFile);
@@ -3845,7 +3879,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         playerRpg.sync(terrain.xp);
         auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen,st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
         applyRpg();
-        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=gameDirectory/L"inventory.edw";{std::ifstream in(bagFile);bag.load(in);bag.rpgItems.init();for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);applyRpg();
+        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=gameDirectory/L"inventory.edw";{std::ifstream in(bagFile);bag.load(in);bag.rpgItems.init();for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
         auto defeatMob=[&](size_t id){auto& m=terrain.mobs[id];
                     if(m.hp<=0){m.statuses.clear();terrain.xp+=2;drops.push_back({items::Yen,m.kind==3?12:4,{m.x+.15f,m.y+.3f,m.z},0,1.2f});if(m.kind==3){int loot[]={210,207,206,202,230,229,218,225};int pick=int(combatRandom.next()*8);drops.push_back({loot[std::clamp(pick,0,7)],1,{m.x-.25f,m.y+.35f,m.z},0,1.2f});}drops.push_back({adventure::Berries,1,{m.x,m.y+.3f,m.z},0,1.2f});
                         auto it=customNPCs.find(id);if(it==customNPCs.end())return;const auto& profile=it->second.second;auto dropGear=[&](int item,int offset){float a=offset*2.39996f;drops.push_back({item,1,{m.x+.45f*std::cos(a),m.y+.35f,m.z+.45f*std::sin(a)},0,1.2f});};
@@ -3876,6 +3910,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 resetWorldRequest=false;
                 // Retain the Terrain object's address: the render loop owns a reference to it.
                 World fresh(true,true);*world.terrain=std::move(*fresh.terrain);fresh.terrain=std::move(world.terrain);world=std::move(fresh);
+                atelier::placed=false;atelier::relocate=true;
                 ++worldEpoch;stamp.reset();customNPCs.clear();buildingSite={};selectedPlan=aimedPlan=-1;planPreview.reset();planPlace=false;renderPanel=false;architect=architecture::Editor{};playerCamp=camp::Camp{};
                 bag=adventure::Bag{};bag.rpgItems.init();bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;bag.syncStorage(terrain);playerRpg=rpg::Progression{};spiritual.reset();playerStatus.clear();playerGuard={};combatRandom={};guarding=false;meditateRequest=false;look=appearance::Appearance{};identityLook=identity::Selection{};playerExtra={};previousLook=look;previousIdentity=identityLook;history.clear();
                 reconcileRaceActors(terrain);npcVisuals.clear();drops.clear();magicBolts.clear();pendingPlacement.reset();cancelHands();
@@ -3952,6 +3987,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode!=Mode::Playing||!focused||inventoryOpen||mapOpen||radialPage||campMenu||commandOpen){spiritual.cancelCultivation();meditateRequest=false;}
             if(terrain.creative)spiritual.reset();
             guarding=false;
+            atelier::aimed=-1;
+            if(mode==Mode::Playing&&focused&&!inventoryOpen&&!commandOpen&&!radialPage&&!campMenu&&!mapOpen){
+                if(atelier::relocate){
+                    atelier::relocate=false;
+                    worldNotice=atelier::place(world)?"SASTRERIA LISTA / E PARA USAR":"BUSCA TERRENO PLANO / J";
+                    noticeTime=2.f;
+                }
+                atelier::aimed=atelier::target(world);
+                if(interactRequest&&atelier::aimed>=0&&playerStatus.canAct())atelier::enter(hwnd);
+            }
             if(mode==Mode::Playing&&focused){
                 if(hotSelect>=0){if(hotSelect<adventure::Bag::Slots)bag.select(hotSelect);hotSelect=-1;}if(hotDelta)bag.select(bag.selected+hotDelta);hotDelta=0;
                 if(toolToggle){bag.nextTool();toolToggle=false;}
@@ -4013,7 +4058,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(interactRequest||quickBuild){interactRequest=false;if(spectator||combatMode||!playerStatus.canAct()){}else if(aimedPlan>=0&&size_t(aimedPlan)<buildingSite.plans.size()&&!buildingSite.plans[aimedPlan].complete()){
                     auto& p=buildingSite.plans[aimedPlan];bool blocked=false;for(auto b:p.boxes()){blocked|=voxel::intersects(b,world.player.x,world.player.y,world.player.z,.32f,world.bodyHeight());for(auto& m:terrain.mobs)if(m.hp>0)blocked|=voxel::intersects(b,m.x,m.y,m.z,.30f,1.8f);}
                     if(blocked)worldNotice="DESPEJA EL ESPACIO DE CONSTRUCCION";
-                    else if(quickBuild?p.fundAll(bag.rpgItems,terrain.creative)>0:p.fund(bag.rpgItems,terrain.creative)){buildingSite.sync(terrain);bag.syncStorage(terrain);rpgDirty=true;worldNotice=p.complete()?"CONSTRUCCION COMPLETADA":"MATERIAL APORTADO";}
+                    else if(quickBuild?p.fundAll(bag.rpgItems,terrain.creative)>0:p.fund(bag.rpgItems,terrain.creative)){buildingSite.sync(terrain);atelier::sync(terrain);bag.syncStorage(terrain);rpgDirty=true;worldNotice=p.complete()?"CONSTRUCCION COMPLETADA":"MATERIAL APORTADO";}
                     else worldNotice="FALTAN MATERIALES";noticeTime=2;
                 }else if(!quickBuild){worldNotice="NO HAY NADIE CERCA";size_t i=0;for(auto& m:terrain.mobs){if(m.hp>0&&m.kind==0&&!m.angry&&std::hypot(m.x-world.player.x,m.z-world.player.z)<3&&std::abs(m.y-world.player.y)<2){worldNotice=std::string(npcName(i))+": BIENVENIDO VIAJERO";break;}++i;}noticeTime=3;}}
 
@@ -4089,7 +4134,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             updateGameCamera(world,std::min(elapsed,.1f));
             bool creating=mode==Mode::Creator;
             UINT backgroundCount=0;XMMATRIX backgroundVP=XMMatrixIdentity();Vec backgroundEye{};
-            if(mode==Mode::Library){v.clear();}
+            if(mode==Mode::Tailor){
+                v.clear();atelier::picks.clear();atelier::station(v,atelier::viewId,{0,0,0},true);
+            }else if(mode==Mode::Library){v.clear();}
             else if(creating){
                 v.clear();
                 auto bg=gameCamera(world);backgroundEye=bg.eye;
@@ -4113,11 +4160,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 for(auto& p:previewParticles)if(renderOptions.effects&&entityVisible(world,p.p.x,p.p.y,p.p.z)&&visibleSphere(p.p,sceneCam.eye,sceneForward,.2f,sceneAspect,48)){float sz=.025f+.045f*std::clamp(p.life/p.maxLife,0.f,1.f);box(v,p.p,{sz,sz*(p.type==0||p.type==2?1.6f:1.f),sz},particleColors[p.type],identityClock*2);}
                 auto statusFx=[&](Vec pos,const status::State& st){if(!visibleSphere(pos,sceneCam.eye,sceneForward,2,sceneAspect,25))return;int n=0;for(int k=0;k<status::Count;++k)if(st.has(status::Id(k))){static constexpr Color colors[status::Count]={{1,.85f,.18f},{.23f,.78f,.31f},{.74f,.35f,1},{1,.24f,.28f},{.20f,.78f,1},{.72f,.25f,1},{.90f,.08f,.20f},{.35f,.94f,.15f},{1,.32f,.045f},{.85f,.24f,.28f},{.67f,.33f,.89f},{.18f,.85f,.95f},{1,.7f,.12f},{1,.10f,.24f},{.98f,.26f,.72f},{.18f,.56f,1},{.28f,1,.49f},{.98f,.15f,.58f},{.53f,.27f,.9f}};Color c=colors[k];for(int j=0;j<3;++j){float a=identityClock*2+j*XM_2PI/3+n*.8f;float h=k==status::Stun?2.f:.18f+.20f*(n%7)+.17f*std::sin(a*2);box(v,{pos.x+.52f*std::cos(a),pos.y+h,pos.z+.52f*std::sin(a)},{.035f,.055f,.035f},c,a);}++n;}};
                 if(renderOptions.effects&&!spectator)statusFx(world.player,playerStatus);for(auto& m:terrain.mobs)if(renderOptions.effects&&m.hp>0&&entityVisible(world,m.x,m.y,m.z))statusFx({m.x,m.y,m.z},m.statuses);
+                atelier::fixtures(v,sceneCam.eye);
                 npcAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);
 
             }
             UINT worldCount=UINT(v.size());
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
+            if(mode==Mode::Tailor)atelier::camera(eye,target);
             if(creating){
                 target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):(faceFocus?1.59f:.92f)*look.morph[appearance::Height],0};
                 auto frame=dock::layout.get(dock::Viewport);
@@ -4128,20 +4177,22 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             float aspect=float(width)/height;XMMATRIX view=XMMatrixLookAtLH(XMVectorSet(eye.x,eye.y,eye.z,1),XMVectorSet(target.x,target.y,target.z,1),XMVectorSet(0,1,0,0));XMMATRIX projection=XMMatrixPerspectiveFovLH(XMConvertToRadians(65),aspect,.06f,creating?110.f:float(renderOptions.distance+12));
             if(creating){auto r=dock::layout.get(dock::Viewport);projection.r[2]=XMVectorAdd(projection.r[2],XMVectorSet((r.x+r.w*.5f)/683.f-1+panX,1-(r.y+r.h*.5f-3)/372.f+panY,0,0));}
             Color white{.85f,.88f,.96f},violet{.57f,.34f,.85f},muted{.43f,.52f,.65f};
-            if(mode==Mode::Library){libraryUI(v,aspect,renderer,catalog);}
+            if(mode==Mode::Tailor){
+                XMStoreFloat4x4(&atelier::matrix,view*projection);atelier::ui(v,aspect);
+            }else if(mode==Mode::Library){libraryUI(v,aspect,renderer,catalog);}
             else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);creatorUI(v,aspect);}
             else if(mode==Mode::Build){buildHud(v,aspect);}
             else if(mode==Mode::Paused&&renderPanel){drawRenderPanel(v,aspect);}
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.76  /  SEAMWORK",.245f,.009f,aspect,violet);
+                centered(v,"0.0.77  /  TAILOR STUDIO",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);
                     rect(v,-.36f,-.13f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.162f,.012f,aspect,white);
                 }else centered(v,"ENTER - JUGAR",-.03f,.014f,aspect,white);
-                centered(v,"INSERT MODELOS / F11 BIBLIOTECA",-.28f,.009f,aspect,muted);
+                centered(v,"INSERT MODELOS / F11 BIBLIOTECA / J SASTRERIA",-.28f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
             }else{
                 const Color panel{.038f,.09f,.095f},edge{.24f,.40f,.36f},mint{.63f,.90f,.76f};
@@ -4216,13 +4267,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 }
             }
             if(mode==Mode::Build&&noticeTime>0){centered(v,worldNotice.c_str(),.68f,.009f,aspect,white);noticeTime=std::max(0.f,noticeTime-elapsed);}if((mode==Mode::Playing&&!inventoryOpen)||mode==Mode::Build)overlayHud(v,aspect);
+            if(mode==Mode::Playing&&atelier::aimed>=0&&!inventoryOpen&&!commandOpen){
+                rect(v,-.24f,-.21f,.48f,.083f,atelier::panel);
+                centered(v,(std::string("E / SASTRERIA / ")+atelier::views[atelier::aimed]).c_str(),-.225f,.008f,aspect,atelier::gold);
+            }
             fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
-            if(debug&&!creating&&mode!=Mode::Library){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.009f,aspect,white);
+            if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.009f,aspect,white);
                 char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.925f,.009f,aspect,white);
                 std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
             renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
         }
-        saveWorld();PlaySoundA(nullptr,nullptr,0);return 0;
+        atelier::save();saveWorld();PlaySoundA(nullptr,nullptr,0);return 0;
     }catch(const std::exception& e){ClipCursor(nullptr);MessageBoxA(nullptr,e.what(),"Eternal Darkness World - Error",MB_OK|MB_ICONERROR);return 1;}
 }
 
