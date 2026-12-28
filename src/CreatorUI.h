@@ -74,7 +74,7 @@ inline void applyRig(lowpoly::Matrices& m,const Extras& e,const appearance::Appe
         if(e.body[i]==Transform{})continue;
         auto& v=e.body[i].values;Vec angles{v[3],v[4],v[5]};
         int bone=anchors[i];
-        Vec pivot=appearance::deform(blank::bones[bone].pivot,a);
+        Vec pivot=appearance::jointCenter(bone,a);
         blank::Affine local{blank::rotate({v[6],0,0},angles),blank::rotate({0,v[7],0},angles),blank::rotate({0,0,v[8]},angles),{}};
         local.t=blank::sub(blank::add(pivot,{v[0]*16,v[1]*16,v[2]*16}),blank::vector(local,pivot));
         for(int j=0;j<int(blank::boneCount);++j){

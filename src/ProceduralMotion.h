@@ -12,7 +12,7 @@ inline bool descendant(int child,int parent){
     for(int i=child;i>=0;i=blank::bones[i].parent)if(i==parent)return true;return false;
 }
 inline Vec pivot(const lowpoly::Matrices& m,int bone,const appearance::Appearance& a){
-    return blank::point(m[bone],appearance::deform(blank::bones[bone].pivot,a));
+    return blank::point(m[bone],appearance::jointCenter(bone,a));
 }
 inline Vec rotateAxis(Vec v,Vec axis,float c,float s){
     return blank::add(blank::add(blank::mul(v,c),blank::mul(cross(axis,v),s)),blank::mul(axis,dot(axis,v)*(1-c)));
@@ -140,9 +140,7 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
         if(idle&&walk){authored=w.crouchBlend;auto crouch=blank::blend(idle->sample(0),walk->sample(w.gaitPhase*walk->length),w.motionBlend);
             pose=blank::blend(pose,crouch,authored);}
     }
-    auto m=appearance::transforms(pose,a);
-    if(w.grounded&&!w.evading()&&w.crouchBlend>0)
-        zora::crouch(m,a,w.crouchBlend*std::clamp(pose[4].rotation.x,-32.f,32.f));
+    auto m=zora::fittedPose(pose,a);
     if(w.grounded&&!w.flying&&!w.evading()){
         float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=(1.f-w.airBlend)*(1.f-authored);
         for(int side=0;side<2;++side){
@@ -153,7 +151,7 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
             float smooth=t*t*(3-2*t);float stride=(.19f+.12f*w.runBlend)*w.motionBlend*(1.f-.45f*w.crouchBlend);
             float z=(ph<.58f?1-2*smooth:-1+2*smooth)*stride;
             float lift=ph<.58f?0.f:std::sin(Pi*t)*(.10f+.08f*w.runBlend)*w.motionBlend*(1.f-.40f*w.crouchBlend);
-            Vec rest=appearance::deform(blank::bones[foot].pivot,a);float x=-rest.x*blank::modelScale;
+            Vec rest=appearance::jointCenter(foot,a);float x=-rest.x*blank::modelScale;
             float wx=w.player.x+x*cy+z*sy,wz=w.player.z-x*sy+z*cy;
             float dy=std::clamp(surfaceNear(w,wx,wz,terrain)-w.player.y,-.36f,.30f);
             Vec target{rest.x,rest.y+(dy+lift)/blank::modelScale,rest.z-z/blank::modelScale};

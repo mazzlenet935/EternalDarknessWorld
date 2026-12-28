@@ -88,7 +88,17 @@ inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const app
     Palette delta{},out{};
     for(size_t i=0;i<count;++i){
         const auto& j=joints[i];const auto& p=pose[i];
-        Vec pivot=appearance::deform(j.pivot,look);
+        Vec origin=j.pivot;
+        const auto& s=appearance::shapes[look.body];
+        if(i<=3)origin.y=s.hip.y+(s.shoulder.y-s.hip.y)*(.22f*float(i));
+        else if(i==9||i==33)origin.y=s.shoulder.y;
+        else if((i>=10&&i<=12)||(i>=34&&i<=36)||(i>=57&&i<=59)||(i>=62&&i<=64))
+            origin=appearance::bindPivot(j.driver,look);
+        else if(i>=60){
+            const auto& foot=joints[i<62?59:64];
+            origin=blank::add(origin,blank::sub(appearance::bindPivot(foot.driver,look),foot.pivot));
+        }
+        Vec pivot=appearance::deform(origin,look);
         blank::Affine local{blank::rotate({p.scale.x,0,0},p.rotation),
             blank::rotate({0,p.scale.y,0},p.rotation),blank::rotate({0,0,p.scale.z},p.rotation),{}};
         local.t=blank::sub(blank::add(pivot,p.position),blank::vector(local,pivot));
@@ -146,5 +156,13 @@ inline void crouch(lowpoly::Matrices& m,const appearance::Appearance& a,float fl
     p[2].rotation.x=.36f*flex;
     p[3].rotation.x=-.78f*flex;
     zora::apply(m,evaluate(m,p,a));
+}
+// Use the same flexion correction for preview, assigned actions and locomotion.
+inline lowpoly::Matrices fittedPose(const blank::Pose& pose,const appearance::Appearance& look){
+    auto m=appearance::transforms(pose,look);
+    float bend=std::max(pose[37].rotation.x,pose[40].rotation.x);
+    float flex=std::clamp(pose[3].rotation.x+pose[4].rotation.x,-32.f,32.f);
+    crouch(m,look,anatomy::ease((bend-52.f)/58.f)*flex);
+    return m;
 }
 }

@@ -18,10 +18,21 @@ int main(){
     std::stringstream oldGlb("EDW_APPEARANCE_1 10 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1");
     if(!appearance::read(oldGlb,b)||b.body!=lowpoly::age25)return 12;
     std::stringstream malformed("EDW_APPEARANCE_1 99 0 0 0 0 0 0 0");if(appearance::read(malformed,b))return 2;
-    auto p=blank::sampleClip(0,0);appearance::Appearance neutral;auto m=appearance::transforms(p,neutral);auto orig=blank::transforms(p);
-    for(size_t bone=0;bone<blank::boneCount;++bone){
-        auto x=lowpoly::point(orig,int(bone),{.03f,.08f,.02f});auto y=appearance::point(m,int(bone),{.03f,.08f,.02f},neutral);
-        if(std::hypot(x.x-y.x,x.y-y.y,x.z-y.z)>.001f)return 3;
+    auto p=blank::sampleClip(0,0);appearance::Appearance neutral;auto m=appearance::transforms(p,neutral);
+    // A rotation without translation must leave the fitted joint fixed
+    // in parent space at both ends of the customization range.
+    for(size_t body=0;body<lowpoly::bodyCount;++body)for(bool high:{false,true}){
+        auto look=neutral;look.body=body;
+        for(size_t i=0;i<appearance::MorphCount;++i)
+            look.morph[i]=high?appearance::high[i]:appearance::low[i];
+        blank::Pose pose{};
+        for(int id:{15,16,17,21,22,23,36,37,38,39,40,41})pose[id].rotation={65,-22,37};
+        auto fitted=appearance::transforms(pose,look);
+        for(int id:{15,16,17,21,22,23,36,37,38,39,40,41}){
+            auto joint=appearance::jointCenter(id,look);
+            auto d=blank::sub(blank::point(fitted[id],joint),blank::point(fitted[blank::bones[id].parent],joint));
+            if(lowpoly::dot(d,d)>1.e-8f)return 3;
+        }
     }
     auto taller=appearance::transforms(p,a);auto head=appearance::point(taller,10,{0,.40f,0},a);
     auto before=appearance::point(m,10,{0,.40f,0},neutral);if(head.y<before.y*1.08f)return 4;

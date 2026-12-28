@@ -54,11 +54,40 @@ inline Vec deform(Vec q,const Appearance& a){
     float zscale=1+(build-1)*.65f+(a.morph[Waist]-1)*waist*.5f+(a.morph[Hips]-1)*hips*.6f+(a.morph[Head]-1)*head*.6f+(a.morph[Arms]-1)*arm*.5f+(a.morph[Legs]-1)*leg*.5f;
     return {q.x*xscale,(q.y+.2f)*stature(a)-.2f,q.z*zscale};
 }
+// Centers of the shoulder socket and limb cross-sections measured on the
+// four imported meshes, in unscaled bind coordinates. Mirror X for right limbs.
+// Mesh storage stays relative to the original bone origins (anatomy::rest).
+struct Landmarks {Vec shoulder,elbow,wrist,hip,knee,ankle;};
+inline constexpr Landmarks shapes[]={
+    {{3.59f,28.62f,.42f},{3.71f,23.12f,.12f},{3.76f,17.9f,.05f},{1.71f,18.94f,-.06f},{1.77f,10.35f,-.22f},{1.62f,2.42f,.15f}},
+    {{3.10f,29.03f,.53f},{3.39f,23.32f,.04f},{3.75f,17.9f,-.06f},{1.65f,20.78f,-.24f},{1.59f,11.03f,.06f},{1.24f,2.4f,.17f}},
+    {{3.34f,28.32f,.73f},{3.52f,22.91f,.11f},{3.71f,17.9f,-.04f},{1.79f,19.19f,.32f},{1.68f,10.55f,.44f},{1.44f,2.36f,.44f}},
+    {{3.22f,29.24f,.41f},{3.37f,23.38f,-.08f},{3.76f,17.9f,-.08f},{1.68f,21.38f,-.29f},{1.61f,11.22f,.02f},{1.21f,2.41f,.13f}}
+};
+static_assert(std::size(shapes)==lowpoly::bodyCount);
+inline Vec bindPivot(int id,const Appearance& a){
+    const auto& s=shapes[a.body];
+    Vec p=blank::bones[id].pivot;
+    switch(id){
+        case 15:case 21:p=s.shoulder;break;
+        case 16:case 22:p=s.elbow;break;
+        case 17:case 23:p=s.wrist;break;
+        case 36:case 39:p=s.hip;break;
+        case 37:case 40:p=s.knee;break;
+        case 38:case 41:p=s.ankle;break;
+        case 3:case 33:p.y=s.hip.y+1.4f;return p;
+        case 4:p.y=s.hip.y+(s.shoulder.y-s.hip.y)*.58f;return p;
+        default:return p;
+    }
+    if((id>=21&&id<=23)||id>=39)p.x=-p.x;
+    return p;
+}
+inline Vec jointCenter(int id,const Appearance& a){return deform(bindPivot(id,a),a);}
 inline lowpoly::Matrices transforms(const blank::Pose& pose,const Appearance& appearance){
     lowpoly::Matrices matrices{};
     for(size_t i=0;i<blank::boneCount;++i){
-        const auto& b=blank::bones[i];const auto& p=pose[i];Vec r=blank::add(b.rotation,p.rotation),pivot=deform(b.pivot,appearance);
-        Vec pos=blank::sub(deform(blank::add(b.pivot,p.position),appearance),pivot);
+        const auto& b=blank::bones[i];const auto& p=pose[i];Vec r=blank::add(b.rotation,p.rotation),origin=bindPivot(int(i),appearance),pivot=deform(origin,appearance);
+        Vec pos=blank::sub(deform(blank::add(origin,p.position),appearance),pivot);
         blank::Affine m{blank::rotate({p.scale.x,0,0},r),blank::rotate({0,p.scale.y,0},r),blank::rotate({0,0,p.scale.z},r),{}};
         m.t=blank::sub(blank::add(pivot,pos),blank::vector(m,pivot));
         matrices[i]=b.parent<0?m:blank::compose(matrices[size_t(b.parent)],m);
@@ -73,66 +102,65 @@ inline Vec point(const lowpoly::Matrices& matrices,int bone,Vec local,const Appe
 inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appearance& a){
     Vec rest=blank::add(blank::bones[bone].pivot,blank::mul(local,16.f));
     auto blend=[&](int upper,int lower,float t){
-        t=std::clamp(t,0.f,1.f);t=t*t*(3-2*t);
+        if(t<=0)return point(m,upper,anatomy::local(upper,rest),a);
+        if(t>=1)return point(m,lower,anatomy::local(lower,rest),a);
+        float smooth=t*t*(3-2*t);
+        t=(upper==33&&(lower==36||lower==39)) ? .85f*t+.15f*smooth:smooth;
         auto p=deform(rest,a);
         // Preserve the radius of the joint instead of collapsing it under
         // linear matrix blending. Interpolate the pivot separately so authored
         // translations and custom rig adjustments remain supported.
-        Vec pivot=deform(blank::bones[lower].pivot,a);
+        Vec pivot=jointCenter(lower,a);
         Vec centerA=blank::point(m[upper],pivot),centerB=blank::point(m[lower],pivot);
         Vec da=blank::vector(m[upper],blank::sub(p,pivot));
         Vec db=blank::vector(m[lower],blank::sub(p,pivot));
         Vec d=blank::mix(da,db,t);
         float la=std::sqrt(lowpoly::dot(da,da)),lb=std::sqrt(lowpoly::dot(db,db));
         float len=std::sqrt(lowpoly::dot(d,d)),wanted=la+(lb-la)*t;
-        if(len>1e-5f)d=blank::mul(d,std::min(1.65f,wanted/len));
+        if(len>1e-5f)d=blank::mul(d,1+(std::min(1.45f,wanted/len)-1)*.34f);
         Vec q=blank::add(blank::mix(centerA,centerB,t),d);
         return Vec{-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
     };
-    // Shared continuous weights across both sides of each articulation.
-    // Use actual authored pivots rather than unrelated hard-coded centers.
-    auto joint=[&](int parent,int child,float above,float below){
-        float y=blank::bones[child].pivot.y;
-        return blend(parent,child,(y+above-rest.y)/(above+below));
-    };
-    // The imported deltoid is continuous with the upper chest. Rotate
-    // its outer cap with the arm even above the stock shoulder pivot.
-    if((bone==4||bone==15||bone==21)&&rest.y>25.5f){
-        int arm=rest.x>0?15:21;
-        float cap=(std::abs(rest.x)-2.65f)/2.45f;
-        if(bone==4)cap*=anatomy::ease((rest.y-27.f)/2.f);
-        if(bone==arm)cap=std::max(cap,(29.3f-rest.y)/3.8f);
-        if(cap>0)return blend(4,arm,cap);
+    // Evaluate attachment weights before morphing. The same material point
+    // keeps its weights as the stature, build, hips and shoulder width change.
+    const auto& s=shapes[a.body];
+    float x=std::abs(rest.x),y=rest.y;
+    if((bone==7||bone==10)&&y>=30.4f&&y<32.4f)return blend(7,10,(y-30.4f)/2.f);
+    if((bone==4||bone==7)&&y>29.f&&x<1.7f)return blend(4,7,(y-29.f)/1.4f*anatomy::ease((1.7f-x)/.55f));
+    if(bone==4||bone==7||bone==15||bone==21){
+        int arm=rest.x>=0?15:21;
+        float dy=s.shoulder.y-y;
+        if(y>25.6f&&x>1.7f){
+            float w=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
+            float start=a.body==0?1.75f:1.1f;
+            float shaft=anatomy::ease((dy-start)/(s.shoulder.y-25.6f-start));
+            w+=((bone==arm?1.f:0.f)-w)*shaft;
+            return blend(4,arm,w);
+        }
     }
-    // Both sides of the groin ring must share the same inner-thigh falloff.
-    if((bone==33||bone==36||bone==39)&&rest.y<19.f&&rest.y>14.f){
-        int thigh=bone==33?(rest.x>=0?36:39):bone;
-        float side=anatomy::ease((std::abs(rest.x)-.18f)/1.52f);
-        side+= (1-side)*anatomy::ease((15.6f-rest.y)/1.6f);
-        // Keep the seat with the pelvis when the thigh swings forward.
-        float rear=anatomy::ease(rest.z/1.2f);
-        float amount=(19.f-rest.y)/5.f;
-        amount-=rear*.28f*anatomy::band(rest.y,16.9f,2.1f);
-        return blend(33,thigh,side*std::clamp(amount,0.f,1.f));
+    if(bone==4||bone==33||bone==36||bone==39){
+        float dy=s.hip.y-y;
+        if(dy>=-1.55f&&dy<5.f){
+            // The inner seam belongs to the pelvis. The two thighs swing
+            // independently as soon as their surfaces separate.
+            float medial=std::clamp(x/1.92f,0.f,1.f);
+            medial+=(1-medial)*anatomy::ease((dy-.3f)/3.0f);
+            float rear=anatomy::ease((rest.z-s.hip.z)/1.8f);
+            float weight=(dy+1.55f)/(5.55f+.65f*rear);
+            return blend(33,rest.x>=0?36:39,medial*std::clamp(weight,0.f,1.f));
+        }
+        if(dy< -1.55f)return blend(33,4,(-dy-1.55f)/(25.6f-s.hip.y-1.55f));
+        if(bone==33||bone==4)return point(m,rest.x>=0?36:39,anatomy::local(rest.x>=0?36:39,rest),a);
     }
-    if((bone==7||bone==10)&&rest.y>=30.4f&&rest.y<32.4f)return blend(7,10,(rest.y-30.4f)/2.f);
-    if((bone==4||bone==7)&&rest.y>29.f)return blend(4,7,(rest.y-29.f)/1.4f);
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
-
-        if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return joint(thigh,thigh+1,3.f,3.f);
-        if(bone!=thigh&&rest.y<4.f)return joint(thigh+1,thigh+2,1.5f,2.f);
+        if(y<4.3f)return blend(thigh+1,thigh+2,(s.ankle.y+1.75f-y)/3.45f);
+        return blend(thigh,thigh+1,(s.knee.y+3.35f-y)/6.7f);
     }
-    if((bone==4||bone==33)&&rest.y>=19&&rest.y<24)return blend(4,33,(24-rest.y)/5);
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
-        if(bone==arm&&rest.y>25.5f){
-            float outer=anatomy::ease((std::abs(rest.x)-3.25f)/1.5f);
-            float socketWeight=anatomy::ease((3.85f-std::abs(rest.x))/1.15f)*anatomy::ease((rest.y-25.5f)/1.1f);
-            return blend(4,arm,(29.4f-rest.y+outer*1.38f)/3.9f-.32f*socketWeight);
-        }
-        if(bone!=arm+2&&std::abs(rest.y-23.f)<2.5f)return joint(arm,arm+1,2.5f,2.5f);
-        if(bone!=arm&&rest.y<19.1f)return joint(arm+1,arm+2,1.1f,1.5f);
+        if(y<20.1f)return blend(arm+1,arm+2,(s.wrist.y+1.45f-y)/2.85f);
+        return blend(arm,arm+1,(s.elbow.y+2.4f-y)/4.8f);
     }
     return point(m,bone,local,a);
 }
