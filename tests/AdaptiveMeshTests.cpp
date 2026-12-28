@@ -5,9 +5,9 @@ using namespace edw;
 int main(int argc,char** argv){
     if(argc!=2)return 1;
     adaptive::Stats totals;
-    for(auto sex:{"male","female"}){
+    for(auto sex:{"male","female","mujer_base"}){
         auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));
-        anatomy::prepare(body,std::string(sex)=="female",true);
+        if(std::string(sex)!="mujer_base")anatomy::prepare(body,std::string(sex)=="female",true);
         auto shirt=original::fitted("CAMISA DE PRUEBA",0,2,{.6f,.2f,.1f});
         auto armor=original::fitted("VIGILIA OBSIDIANA - PETO",0,1,{.1f,.1f,.1f});
         auto trousers=original::fitted("PANTALON",1,0,{.2f,.3f,.4f});

@@ -25,15 +25,16 @@ inline bool valid(const Appearance& a){
 inline bool read(std::istream& f,Appearance& a){
     std::string tag;Appearance p;int eyes;
     if(!(f>>tag>>p.body>>p.hair>>p.cloth>>p.skin>>p.hairColor>>p.clothColor>>p.eyeColor>>eyes)||tag!="EDW_APPEARANCE_1"||(eyes!=0&&eyes!=1))return false;
-    if(p.body>=10)return false;
-    p.body=lowpoly::femaleBody(p.body)?1:0;
+    // Disk IDs 0..9 belong to the original catalog, including the old male ID 2.
+    if(p.body>10)return false;
+    p.body=p.body==10?lowpoly::mujerBase:(p.body==1||(p.body>=5&&p.body<=7)?1:0);
     p.eyes=eyes==1;for(float& v:p.morph)if(!(f>>v))return false;
     if(!valid(p))return false;
     a=p;return true;
 }
 inline bool write(std::ostream& f,const Appearance& a){
     if(!valid(a))return false;
-    f<<"EDW_APPEARANCE_1\n"<<a.body<<' '<<a.hair<<' '<<a.cloth<<' '<<a.skin<<' '<<a.hairColor<<' '<<a.clothColor<<' '<<a.eyeColor<<' '<<int(a.eyes)<<'\n'<<std::setprecision(8);
+    f<<"EDW_APPEARANCE_1\n"<<(a.body==lowpoly::mujerBase?10:a.body)<<' '<<a.hair<<' '<<a.cloth<<' '<<a.skin<<' '<<a.hairColor<<' '<<a.clothColor<<' '<<a.eyeColor<<' '<<int(a.eyes)<<'\n'<<std::setprecision(8);
     for(float v:a.morph)f<<v<<' ';
     f<<'\n';return bool(f);
 }
@@ -89,6 +90,15 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         float y=blank::bones[child].pivot.y;
         return blend(parent,child,(y+above-rest.y)/(above+below));
     };
+    // The imported deltoid is continuous with the upper chest. Rotate
+    // its outer cap with the arm even above the stock shoulder pivot.
+    if(a.body==lowpoly::mujerBase&&(bone==4||bone==15||bone==21)&&rest.y>25.5f){
+        int arm=rest.x>0?15:21;
+        float cap=(std::abs(rest.x)-2.65f)/2.45f;
+        if(bone==4)cap*=anatomy::ease((rest.y-27.f)/2.f);
+        if(bone==arm)cap=std::max(cap,(29.3f-rest.y)/3.8f);
+        if(cap>0)return blend(4,arm,cap);
+    }
     // Both sides of the groin ring must share the same inner-thigh falloff.
     if((bone==33&&rest.y<19.f)||((bone==36||bone==39)&&rest.y>14.f)){
         int thigh=bone==33?(rest.x>=0?36:39):bone;

@@ -11,6 +11,9 @@ int main(){
        colorwheel::pick(0,.25f,0,.25f,1,.5f)!=-1)return 10;
     appearance::Appearance a,b;std::stringstream ss; a.body=1;a.hair=8;a.skin=5;a.morph[appearance::Height]=1.1f;
     if(!appearance::write(ss,a)||!appearance::read(ss,b)||b.body!=1||b.hair!=8||b.skin!=5||std::abs(b.morph[0]-1.1f)>.001f)return 1;
+    auto second=a;second.body=lowpoly::mujerBase;
+    std::stringstream saved;
+    if(!appearance::write(saved,second)||!appearance::read(saved,b)||b.body!=second.body)return 11;
     std::stringstream malformed("EDW_APPEARANCE_1 99 0 0 0 0 0 0 0");if(appearance::read(malformed,b))return 2;
     auto p=blank::sampleClip(0,0);appearance::Appearance neutral;auto m=appearance::transforms(p,neutral);auto orig=blank::transforms(p);
     for(size_t bone=0;bone<blank::boneCount;++bone){

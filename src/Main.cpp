@@ -1141,6 +1141,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 light*=t.shade;
                 if(needSurface&&i==0&& &mesh==&body)skinAt[entry.source]=v.size();
                 Color shadeColor=color;
+                if(skinMesh&&bodyChoice==lowpoly::mujerBase&&t.region){
+                    if(t.region==1)shadeColor={.055f,.032f,.042f};
+                    if(t.region==2)shadeColor={.42f,.105f,.135f};
+                    if(t.region==3)shadeColor={.96f,.95f,.93f};
+                    if(t.region==4)shadeColor=eyesEnabled?material(creator::rgb(extra&&extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor])):Color{.96f,.95f,.93f};
+                }
                 if(trim>=0){
                     float bindY=(t.points[0].y+t.points[1].y+t.points[2].y)*(16.f/3.f)+blank::bones[t.bone].pivot.y;
                     if((t.bone==4&&(bindY>28.6f||bindY<21.f))||((t.bone==16||t.bone==22)&&bindY<19.1f)||
@@ -1481,7 +1487,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
             cache.decalBlink=blinkStep;
         }
-        if(detail&&!first&&eyesEnabled&&!identityLook.face[0]&&!layered(true,0)){
+        if(bodyChoice!=lowpoly::mujerBase&&detail&&!first&&eyesEnabled&&!identityLook.face[0]&&!layered(true,0)){
             // Original face surface with native, optional eye details.
             auto eyeDisc=[&](float center,float y,float rx,float ry,float offset,Color co){
                 auto at=[&](float x,float yy,Vec& out){if(extra){x+=(center<0?-1.f:1.f)*extra->eyeGap*.008f;yy+=extra->eyeY*.01f;}
@@ -3326,8 +3332,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     if(section==EC::Sex){
-        for(size_t i=0;i<2;++i)
-            pick(89,i,i?"MUJER":"HOMBRE",[i](HWND){remember();look.body=i;},look.body==i);
+        for(size_t i=0;i<lowpoly::bodyCount;++i)
+            button(1006+115*i,89,111,32,i==0?"HOMBRE":i==1?"MUJER":"MUJER GLB",[i](HWND){remember();look.body=i;},look.body==i);
         label(1006,140,340,24,"FORMA DEL PECHO",gold);
         for(int i=0;i<morphology::count;++i){
             pick(171,i,morphology::profiles[i].name,[i](HWND){remember();modelExtra.chestType=i;},modelExtra.chestType==i);
@@ -3908,7 +3914,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.84 Camera Zoom",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.85 Mujer Base",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4279,7 +4285,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.84  /  CAMERA ZOOM",.245f,.009f,aspect,violet);
+                centered(v,"0.0.85  /  MUJER BASE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

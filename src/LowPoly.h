@@ -62,12 +62,12 @@ struct Catalog {
     std::array<Mesh,hairCount> hair;
     std::array<Mesh,hairCount-8> fittedFemale;
     const Mesh& hairstyle(size_t body,size_t index)const{
-        return body==1&&index>=8?fittedFemale.at(index-8):hair.at(index);
+        return femaleBody(body)&&index>=8?fittedFemale.at(index-8):hair.at(index);
     }
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
         for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
-        for(size_t i=0;i<bodyCount;++i)anatomy::prepare(bodies[i],femaleBody(i),true);
+        for(size_t i=0;i<bodyCount;++i)if(i!=mujerBase)anatomy::prepare(bodies[i],femaleBody(i),true);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
         for(size_t i=8;i<hair.size();++i){
             if(i>=48){

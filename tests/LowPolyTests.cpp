@@ -7,6 +7,11 @@ int main(int argc,char** argv){
     edw::lowpoly::Catalog c(argv[1]);
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==4826,"male source triangle count");
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
+    auto& imported=c.bodies[edw::lowpoly::mujerBase];
+    check(imported.size()==11752,"Mujer Base GLB triangle count");
+    std::array<int,5> parts{};
+    for(auto& t:imported)++parts.at(t.region);
+    check(parts==std::array<int,5>{10758,44,270,194,486},"all GLB materials");
     for(auto& body:c.bodies){
         check(body.size()<12000,"bounded prepared mesh");
         for(int bone:{17,23}){
