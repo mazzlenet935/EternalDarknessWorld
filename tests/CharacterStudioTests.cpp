@@ -38,8 +38,8 @@ int main(int argc,char** argv){
     w.grounded=false;w.vy=1;if(states::choose(w,0)!=states::Jump)return 11;
     w.vy=-1;if(states::choose(w,0)!=states::Fall)return 12;
     if(controller.sample(w,.03f,{},bank))return 13;
-    auto rear=secondary::gluteVolume({.10f,-.16f,.12f},33,5);
-    if(rear.z<=.12f||secondary::gluteVolume({.10f,-.16f,-.12f},33,5).z!=-.12f)return 14;
+    auto rear=secondary::gluteVolume({.10f,.06f,.12f},33,5);
+    if(rear.z<=.12f||secondary::gluteVolume({.10f,.06f,-.12f},33,5).z!=-.12f)return 14;
     secondary::HairContacts guard;
     auto m=appearance::transforms({},alien.look);
     guard.fit(m,alien.look,5);
@@ -339,7 +339,8 @@ int main(int argc,char** argv){
         if(morphology::chestWeight(peak,i,8)<.999f||morphology::chestWeight(peak,i,-8)>.98f)return 34;
         secondary::Rig rig;
         for(bool female:{true,false}){
-            auto small=rig.chest(peak,1,female,i,8),large=rig.chest(peak,6,female,i,8);
+            Vec anchor=peak;anchor.y=((female?27.82f:26.8f)-25)/16+(profile.height-.043f)/1.45f;
+            auto small=rig.chest(anchor,1,female,i,8),large=rig.chest(anchor,6,female,i,8);
             if(large.z>=small.z)return 35;
         }
     }

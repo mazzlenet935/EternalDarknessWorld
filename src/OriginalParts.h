@@ -285,7 +285,7 @@ inline materials::DrapeProfile drapeProfile(const lowpoly::Mesh& body,const appe
     std::vector<Vec> samples;
     for(const auto& t:body)if(t.bone==4||t.bone==33||t.bone==36||t.bone==39)for(auto v:t.points){
         auto r=anatomy::rest(t.bone,v);if(r.y<14.f||r.y>21.f)continue;
-        auto shaped=secondary::gluteVolume(v,t.bone,glutes);
+        auto shaped=secondary::gluteVolume(v,t.bone,glutes,look.body);
         shaped=morphology::compose(t.bone,shaped,muscle,fat);
         auto q=appearance::deform(anatomy::rest(t.bone,shaped),look);samples.push_back(q);
         auto& extent=r.y>=19.65f?d.waist:d.hip;

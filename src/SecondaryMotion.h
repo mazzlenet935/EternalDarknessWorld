@@ -28,7 +28,7 @@ struct Frame {
     size_t body,clip;
     bool preview;
     Vec pelvis{};float stride=0;
-    bool airborne=false,flying=false;
+    bool airborne=false,flying=false;float crouch=0;
 };
 inline Frame capture(const lowpoly::Matrices& m,const appearance::Appearance& look,Vec origin,float yaw,float floor,size_t clip,bool preview){
     auto q=appearance::point(m,4,{0,.125f,0},look);
@@ -96,15 +96,21 @@ struct HairContacts {
         return p;
     }
 };
-inline Vec gluteVolume(Vec p,int bone,int size){
-    if(!size||p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return p;
-    // Continuous weights in bind space, including the top row of both thighs.
-    auto q=blank::add(blank::bones[bone].pivot,blank::mul(p,16.f));
-    float u=(std::abs(q.x)-1.58f)/2.18f,v=(q.y-17.1f)/2.88f;
-    float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(q.z/1.45f);
-    float volume=.0135f*size*w;
+// Centroids measured on the imported meshes in bind space. The rear
+// projection crosses the pelvis / torso split at Y=20 on both adult women.
+inline float seatWeight(Vec q,size_t body){
+    if(body==lowpoly::age16||q.z<=0)return 0;
+    float center=body==0?19.25f:body==lowpoly::age35?21.5f:20.95f;
+    float u=(std::abs(q.x)-1.38f)/2.03f,v=(q.y-center)/2.35f;
+    return anatomy::ease(1-u*u-v*v)*anatomy::ease((q.z-.38f)/1.25f);
+}
+inline bool pelvisBone(int bone){return bone==4||bone==33||bone==34||bone==35||bone==36||bone==39;}
+inline Vec gluteVolume(Vec p,int bone,int size,size_t body=lowpoly::age25){
+    if(!size||p.z<=0||!pelvisBone(bone))return p;
+    Vec q=anatomy::rest(bone,p);
+    float volume=.0095f*size*seatWeight(q,body);
     p.z+=volume;
-    p.x+=volume*.23f*u*(q.x<0?-1.f:1.f)*anatomy::ease(std::abs(q.x)/.8f);
+    p.x+=volume*.17f*(std::abs(q.x)-1.38f)*(q.x<0?-1.f:1.f)*anatomy::ease(std::abs(q.x)/.8f);
     return p;
 }
 // Attachment deformation is evaluated in unedited bind coordinates. The caller
@@ -177,7 +183,8 @@ struct Appendages {
     }
 };
 struct Rig {
-    Spring hipLift,hipSide,hipStep,clothX,clothY,clothZ;
+    Spring hipLift,hipSide,hipStep,clothX,clothY,clothZ,hipBounce,hipDrift,torsoBounce,torsoBrake;
+    float support=1;
     Vec clothLag{};
     Appendages appendages;
     Vec recoil{};
@@ -207,18 +214,29 @@ struct Rig {
         clothLag={clothX.follow(std::clamp(-lateral*.0034f-yawRate*.00007f,-.025f,.025f),2.8f,.65f,0,dt),
                   clothY.follow(std::clamp(-vy*.0038f,-.045f,.045f),3.2f,.65f,0,dt),
                   clothZ.follow(std::clamp(ground*.0031f,-.032f,.032f),2.6f,.65f,0,dt)};
-        float up=hipLift.follow(std::clamp(velocity.y,-9.f,9.f),3.2f,.42f,0,dt);
-        float sway=hipSide.follow(std::clamp(lateral-.001f*yawRate,-5.f,5.f),2.9f,.46f,0,dt);
-        float step=hipStep.follow(frame.stride,3.5f,.48f,0,dt);
-        recoil={std::clamp(.004f*(lateral-sway),-.018f,.018f),
-                std::clamp(.005f*(up-velocity.y),-.026f,.026f),
-                std::clamp(.002f*(velocity.y-up),-.012f,.012f)};
-        stepLag=std::clamp((step-frame.stride)*.043f,-.015f,.015f);
+        // High-pass velocity removes sustained motion. A second damped
+        // response absorbs the impulse rather than snapping at a landing.
+        support=1-.62f*std::clamp(frame.crouch,0.f,1.f);
+        float verticalSpeed=std::clamp(velocity.y,-8.f,8.f);
+        float up=hipLift.follow(verticalSpeed,3.4f,.64f,0,dt);
+        float side=std::clamp(lateral-.001f*yawRate,-5.f,5.f);
+        float sway=hipSide.follow(side,3.2f,.60f,0,dt);
+        float step=hipStep.follow(frame.stride,3.5f,.46f,0,dt);
+        float seat=hipBounce.follow(std::clamp(up-verticalSpeed,-5.f,5.f),4.1f,.43f,0,dt);
+        float drift=hipDrift.follow(side-sway,3.6f,.52f,0,dt);
+        recoil=blank::mul({std::clamp(.003f*drift,-.012f,.012f),
+                std::clamp(.0044f*seat,-.021f,.021f),
+                std::clamp(-.0019f*seat,-.009f,.009f)},support);
+        stepLag=support*std::clamp((step-frame.stride)*.035f,-.010f,.010f);
         time=now;last=frame;
-        float vertical=chestY.follow(vy,2.65f,.26f,0,dt);
-        float horizontal=chestRun.follow(ground,2,.5f,1,dt);
-        flex=std::clamp(1.7f*vertical+1.27f*horizontal,-14.f,14.f);
-        twist=std::clamp(chestTurn.follow(std::clamp(-.018f*yawRate,-30.f,30.f),3,.3f,0,dt),-7.f,7.f);
+        float rise=std::clamp(vy,-9.f,9.f);
+        float vertical=chestY.follow(rise,2.8f,.58f,0,dt);
+        float forward=std::clamp(velocity.z*std::cos(frame.yaw)+velocity.x*std::sin(frame.yaw),-8.f,8.f);
+        float horizontal=chestRun.follow(forward,2.6f,.66f,0,dt);
+        float bounce=torsoBounce.follow(rise-vertical,3.7f,.39f,0,dt);
+        float brake=torsoBrake.follow(forward-horizontal,3.2f,.49f,0,dt);
+        flex=support*std::clamp(2.15f*bounce+.85f*brake,-10.f,10.f);
+        twist=support*std::clamp(chestTurn.follow(std::clamp(-.012f*yawRate+.6f*drift,-12.f,12.f),3.4f,.52f,0,dt),-5.f,5.f);
         Vec angles{flex,twist,0};
         breast.x=blank::rotate({1-.0025f*flex,0,0},angles);
         breast.y=blank::rotate({0,1+.01f*flex,0},angles);
@@ -251,37 +269,39 @@ struct Rig {
         shift.y*=.25f+.75f*back;
         return blank::add(p,blank::mul(shift,w));
     }
-    Vec glutes(Vec p,int bone,int size,float mobile=1.f)const{
-        auto shaped=gluteVolume(p,bone,size);
-        if(p.z<=0||(bone!=33&&bone!=34&&bone!=35&&bone!=36&&bone!=39))return shaped;
+    Vec glutes(Vec p,int bone,int size,float mobile=1.f,size_t body=lowpoly::age25)const{
+        if(p.z<=0||!pelvisBone(bone)||body==lowpoly::age16)return p;
+        auto shaped=gluteVolume(p,bone,size,body);
         auto q=anatomy::rest(bone,p);
-        float u=(std::abs(q.x)-1.58f)/2.18f,v=(q.y-17.1f)/2.88f;
-        float w=anatomy::ease(1-u*u-v*v)*anatomy::ease(q.z/1.45f)*(.65f+size*.085f);
+        float w=seatWeight(q,body)*(.65f+size*.065f);
         Vec d=recoil;d.y+=stepLag*std::clamp(q.x/1.2f,-1.f,1.f);
         return blank::add(shaped,blank::mul(d,w*std::clamp(mobile,0.f,1.f)));
     }
-    Vec chest(Vec p,int size,bool female,int type=0,int gap=0,float mobile=1.f)const{
-        if(p.z>=0||(!female&&!size))return p;
+    Vec chest(Vec p,int size,bool female,int type=0,int gap=0,float mobile=1.f,size_t body=lowpoly::age25)const{
+        if(p.z>=0||(!female&&!size)||body==lowpoly::age16)return p;
+        const float center=female?(body==lowpoly::age35?28.05f:27.82f):26.8f;
+        Vec sample=p;
+        sample.y=(p.y-(center-25.f)/16.f)*1.45f+.043f;
         auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
         float u=(morphology::chestAxis(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
-        float w=morphology::chestWeight(p,type,gap);
+        float w=morphology::chestWeight(sample,type,gap);
         // Redistribute the built-in projection instead of stacking a second peak.
-        float x=(morphology::chestAxis(p.x)-.091f)/.145f,y=(p.y-.068f)/.155f;
-        float original=anatomy::ease(1-x*x-y*y)*anatomy::ease(-p.z/.092f);
-        float volume=w*.0138f*size+(female?.033f:0.f)*(w-original);
-        float sag=profile.drop*((female?.009f:0.f)+.0058f*size);
+        float original=morphology::chestWeight(sample,0,0);
+        float volume=w*(female?.010f:.006f)*size+(female?.018f:0.f)*(w-original);
+        float sag=profile.drop*.0032f*size;
         if(w==0&&volume==0)return p;
         p.z-=volume;
         p.x+=volume*.24f*u*(p.x<0?-1.f:1.f)*anatomy::ease(std::abs(p.x)/.055f);
         // Same bind-space coordinates for skin, fitted clothing and catalog tops.
         // Breast pivot relative to the Base Blank UpperBody pivot, in ECC units.
-        constexpr Vec pivot{0,.16f,-.124f};
+        Vec pivot{0,(center-25.f)/16.f+.055f,-.105f};
         auto offset=blank::sub(p,pivot);
         auto moved=blank::vector(breast,offset);
         Vec delta=blank::sub(moved,offset);
-        delta.y-=.00115f*flex;
+        delta.y-=.0014f*flex;
+        delta.y+=.3f*stepLag*std::clamp(p.x/.09f,-1.f,1.f);
         delta.x+=.0016f*twist;
-        delta=blank::mul(delta,std::clamp(mobile,0.f,1.f));
+        delta=blank::mul(delta,std::clamp(mobile,0.f,1.f)*(female?.76f+.04f*size:.25f));
         delta.y-=sag;
         return blank::add(p,blank::mul(delta,w*std::min(1.f,-p.z*14.f)));
     }

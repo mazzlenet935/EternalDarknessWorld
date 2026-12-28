@@ -276,7 +276,7 @@ inline Vec profile(Vec p,int bone){
 }
 inline void prepare(Mesh& mesh,bool female,bool skin){
     // Age variants already carry per-corner rig assignments from the importer.
-    if(female&&skin&&!mesh.empty()&&mesh.front().joints[0])return;
+    if(skin&&!mesh.empty()&&mesh.front().joints[0])return;
     if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);continuousHands(mesh,female);}
     using Key=std::array<int,3>;
     auto key=[](int b,Vec v){

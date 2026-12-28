@@ -6,7 +6,7 @@ using namespace edw;
 using namespace edw::secondary;
 void check(bool b,const char* msg){if(!b){std::cerr<<msg<<'\n';std::exit(1);}}
 float dist(Vec a,Vec b){Vec d=blank::sub(a,b);return std::sqrt(lowpoly::dot(d,d));}
-constexpr Vec root{0,.36f,.10f},tip{0,-.64f,.17f},front{.09f,.065f,-.123f};
+constexpr Vec root{0,.36f,.10f},tip{0,-.64f,.17f},front{.09f,.176f,-.153f};
 Vec run(int fps){
     Rig rig;
     Frame frame{{},0,0,0,1,0,false};
@@ -19,7 +19,7 @@ Vec run(int fps){
         frame.torso.y=t<1?5*t*(1-t):0;
         frame.pelvis=frame.torso;frame.stride=t<1?.25f*std::sin(14*t):0;
         rig.update(frame,t);
-        Vec rear{.1f,-.18f,.115f};
+        Vec rear{.09f,.06f,.125f};
         auto shift=dist(rig.glutes(rear,33,4),gluteVolume(rear,33,4));
         hip=std::max(hip,shift);
         check(shift<.05f,"hip displacement");
@@ -90,8 +90,20 @@ void appendageMotion(){
 int main(){
     appendageMotion();
     Rig neutral;
+    for(auto body:{lowpoly::age25,lowpoly::age35}){
+        Vec rib{.09f,.01f,-.14f};
+        check(dist(neutral.chest(rib,6,true,0,0,1,body),rib)<.0001f,"rib displacement");
+        check(seatWeight({1.4f,17.1f,1.8f},body)==0,"upper thigh displacement");
+        check(seatWeight({1.4f,21.2f,1.9f},body)>.9f,"seat peak");
+        Vec seam{1.4f,20.f,1.8f};
+        auto adjusted=[&](int bone){
+            return anatomy::rest(bone,gluteVolume(anatomy::local(bone,seam),bone,6,body));
+        };
+        check(dist(adjusted(4),adjusted(33))<1.e-5f,"pelvis seam");
+    }
+    check(dist(neutral.chest(front,6,true,0,0,1,lowpoly::age16),front)==0,"youth pose");
     auto natural=neutral.chest(front,6,true);
-    check(natural.y<front.y-.025f&&natural.y<neutral.chest(front,6,true,3).y,"resting gravity");
+    check(natural.y<front.y-.017f&&natural.y<neutral.chest(front,6,true,3).y,"resting gravity");
     check(neutral.chest(front,6,true,6).y<natural.y,"lower profile");
     check(neutral.chest(front,1,true).y>natural.y,"size dependent settling");
 

@@ -8,7 +8,7 @@ enum Morph : size_t {Height,Build,Shoulders,Waist,Hips,Head,Arms,Legs,EyeSize,Ey
 inline constexpr const char* morphLabels[]={"ALTURA","CONSTITUCION","HOMBROS","CINTURA","CADERAS","CABEZA","BRAZOS","PIERNAS","TAMANO OJOS","SEPARACION"};
 inline constexpr float low[]={.86f,.78f,.75f,.75f,.75f,.83f,.8f,.8f,.7f,.78f};
 inline constexpr float high[]={1.14f,1.25f,1.28f,1.26f,1.28f,1.17f,1.24f,1.24f,1.3f,1.22f};
-inline constexpr Vec skinPalette[]={{.94f,.94f,.94f},{.96f,.79f,.67f},{.85f,.62f,.45f},{.72f,.48f,.32f},{.51f,.32f,.23f},{.31f,.20f,.16f},{.68f,.72f,.78f},{.59f,.47f,.68f}};
+inline constexpr Vec skinPalette[]={{1.f,1.f,1.f},{.96f,.79f,.67f},{.85f,.62f,.45f},{.72f,.48f,.32f},{.51f,.32f,.23f},{.31f,.20f,.16f},{.68f,.72f,.78f},{.59f,.47f,.68f}};
 inline constexpr Vec hairPalette[]={{.16f,.12f,.21f},{.08f,.065f,.055f},{.34f,.18f,.10f},{.75f,.49f,.23f},{.9f,.86f,.77f},{.54f,.54f,.62f},{.57f,.16f,.20f},{.30f,.18f,.58f}};
 inline constexpr Vec clothPalette[]={{.20f,.15f,.28f},{.10f,.12f,.15f},{.70f,.71f,.77f},{.40f,.12f,.18f},{.16f,.35f,.40f},{.29f,.37f,.18f},{.65f,.49f,.26f},{.31f,.21f,.55f}};
 inline constexpr Vec eyePalette[]={{.20f,.13f,.33f},{.30f,.17f,.08f},{.11f,.39f,.55f},{.18f,.39f,.21f},{.65f,.44f,.13f},{.59f,.14f,.16f},{.65f,.72f,.83f},{.13f,.14f,.17f}};
@@ -97,7 +97,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     };
     // The imported deltoid is continuous with the upper chest. Rotate
     // its outer cap with the arm even above the stock shoulder pivot.
-    if(lowpoly::femaleBody(a.body)&&(bone==4||bone==15||bone==21)&&rest.y>25.5f){
+    if((bone==4||bone==15||bone==21)&&rest.y>25.5f){
         int arm=rest.x>0?15:21;
         float cap=(std::abs(rest.x)-2.65f)/2.45f;
         if(bone==4)cap*=anatomy::ease((rest.y-27.f)/2.f);
@@ -105,13 +105,17 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(cap>0)return blend(4,arm,cap);
     }
     // Both sides of the groin ring must share the same inner-thigh falloff.
-    if((bone==33&&rest.y<19.f)||((bone==36||bone==39)&&rest.y>14.f)){
+    if((bone==33||bone==36||bone==39)&&rest.y<19.f&&rest.y>14.f){
         int thigh=bone==33?(rest.x>=0?36:39):bone;
         float side=anatomy::ease((std::abs(rest.x)-.18f)/1.52f);
         side+= (1-side)*anatomy::ease((15.6f-rest.y)/1.6f);
-        return blend(33,thigh,side*std::clamp((19.f-rest.y)/5.f,0.f,1.f));
+        // Keep the seat with the pelvis when the thigh swings forward.
+        float rear=anatomy::ease(rest.z/1.2f);
+        float amount=(19.f-rest.y)/5.f;
+        amount-=rear*.28f*anatomy::band(rest.y,16.9f,2.1f);
+        return blend(33,thigh,side*std::clamp(amount,0.f,1.f));
     }
-    if(bone==7&&rest.y>=30.4f)return blend(7,10,(rest.y-30.4f)/1.2f);
+    if((bone==7||bone==10)&&rest.y>=30.4f&&rest.y<32.4f)return blend(7,10,(rest.y-30.4f)/2.f);
     if((bone==4||bone==7)&&rest.y>29.f)return blend(4,7,(rest.y-29.f)/1.4f);
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
@@ -119,7 +123,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(bone!=thigh+2&&std::abs(rest.y-10.f)<3.f)return joint(thigh,thigh+1,3.f,3.f);
         if(bone!=thigh&&rest.y<4.f)return joint(thigh+1,thigh+2,1.5f,2.f);
     }
-    if((bone==4||bone==33)&&std::abs(rest.y-20)<2)return blend(4,33,(22-rest.y)/4);
+    if((bone==4||bone==33)&&rest.y>=19&&rest.y<24)return blend(4,33,(24-rest.y)/5);
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
         if(bone==arm&&rest.y>25.5f){

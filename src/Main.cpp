@@ -544,6 +544,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         auto& dynamics=cache.dynamics;
         auto motionFrame=secondary::capture(matrices,look,p,yaw,footCorrection,preview?identityLook.motion:0,preview);
         motionFrame.flying=!preview&&w.flying;
+        motionFrame.crouch=preview?0.f:w.crouchBlend;
         motionFrame.airborne=!preview&&!w.grounded;
         dynamics.update(motionFrame,identityClock);
         float liftTarget=(!w.grounded&&!preview)?std::clamp(-w.vy/9.f,0.f,1.f):0.f;
@@ -591,11 +592,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(size_t i=0;i<identity::partSlots;++i)restrictBody(i,identityLook.part[i]);
             if(extra&&!first)for(auto& l:extra->layers)if(!l.face&&!l.anchor&&!l.x&&!l.y&&!l.z&&!l.rx&&!l.ry&&!l.angle&&l.scale==1)restrictBody(l.slot,l.choice);
         }
+        zora::Grip grip;
+        if(!preview&&(detail||first)&&(w.leftAttack.active()||w.rightAttack.active()))
+            grip.build(w.leftAttack.weight(),w.rightAttack.weight());
         auto deformPart=[&](int bone,Vec point,bool hair,bool torso,bool rigid=false){
             if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
-            if(torso)point=dynamics.glutes(point,bone,extra?extra->glutes:0,rigid||glutesLocked?0.f:1.f);
-            if(torso&&bone==4)point=dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice),
-                extra?extra->chestType:0,extra?extra->chestGap:0,rigid||chestLocked?0.f:1.f);
+            if(!rigid&&(bone==17||bone==23))point=grip.bend(bone,point);
+            if(torso&&bodyChoice!=lowpoly::age16)point=dynamics.glutes(point,bone,extra?extra->glutes:0,rigid||glutesLocked?0.f:1.f,bodyChoice);
+            if(torso&&bone==4&&bodyChoice!=lowpoly::age16)point=dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice),
+                extra?extra->chestType:0,extra?extra->chestGap:0,rigid||chestLocked?0.f:1.f,bodyChoice);
             if(extra&&!hair)return morphology::compose(bone,point,extra->muscle,extra->fat);
             return point;
         };
@@ -1141,12 +1146,6 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 light*=t.shade;
                 if(needSurface&&i==0&& &mesh==&body)skinAt[entry.source]=v.size();
                 Color shadeColor=color;
-                if(skinMesh&&lowpoly::femaleBody(bodyChoice)){
-                    auto rgb=t.tint[i];
-                    if(t.region==3)shadeColor={.14f,.19f,.29f};
-                    else if(t.region==1&&rgb[0]<150)shadeColor={rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f};
-                    else shadeColor={color.r*rgb[0]/245.f,color.g*rgb[1]/224.f,color.b*rgb[2]/208.f};
-                }
                 if(trim>=0){
                     float bindY=(t.points[0].y+t.points[1].y+t.points[2].y)*(16.f/3.f)+blank::bones[t.bone].pivot.y;
                     if((t.bone==4&&(bindY>28.6f||bindY<21.f))||((t.bone==16||t.bone==22)&&bindY<19.1f)||
@@ -3274,6 +3273,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         step(372,"MUSCULATURA",std::to_string(modelExtra.muscle),[](int d){modelExtra.muscle=std::clamp(modelExtra.muscle+d,-10,10);});
         step(408,"GRASA",std::to_string(modelExtra.fat),[](int d){modelExtra.fat=std::clamp(modelExtra.fat+d,-10,10);});
         step(448,"NARIZ",num(identityLook.nose),[](int d){identityLook.nose=std::clamp(identityLook.nose+d*.05f,.7f,1.3f);});
+        if(look.body==lowpoly::age16)return;
         step(484,"PECHOS",std::to_string(modelExtra.chest),[](int d){modelExtra.chest=std::clamp(modelExtra.chest+d,0,6);});
         step(520,"GLUTEOS",std::to_string(modelExtra.glutes),[](int d){modelExtra.glutes=std::clamp(modelExtra.glutes+d,0,6);});
         return;
@@ -3924,7 +3924,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.86 Edades",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.87 Zora Rig",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4295,7 +4295,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.86  /  EDADES",.245f,.009f,aspect,violet);
+                centered(v,"0.0.87  /  ZORA RIG",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

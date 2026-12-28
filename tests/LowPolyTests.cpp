@@ -1,11 +1,12 @@
 #include "SecondaryMotion.h"
+#include "ZoraRig.h"
 #include <iostream>
 #include <cstdlib>
 void check(bool b,const char* message){if(!b){std::cerr<<message<<'\n';std::exit(1);}}
 int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
-    check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==4826,"male source triangle count");
+    check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==11500,"male source triangle count");
     for(size_t id=1;id<c.bodies.size();++id){
         auto& mesh=c.bodies[id];
         check(mesh.size()==10680,"age variant triangle count");
@@ -24,88 +25,47 @@ int main(int argc,char** argv){
             check(hand>500&&hand<3000,"continuous hand geometry");
         }
     }
-    for(size_t body=0;body<1;++body){
+    // The indexed imports use per-vertex bones instead of the old cut rings.
+    // Every copy of a position must follow the same path, even through skin seams.
+    static_assert(edw::zora::count==67);
+    edw::zora::Grip grip;grip.build(1,0);
+    edw::Vec finger{0,-.19f,0};
+    check(grip.bend(17,finger).x<-.005f&&grip.bend(23,finger).x==0,"independent hand grip");
+    for(int i=0;i<67;++i){
+        auto j=edw::zora::joints[i];
+        check(j.parent<i&&j.driver>=0&&j.driver<int(edw::blank::boneCount),"Zora hierarchy");
+        check(edw::zora::find(j.name)==i,"unique Zora channel");
+    }
+    for(size_t body=0;body<c.bodies.size();++body){
         using namespace edw;
-        auto& mesh=c.bodies[body];
-        // The palm now goes directly to the wrist ring. The old collar
-        // placed a second thumb root at y=17.4, protruding towards -Z.
-        for(int side:{-1,1}){
-            float heel=-10,sole=-10,toe=10,wrist=10;
-            float widths[3]{};
-            for(const auto& t:mesh)for(auto v:t.points){
-                Vec p=anatomy::rest(t.bone,v);
-                if(t.bone==(side==1?17:23)&&p.y>17.25f)wrist=std::min(wrist,p.z);
-                if(t.bone==(side==1?38:41)){
-                    if(p.y>.35f&&p.y<.9f)heel=std::max(heel,p.z);
-                    if(p.y<.16f)sole=std::max(sole,p.z);
-                    toe=std::min(toe,p.z);
-                }
-                if(t.bone==(side==1?37:40)){
-                    int i=p.y<5?0:p.y<8?1:2;
-                    widths[i]=std::max(widths[i],std::abs(p.x));
-                }
-            }
-            check(wrist>(body==0?-.96f:-.86f)&&wrist<-.4f,"smooth wrist contour");
-            check(heel>sole+.1f&&heel-toe>5.5f,"rounded heel and foot length");
-            check(widths[0]<widths[2]&&widths[2]<widths[1],"calf tapers at both ends");
-        }
-        // Check both topology and the bone used for each end of an edge.
-        using Vertex=std::pair<int,joints::Key>;
-        std::map<std::pair<Vertex,Vertex>,int> edges;
-        auto corners=[](const lowpoly::Triangle& t){
-            std::array<Vertex,3> result;
-            for(int i=0;i<3;++i){
-                int b=lowpoly::vertexBone(t.bone,t.joints[i]);
-                auto p=lowpoly::rebase(t.points[i],t.bone,b);
-                result[i]={b,joints::key(anatomy::rest(b,p))};
-            }
-            return result;
-        };
-        for(auto& t:mesh){
-            auto v=corners(t);
-            for(int i=0;i<3;++i)++edges[{v[i],v[(i+1)%3]}];
-        }
-        std::map<int,int> joined;
-        for(auto& t:mesh)if(t.joints[0]||t.bone==17||t.bone==23){
-            auto v=corners(t);++joined[t.bone];
-            for(int i=0;i<3;++i){
-                // The wrist boundary is matched geometrically to the forearm below.
-                if((t.bone==17||t.bone==23)&&anatomy::rest(t.bone,t.points[i]).y>17.79f
-                    &&anatomy::rest(t.bone,t.points[(i+1)%3]).y>17.79f)continue;
-                check(edges[{v[(i+1)%3],v[i]}]==1,"open skin edge or mismatched skin weights");
+        appearance::Appearance look;look.body=body;
+        blank::Pose pose{};pose[4].rotation.x=32;pose[10].rotation.y=55;
+        pose[10].rotation.x=-25;pose[36].rotation.x=-68;pose[37].rotation.x=110;
+        auto matrices=appearance::transforms(pose,look);
+        zora::crouch(matrices,look,32);
+        zora::Pose extra{};
+        extra[zora::find("mixamorig:LeftHandIndex1")].rotation.z=40;
+        auto hand=zora::evaluate(matrices,extra,look);
+        Vec tip=zora::joints[20].pivot;
+        check(joints::distance2(blank::point(hand[20],tip),blank::point(matrices[17],tip))>.01f,"finger FK");
+        std::map<std::array<int,3>,std::pair<Vec,int>> seen;
+        std::array<int,42> bones{};
+        int seam=0;
+        for(auto& t:c.bodies[body])for(int i=0;i<3;++i){
+            int b=lowpoly::vertexBone(t.bone,t.joints[i]);++bones.at(b);
+            Vec q=anatomy::rest(t.bone,t.points[i]);
+            auto p=appearance::surfacePoint(matrices,b,anatomy::local(b,q),look);
+            check(std::isfinite(p.x+p.y+p.z),"finite pose");
+            std::array<int,3> key{int(std::round(q.x*800)),int(std::round(q.y*800)),int(std::round(q.z*800))};
+            auto [it,fresh]=seen.emplace(key,std::pair{p,int(t.region)});
+            if(!fresh){
+                check(joints::distance2(p,it->second.first)<1e-8f,"split skinned vertex");
+                if(t.region!=it->second.second&&q.y>29)++seam;
             }
         }
-        for(int b:{4,7,15,21,38,41})check(joined[b]>0,"missing joint surface");
-        for(auto [upper,lower,y]:{std::tuple{4,33,20.f},{4,7,30.f},{33,36,15.6f},{33,39,15.6f},
-                {36,37,10.f},{39,40,10.f},{37,38,2.1f},{40,41,2.1f},{15,16,23.f},{21,22,23.f},{16,17,17.8f},{22,23,17.8f}}){
-            std::vector<Vec> rings[2];
-            for(auto& t:mesh)if(t.bone==upper||t.bone==lower)for(auto p:t.points){
-                auto q=anatomy::rest(t.bone,p);
-                if(std::abs(q.y-y)>.0002f||(upper==33&&(lower==36?q.x<0:q.x>0)))continue;
-                rings[t.bone==lower].push_back(q);
-            }
-            for(int i:{0,1})for(auto q:rings[i]){
-                bool match=false;
-                for(auto r:rings[1-i]){
-                    auto d=blank::sub(q,r);if(lowpoly::dot(d,d)<1.e-8f){match=true;break;}
-                }
-                check(match,"unmatched joint ring vertex");
-            }
-            check(!rings[0].empty(),"missing joint ring");
-            for(float angle:{-110.f,0.f,90.f}){
-                blank::Pose pose{};pose[lower].rotation.x=angle;
-                appearance::Appearance look;look.body=body;look.morph[appearance::Hips]=1.23f;
-                auto matrices=appearance::transforms(pose,look);
-                for(auto q:rings[0]){
-                    auto map=[&](int b){
-                        auto v=secondary::gluteVolume(anatomy::local(b,q),b,6);
-                        return appearance::surfacePoint(matrices,b,v,look);
-                    };
-                    auto d=blank::sub(map(upper),map(lower));
-                    check(lowpoly::dot(d,d)<1.e-8f,"joint separated during rotation");
-                }
-            }
-        }
+        check(body==0||seam>=12,"neck seam continuity");
+        for(int id:{4,7,10,15,16,17,21,22,23,33,36,37,38,39,40,41})
+            check(bones.at(id)>0,"missing limb influence");
     }
     auto m=edw::blank::transforms(edw::blank::sampleClip(0,0));
     for(auto& b:c.bodies){

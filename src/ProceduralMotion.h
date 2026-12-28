@@ -1,5 +1,6 @@
 #pragma once
 #include "Identity.h"
+#include "ZoraRig.h"
 namespace edw::procedural {
 constexpr float Pi=3.14159265358979323846f;
 inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
@@ -140,6 +141,8 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
             pose=blank::blend(pose,crouch,authored);}
     }
     auto m=appearance::transforms(pose,a);
+    if(w.grounded&&!w.evading()&&w.crouchBlend>0)
+        zora::crouch(m,a,w.crouchBlend*std::clamp(pose[4].rotation.x,-32.f,32.f));
     if(w.grounded&&!w.flying&&!w.evading()){
         float cy=std::cos(w.facing),sy=std::sin(w.facing),weight=(1.f-w.airBlend)*(1.f-authored);
         for(int side=0;side<2;++side){

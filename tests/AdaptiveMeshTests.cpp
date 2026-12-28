@@ -64,7 +64,7 @@ int main(int argc,char** argv){
     moving.breast.x=blank::rotate({1,0,0},{12,4,0});
     moving.breast.y=blank::rotate({0,1,0},{12,4,0});
     moving.breast.z=blank::rotate({0,0,1},{12,4,0});
-    Vec chest{.11f,.045f,-.16f},hip=anatomy::local(33,{1.58f,17.1f,2.f});
+    Vec chest{.09f,.176f,-.16f},hip=anatomy::local(33,{1.38f,20.95f,2.f});
     auto same=[](Vec a,Vec b){return joints::distance2(a,b)<1.e-10f;};
     if(!same(restRig.chest(chest,5,true),moving.chest(chest,5,true,0,0,0))||same(restRig.chest(chest,5,true),moving.chest(chest,5,true)))return 15;
     if(!same(restRig.glutes(hip,33,5),moving.glutes(hip,33,5,0))||same(restRig.glutes(hip,33,5),moving.glutes(hip,33,5)))return 16;
