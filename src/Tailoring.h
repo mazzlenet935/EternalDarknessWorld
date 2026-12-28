@@ -275,8 +275,8 @@ inline lowpoly::Mesh sockShell(const lowpoly::Mesh& body){
         constexpr int count=32;
         struct Ring{float height,width,front,back;};
         constexpr Ring rings[]={{0,.91f,-.015f,.96f},{.07f,1,-.045f,1},{.24f,1,-.04f,1},
-            {.36f,.99f,.025f,1},{.47f,.94f,.18f,1},{.65f,.85f,.42f,1},{.84f,.8f,.54f,1},{1,.8f,.58f,1}};
-        float cx=(lo.x+hi.x)*.5f,rx=(hi.x-lo.x)*.5f+.055f,len=hi.z-lo.z;
+            {.36f,1,.012f,1},{.47f,.97f,.145f,1},{.65f,.89f,.43f,.98f},{.84f,.8f,.54f,.94f},{1,.76f,.596f,.923f}};
+        float cx=(lo.x+hi.x)*.5f,rx=(hi.x-lo.x)*.5f+.09f,len=hi.z-lo.z;
         auto point=[&](int row,int i){
             auto r=rings[row];float a=(i%count)*2*original::pi/count;
             auto curve=[](float k){return std::copysign(std::pow(std::abs(k),.56f),k);};
@@ -349,7 +349,7 @@ inline Surface panels(const lowpoly::Mesh& mesh,int shape){
                     k.u=u+dir*(p.z+.3f)*11;
                     k.v=(side<0?43:3)+(18-p.y)*10;
                 }else if(shape==Feet){
-                    k.u=u+dir*(p.z+1)*9;
+                    k.u=u+dir*(p.z+1.55f)*6.8f;
                     k.v=(side<0?43:3)+(2.5f-p.y)*12;
                 }else if(shape==Cap){
                     k.u=u+dir*p.x*7;

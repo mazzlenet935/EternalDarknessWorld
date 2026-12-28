@@ -7,7 +7,7 @@
 #include <iostream>
 #include "Tailoring.h"
 using namespace edw;
-// Check the actual outer surface in the tightest setting, along the toe axis.
+// Check the actual outer surface in the tightest setting, along the foot axis, including the heel.
 static bool covered(const edw::lowpoly::Mesh& body,const edw::lowpoly::Mesh& shell,int bone){
     using namespace edw::tailor;
     Piece piece;piece.shape=Feet;piece.easeCm=0;
@@ -21,7 +21,7 @@ static bool covered(const edw::lowpoly::Mesh& body,const edw::lowpoly::Mesh& she
     }
     int samples=0;
     for(auto& t:body)if(t.bone==bone)for(auto pt:t.points){
-        Vec q=anatomy::rest(bone,pt);if(q.z>-1.2f)continue;
+        Vec q=anatomy::rest(bone,pt);if(q.y>2.05f)continue;
         ++samples;float high=-100,low=100;
         for(auto& a:triangles){
             auto l=blank::sub(a[1],a[0]),r=blank::sub(a[2],a[0]),s=blank::sub(q,a[0]);

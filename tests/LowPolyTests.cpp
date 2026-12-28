@@ -17,6 +17,28 @@ int main(int argc,char** argv){
     for(size_t body=0;body<2;++body){
         using namespace edw;
         auto& mesh=c.bodies[body];
+        // The palm now goes directly to the wrist ring. The old collar
+        // placed a second thumb root at y=17.4, protruding towards -Z.
+        for(int side:{-1,1}){
+            float heel=-10,sole=-10,toe=10,wrist=10;
+            float widths[3]{};
+            for(const auto& t:mesh)for(auto v:t.points){
+                Vec p=anatomy::rest(t.bone,v);
+                if(t.bone==(side==1?17:23)&&p.y>17.25f)wrist=std::min(wrist,p.z);
+                if(t.bone==(side==1?38:41)){
+                    if(p.y>.35f&&p.y<.9f)heel=std::max(heel,p.z);
+                    if(p.y<.16f)sole=std::max(sole,p.z);
+                    toe=std::min(toe,p.z);
+                }
+                if(t.bone==(side==1?37:40)){
+                    int i=p.y<5?0:p.y<8?1:2;
+                    widths[i]=std::max(widths[i],std::abs(p.x));
+                }
+            }
+            check(wrist>(body==0?-.96f:-.86f)&&wrist<-.4f,"smooth wrist contour");
+            check(heel>sole+.1f&&heel-toe>5.5f,"rounded heel and foot length");
+            check(widths[0]<widths[2]&&widths[2]<widths[1],"calf tapers at both ends");
+        }
         // Check both topology and the bone used for each end of an edge.
         using Vertex=std::pair<int,joints::Key>;
         std::map<std::pair<Vertex,Vertex>,int> edges;

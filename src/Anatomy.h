@@ -8,11 +8,15 @@ using lowpoly::Triangle;
 inline void relax(blank::Pose& pose){
     for(int side:{1,-1}){
         int arm=side==1?15:21,leg=side==1?36:39;
-        pose[arm].rotation.z-=side*3.5f;
+        pose[arm].rotation.z-=side*.3f;
         pose[arm+1].rotation.x-=5.f;
-        pose[arm+2].rotation.y-=side*21.f;
-        pose[leg].rotation.z-=side*2.8f;
-        pose[leg+2].rotation.z+=side*2.8f;
+        pose[arm+2].rotation.y-=side*43.f;
+        pose[leg].rotation.z-=side*4.3f;
+        pose[leg+1].rotation.z-=side*5.7f;
+        pose[leg].rotation.x-=6.f;
+        pose[leg+1].rotation.x+=13.f;
+        pose[leg+2].rotation.x-=7.f;
+        pose[leg+2].rotation.z+=side*10.f;
         pose[leg+2].rotation.y+=side*5.f;
     }
 }
@@ -42,25 +46,40 @@ inline Vec sculpt(int b,Vec input,bool female){
         p.x*=1-(female?.09f:.018f)*band(y,30.55f,1.32f);
     }
     if(b==33||b==34||b==35||(b>=36&&b<=41)){
-        float thigh=band(y,14,2.65f)*ease(x/.32f),calf=band(y,7.1f,2.95f),knee=band(y,10,1.36f);
-        float center=female?1.95f:1.9f;
-        p.x+=side*((x-center)*((female?.14f:.16f)*thigh+.21f*calf+.055f*knee)+.065f*calf);
-        p.z+=.23f*calf*back-.19f*thigh*front-.15f*knee*front+.075f*knee*back;
-        p.z+=.08f*calf-.055f*knee;
-        if(y<2.1f)p.z-=.26f*ease((2.1f-y)/1.5f)*front;
+        // Continuous profile across the hip, knee and ankle joint rings.
+        float thigh=band(y,13.15f,3.55f)*ease(x/.52f);
+        float calf=band(y,7.65f,3.55f),knee=band(y,10.f,1.7f);
+        float ankle=band(y,3.85f,2.45f),center=female?1.95f:1.9f;
+        p.x+=side*((x-center)*((female?.17f:.16f)*thigh+.225f*calf+.06f*knee+.33f*ankle)
+                    +.04f*calf-(female?.10f:.03f)*ankle);
+        p.z+=.20f*calf*back-.16f*thigh*front-.14f*knee*front+.04f*knee*back;
+        p.z+=.05f*calf-.055f*knee+.30f*ankle+.09f*ankle*z;
+        if(y<2.1f){
+            // Extend the metatarsals without stretching individual toes.
+            float sole=ease((2.1f-y)/1.35f);
+            p.z-=1.48f*ease(-z/1.95f)*(.53f+.47f*sole);
+            p.x+=side*(x-center)*.16f*ease(-z/1.95f);
+            // Round the back wall of the heel into the Achilles and sole.
+            float rear=ease((z-.12f)/.83f),lateral=(x-center)/.78f;
+            float pad=band(y,.61f,.88f);
+            p.z+=rear*(.10f+.34f*pad-.27f*lateral*lateral)*ease((2.1f-y)/.94f);
+            p.z+=band(z,.55f,.38f)*band(y,1.23f,.74f)*(.56f-.24f*lateral*lateral);
+            p.x+=side*(x-center)*rear*(.16f*pad+.06f);
+            p.y+=rear*.078f*ease((.28f-y)/.27f);
+        }
     }
     if((b>=15&&b<=17)||(b>=21&&b<=23)){
         float deltoid=band(y,27.55f,2.15f),arm=band(y,25.2f,2.25f);
         float forearm=band(y,21.25f,2.1f),hand=band(y,16.1f,1.7f);
         float bulk=female?.83f:1.12f;
-        float radius=bulk*(.18f*deltoid+.09f*arm+.11f*forearm+.21f*hand);
+        float radius=bulk*(.18f*deltoid+.09f*arm+.11f*forearm+.07f*hand);
         p.x+=side*((x-(female?3.85f:4.05f))*radius+.14f*deltoid+.115f*forearm);
         p.z+=z*radius+.12f*band(y,23,1.3f)-.12f*front*arm;
         p.y+=.26f*band(y,28.65f,1.55f);
         // A slight inward curl keeps the fingers distinct in the front silhouette.
         if(b==17||b==23){
             float grip=ease((17.65f-y)/2.8f);
-            p.x-=side*grip*(.33f+.27f*z);
+            p.x-=side*grip*(.26f+.12f*z);
             p.z+=.16f*grip;
         }
     }
@@ -100,7 +119,7 @@ inline void stitch(Mesh& mesh,int coarse,int fine,float y){
 // A small fixed grid is used only at model import; no per-frame remeshing.
 inline void continuousHands(Mesh& mesh,bool female){
     for(int bone:{17,23}){
-        float side=bone==17?1.f:-1.f,cx=female?.10f:.30f,width=female?.81f:1.04f;
+        float side=bone==17?1.f:-1.f,cx=female?.10f:.30f,width=female?.79f:.94f;
         auto sdf=[&](Vec p){
             auto ell=[&](Vec c,Vec r){Vec q=blank::sub(p,c);q={q.x/r.x,q.y/r.y,q.z/r.z};return (std::sqrt(lowpoly::dot(q,q))-1.f)*std::min({r.x,r.y,r.z});};
             auto capsule=[&](Vec a,Vec b,float rx,float rz){
@@ -109,18 +128,18 @@ inline void continuousHands(Mesh& mesh,bool female){
                 return (std::sqrt(lowpoly::dot(q,q))-1.f)*std::min(rx,rz);
             };
             auto merge=[](float a,float b,float k){float h=std::max(k-std::abs(a-b),0.f)/k;return std::min(a,b)-h*h*k*.25f;};
-            float d=ell({cx,-1.13f,0},{female?.53f:.66f,1.04f,width});
-            d=merge(d,ell({cx,-.32f,0},{female?.58f:.72f,.46f,width*.80f}),.22f);
+            float d=ell({cx,-1.17f,0},{female?.47f:.56f,1.02f,width});
+            d=merge(d,ell({cx,-.43f,0},{female?.49f:.59f,.76f,width*.77f}),.29f);
             constexpr float lengths[]={2.91f,3.13f,3.05f,2.83f};
             for(int i=0;i<4;++i){float z=(i-1.5f)*width*.445f,rz=width*.20f;
                 float f=capsule({cx,-1.76f,z},{cx-.095f,-lengths[i]+.20f,z},.235f,rz);
                 d=merge(d,f,.105f);
             }
-            float thumb=capsule({cx+.10f,-.76f,-width*.65f},{cx+.105f,-1.38f,-width*1.26f},.31f,width*.32f);
-            thumb=merge(thumb,ell({cx+.08f,-1.62f,-width*1.30f},{.245f,.32f,width*.26f}),.12f);
-            return merge(d,thumb,.20f);
+            float thumb=capsule({cx-.04f,-.97f,-width*.61f},{cx-.14f,-1.48f,-width*1.19f},.235f,width*.28f);
+            thumb=merge(thumb,ell({cx-.19f,-1.73f,-width*1.23f},{.20f,.29f,width*.235f}),.12f);
+            return merge(d,thumb,.24f);
         };
-        constexpr float step=.16f;constexpr int nx=15,ny=16,nz=26;
+        constexpr float step=.16f;constexpr int nx=15,ny=18,nz=26;
         auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-3.445f+y*step,-2.04f+z*step};};
         std::vector<float> values((nx+1)*(ny+1)*(nz+1));
         auto index=[&](int x,int y,int z){return (x*(ny+1)+y)*(nz+1)+z;};
@@ -146,9 +165,8 @@ inline void continuousHands(Mesh& mesh,bool female){
                 else {Vec a=edge(in[0],out[0]),b=edge(in[1],out[0]),c=edge(in[1],out[1]),d=edge(in[0],out[1]);emit(a,b,c);emit(a,c,d);}
             }
         }
-        // Retain the authored wrist collar at exactly the shared joint ring.
-        // The implicit palm ends below it; bridge both open contours so the
-        // new hand is continuous with the forearm during animation.
+        // Use only the wrist boundary. The source collar has a projecting
+        // thumb root that would duplicate the one in the generated palm.
         Mesh collar;
         const float wrist=blank::bones[bone].pivot.y;
         for(const auto& t:mesh)if(t.bone==bone&&std::all_of(t.points.begin(),t.points.end(),[](Vec v){return v.y*16.f>=-.7501f;}))collar.push_back(t);
@@ -177,11 +195,11 @@ inline void continuousHands(Mesh& mesh,bool female){
             if(loop.size()!=next.size()||cur!=start)return joints::Loop{};
             if(reverse)std::reverse(loop.begin(),loop.end());return loop;
         };
-        auto top=rim(collar,wrist-.75f),bottom=rim(hand,wrist-3.445f+ny*step);
+        auto top=rim(collar,wrist-.20f),bottom=rim(hand,wrist-3.445f+ny*step);
         if(!hand.empty()&&top.size()>=8&&bottom.size()>=8){
+            std::reverse(top.begin(),top.end());
             size_t first=hand.size();joints::join(hand,top,bottom,bone);
             for(size_t k=first;k<hand.size();++k)hand[k].joints={};
-            hand.insert(hand.end(),collar.begin(),collar.end());
             mesh.erase(std::remove_if(mesh.begin(),mesh.end(),[&](const auto& t){return t.bone==bone;}),mesh.end());
             mesh.insert(mesh.end(),hand.begin(),hand.end());
         }
