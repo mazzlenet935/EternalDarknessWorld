@@ -97,6 +97,22 @@ struct Inventory{
     std::vector<Piece> stock;
     int current=0;
     std::array<int,Shapes> worn{-1,-1,-1,-1,-1,-1};
+    // Dedicated pick IDs stay stable when ordinary creator layers are removed.
+    static constexpr size_t pickBase=10000;
+    bool installed(size_t id)const{
+        if(id<pickBase||id>=pickBase+Shapes)return false;
+        int i=worn[id-pickBase];
+        return i>=0&&size_t(i)<stock.size()&&size_t(stock[i].shape)==id-pickBase;
+    }
+    std::vector<size_t> installedIds()const{
+        std::vector<size_t> ids;
+        for(size_t id=pickBase;id<pickBase+Shapes;++id)if(installed(id))ids.push_back(id);
+        return ids;
+    }
+    bool detach(size_t id){
+        if(!installed(id))return false;
+        worn[id-pickBase]=-1;return true;
+    }
     Piece& active(){return stock.at(current);}
     bool add(int fabric,int color){
         if(stock.size()>=limit)return false;

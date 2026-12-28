@@ -39,6 +39,27 @@ int main(int argc,char** argv){
             check(heel>sole+.1f&&heel-toe>5.5f,"rounded heel and foot length");
             check(widths[0]<widths[2]&&widths[2]<widths[1],"calf tapers at both ends");
         }
+        if(body==1){
+            // Cross sections through each phalanx must have four separate
+            // finger spans, even before the editor applies any pose.
+            for(int hand:{17,23})for(float level:{15.55f,15.74f,15.92f}){
+                std::vector<std::pair<float,float>> spans;
+                for(auto& t:mesh)if(t.bone==hand){
+                    float lo=10,hi=-10;
+                    for(int i=0;i<3;++i){
+                        auto a=anatomy::rest(hand,t.points[i]),b=anatomy::rest(hand,t.points[(i+1)%3]);
+                        if((a.y>level)==(b.y>level))continue;
+                        float z=a.z+(b.z-a.z)*(level-a.y)/(b.y-a.y);
+                        lo=std::min(lo,z);hi=std::max(hi,z);
+                    }
+                    if(hi>=lo)spans.emplace_back(lo,hi);
+                }
+                std::sort(spans.begin(),spans.end());
+                float end=-10;int digits=0;
+                for(auto [a,b]:spans){if(a>end+.045f)++digits;end=std::max(end,b);}
+                check(digits==4,"atlas finger separation");
+            }
+        }
         // Check both topology and the bone used for each end of an edge.
         using Vertex=std::pair<int,joints::Key>;
         std::map<std::pair<Vertex,Vertex>,int> edges;

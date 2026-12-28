@@ -3,6 +3,7 @@
 #include "OriginalParts.h"
 #include "ClothPhysics.h"
 #include "CreatorUI.h"
+#include "ViewportTools.h"
 #include "RaceCatalog.h"
 #include <iostream>
 #include "Tailoring.h"
@@ -38,6 +39,21 @@ static bool covered(const edw::lowpoly::Mesh& body,const edw::lowpoly::Mesh& she
 int main(int argc,char** argv){
     using namespace edw::tailor;
     if(argc!=2)return 1;
+    {
+        Inventory worn;worn.start();
+        if(!worn.equip({false,true,false}))return 40;
+        std::stringstream save;worn.write(save);
+        Inventory loaded;if(!loaded.read(save))return 41;
+        auto ids=loaded.installedIds();
+        if(ids.size()!=1||ids[0]!=Inventory::pickBase+Shirt)return 42;
+        std::vector<Vec> v={{0,0,1},{1,0,1},{0,1,1}};
+        size_t picked=gizmo::pick(v,{{0,3,ids[0],{}}},{.2f,.2f,0},{0,0,1});
+        auto stock=loaded.stock;
+        if(!loaded.detach(picked)||loaded.stock!=stock||!loaded.installedIds().empty())return 43;
+        if(loaded.detach(gizmo::none)||!loaded.equip({false,true,false}))return 44;
+        loaded.remove(loaded.current);
+        if(loaded.installed(picked)||loaded.stock.size()+1!=stock.size())return 45;
+    }
     Inventory inv;inv.start();
     auto originalPiece=inv.active();
     if(!inv.cut(0,5*W+6)||inv.active().area()+inv.stock.back().area()!=N)return 2;

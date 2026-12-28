@@ -527,7 +527,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }else if(preview){
             auto pose=blank::sampleClip(0,std::fmod(identityClock,3.f)/3.f);
             if(identityCatalog&&identityLook.motion)pose=identityCatalog->motions[identityLook.motion-1].sample(identityClock);
-            else anatomy::relax(pose);
+            else anatomy::relax(pose,lowpoly::femaleBody(bodyChoice));
             matrices=appearance::transforms(pose,look);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }else{
@@ -1147,13 +1147,29 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                        ((t.bone==37||t.bone==40)&&bindY<3.5f))shadeColor=material(creator::rgb(trim));
                 }
                 v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0});
-            }}
+            }
+            // Preserve the atlas facets without changing shared skin normals
+            // used for garment clearance or the vertex positions of decals.
+            if(skinMesh&&lowpoly::femaleBody(bodyChoice)&&!first&&!hiddenLeg(t.bone)){
+                auto* corner=v.data()+v.size()-3;
+                auto pos=[&](int j){auto& a=corner[j];return Vec{a.x,a.y,a.z};};
+                auto n=lowpoly::unit(lowpoly::cross(blank::sub(pos(1),pos(0)),blank::sub(pos(2),pos(0))));
+                float diffuse=preview?std::abs(.59f*n.y+.67f*(n.x*std::sin(previewYaw)+n.z*std::cos(previewYaw))-.45f*(n.x*std::cos(previewYaw)-n.z*std::sin(previewYaw))):
+                    std::abs(n.x*.35f+n.y*.84f+n.z*.41f);
+                float k=t.bone==17||t.bone==23?.14f:.34f;
+                float facet=(.46f+.54f*diffuse)*t.shade;
+                for(int j=0;j<3;++j){
+                    auto& a=corner[j];
+                    a.r+=(color.r*facet-a.r)*k;a.g+=(color.g*facet-a.g)*k;a.b+=(color.b*facet-a.b)*k;
+                }
+            }
+            }
         };
         drawMesh(body,material(skin));
         if(!first&& &cache==&playerAvatarCache){
             for(int shape=0;shape<tailor::Shapes;++shape){
                 int id=sewing.worn[shape];if(id<0||id>=int(sewing.stock.size()))continue;
-                auto& piece=sewing.stock[id];
+                auto& piece=sewing.stock[id];size_t beginGarment=v.size();
                 for(auto& f:tailor::surface(body,shape)){
                     int code=piece.cells[f.cell];ClothFilter filter(piece,f.cell);
                     if(!code&&!filter.key)continue;
@@ -1174,6 +1190,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         filter.put(v[v.size()-j--],u.u-f.cell%tailor::W,u.v-f.cell/tailor::W,.79f+.21f*std::abs(f.a.n.z));
                     }
                 }
+                if(preview&&!direct.trial&&v.size()>beginGarment)
+                    direct.ranges.push_back({beginGarment-direct.base,v.size()-direct.base,tailor::Inventory::pickBase+shape,{}});
             }
         }
         auto drawPatch=[&](const surface::Patch& patch,Vec color,float offset){
@@ -2240,6 +2258,13 @@ static bool hornChoice(size_t choice){
 }
 
 static void selectInstalled(size_t index){
+    if(sewing.installed(index)){
+        switchECC(EC::Clothes);
+        auto ids=sewing.installedIds();
+        layerPage=(modelExtra.layers.size()+size_t(std::find(ids.begin(),ids.end(),index)-ids.begin()))/6;
+        direct.selected=index;direct.tool=gizmo::Select;layerPanel=showLayers=true;
+        dock::layout.show(dock::Inspector);saveError.clear();return;
+    }
     if(index>=modelExtra.layers.size())return;
     auto& p=modelExtra.layers[index];
     static constexpr EC faces[]={EC::Eyes,EC::Eyes,EC::Face,EC::Face,EC::Tattoo,EC::Marks,EC::Face};
@@ -2272,11 +2297,20 @@ static void pageECC(int d){
     if(count)eccPage=(eccPage+count+d)%count;
     hits.clear();
 }
-static void remember(){history.record({look,identityLook,modelExtra});}
+namespace atelier {static bool save();static void resetUndo();}
+static creator::Snapshot editorSnapshot(){
+    return {look,identityLook,modelExtra,std::vector<int>(sewing.worn.begin(),sewing.worn.end())};
+}
+static void remember(){history.record(editorSnapshot());}
 static void restoreHistory(bool redo){
     direct.clear();layerPanel=false;
-    creator::Snapshot current{look,identityLook,modelExtra};
-    if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;modelExtra=current.extra;PlaySoundA(nullptr,nullptr,0);}
+    auto current=editorSnapshot();
+    if(redo?history.redo(current):history.undo(current)){look=current.look;identityLook=current.identity;modelExtra=current.extra;
+        if(current.wornHistory.size()==sewing.worn.size()&&!std::equal(sewing.worn.begin(),sewing.worn.end(),current.wornHistory.begin())){
+            std::copy(current.wornHistory.begin(),current.wornHistory.end(),sewing.worn.begin());
+            saveError=atelier::save()?"":"ERROR AL GUARDAR SASTRERIA";
+        }
+        PlaySoundA(nullptr,nullptr,0);}
 }
 static void openCreator(HWND hwnd){direct.tool=gizmo::Select;if(mode==Mode::Library&&libraryReturn==Mode::Creator){closeLibrary(hwnd);return;}animalPreview=-1;libraryAudio.stop();mineHeld=placeRequest=false;inventoryOpen=false;previousLook=look;previousIdentity=identityLook;modelExtra=playerExtra;modelPath.clear();layerIndex=0;importPrimary();history.clear();creatorReturn=mode;priorLibraryReturn=libraryReturn;mode=Mode::Creator;capture(hwnd,false);switchECC(workshop::modern?EC::Race:EC::Skin);regionIndex=2;resetCamera();layerPage=0;showLayers=true;saveError.clear();}
 static bool saveLook(){
@@ -2588,6 +2622,11 @@ static void tryAvatar(std::vector<Vertex>& v,const World& mannequin,const lowpol
     for(size_t i=direct.base;i<v.size();++i)direct.points.push_back({v[i].x,v[i].y,v[i].z});
 }
 static void eraseSelected(){
+    if(layerPanel&&animalPreview<0&&sewing.installed(direct.selected)){
+        remember();sewing.detach(direct.selected);
+        saveError=atelier::save()?"PRENDA RETIRADA / CTRL Z":"ERROR AL GUARDAR SASTRERIA";
+        layerPanel=false;direct.clear();direct.points.clear();hits.clear();return;
+    }
     if(!layerPanel||direct.selected>=modelExtra.layers.size()||direct.dragging||animalPreview>=0)return;
     remember();modelExtra.layers.erase(modelExtra.layers.begin()+direct.selected);
     layerPanel=false;direct.clear();direct.points.clear();hits.clear();saveError="PIEZA ELIMINADA / CTRL Z";
@@ -2644,7 +2683,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
                 };
                 auto origin=unproject(0);
                 auto id=gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)));
-                if(id<modelExtra.layers.size()){
+                if(id<modelExtra.layers.size()||sewing.installed(id)){
                     if(direct.tool==gizmo::Select){
                         direct.pendingPick=id;direct.pickGesture=true;direct.pickX=mx;direct.pickY=my;
                     }else{selectViewportPiece(id);return;}
@@ -2660,6 +2699,7 @@ static void capture(HWND hwnd,bool on){
     else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
 }
 #include "TailorStudio.inl"
+namespace atelier {static void resetUndo(){undo.clear();}}
 static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     if(mode==Mode::Tailor&&atelier::input(hwnd,msg,wp,lp))return 0;
     switch(msg){
@@ -2789,7 +2829,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
       }return 0;}
     if(mode==Mode::Build){buildEvents.push_back({0,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});SetCapture(hwnd);return 0;}if(mode==Mode::Library){libraryClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(selectedPlan>=0&&!inventoryOpen){if(captured)planPlace=true;else capture(hwnd,true);return 0;}if(inventoryOpen){rpgDown(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));SetCapture(hwnd);}else{if(!captured)capture(hwnd,true);leftAimHeld=true;leftAimPulse=.24f;mouseDownLeft=true;}}return 0;
     case WM_LBUTTONUP:direct.dragging=false;scrubRow=-1;if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){
-        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&direct.pendingPick<modelExtra.layers.size()){auto id=direct.pendingPick;selectViewportPiece(id);}
+        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(direct.pendingPick<modelExtra.layers.size()||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
         direct.pickGesture=false;direct.pendingPick=gizmo::none;previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
     case WM_CAPTURECHANGED:direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:if(commandOpen){if(GET_WHEEL_DELTA_WPARAM(wp)>0)chatHistory.scroll=std::min<size_t>(600,chatHistory.scroll+3);else chatHistory.scroll=chatHistory.scroll>3?chatHistory.scroll-3:0;return 0;}if(campMenu||radialPage)return 0;if(mode==Mode::Playing){if(!inventoryOpen)hotDelta+=GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1;else if(floatingBag.open){rpgBag=std::clamp(rpgBag+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),0,bag.backpacks-1);bagHits.clear();}return 0;}if(mode==Mode::Library){libraryAudio.stop();libraryView.move(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);libraryHits.clear();return 0;}if(mode==Mode::Creator){
@@ -3035,6 +3075,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     if(id==dock::Viewport&&animalPreview<0){
         if(direct.trial){
             fill(390,69,410,29,panel);label(390,69,410,29,"VISTA PREVIA / CLIC PARA APLICAR",gold,true);
+        }else if(layerPanel&&sewing.installed(direct.selected)){
+            button(350,68,450,27,"DEL / QUITAR PRENDA DE SASTRERIA",[](HWND){eraseSelected();},true);
         }else if(layerPanel&&direct.selected<modelExtra.layers.size()){
             const char* tools[]={"W  MOVER","E  ROTAR","R  ESCALAR"};
             for(int i=0;i<3;++i)button(222+143*i,68,139,27,tools[i],[i](HWND){direct.tool=gizmo::Tool(i);direct.handles.clear();},int(direct.tool)==i);
@@ -3065,7 +3107,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                 y+=4;
             }
         }
-        label(18,450,230,25,std::to_string(modelExtra.layers.size())+" PIEZAS INSTALADAS",muted,true);
+        label(18,450,230,25,std::to_string(modelExtra.layers.size()+(animalPreview<0?sewing.installedIds().size():0))+" PIEZAS INSTALADAS",muted,true);
         return;
     }
     if(workshop::modern&&id==dock::Settings){
@@ -3084,7 +3126,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         button(276,625,120,29,"MIS PIEZAS",[](HWND){showLayers=true;},showLayers);
         button(402,625,120,29,"ESQUELETO",[](HWND){showLayers=false;},!showLayers);
         if(showLayers){
-            size_t total=modelExtra.layers.size(),pages=std::max(size_t(1),(total+5)/6);
+            auto garments=animalPreview<0?sewing.installedIds():std::vector<size_t>{};
+            size_t total=modelExtra.layers.size()+garments.size(),pages=std::max(size_t(1),(total+5)/6);
             layerPage=std::min(layerPage,pages-1);
             if(!total)label(282,669,636,38,"ELIGE UN DISENO PARA EMPEZAR",muted,true);
             else{
@@ -3094,6 +3137,12 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
                 button(890,625,37,29,">",[pages](HWND){layerPage=(layerPage+1)%pages;});
             }
             for(size_t i=layerPage*6;i<std::min(layerPage*6+6,total);++i){
+                if(i>=modelExtra.layers.size()){
+                    size_t pick=garments[i-modelExtra.layers.size()];
+                    button(276+218*(i%3),661+34*((i%6)/3),213,30,std::string("SASTRE / ")+tailor::labels[pick-tailor::Inventory::pickBase],
+                        [pick](HWND){selectInstalled(pick);},direct.selected==pick);
+                    continue;
+                }
                 auto& p=modelExtra.layers[i];
                 auto name=p.face?identityCatalog->faces[p.slot][p.choice-1].name:identityCatalog->parts[p.slot][p.choice-1].name;
                 button(276+218*(i%3),661+34*((i%6)/3),213,30,std::to_string(i+1)+"  "+name,[i](HWND){selectInstalled(i);});
@@ -3140,6 +3189,23 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     }
     if(id==dock::Library){
     for(int i=0;i<int(std::size(sections));++i)button(220+(i%7)*148,622+(i/7)*28,143,25,sections[i],[i](HWND){switchECC(EC(i));},section==EC(i));
+        return;
+    }
+    if(id==dock::Inspector&&layerPanel&&sewing.installed(direct.selected)){
+        size_t slot=direct.selected-tailor::Inventory::pickBase;
+        int which=sewing.worn[slot];
+        label(1010,55,330,30,"SASTRERIA",gold,true);
+        label(1010,105,330,30,std::string(tailor::labels[slot])+" / "+std::to_string(which+1),cyan,true);
+        button(1010,163,330,35,"QUITAR Y CONSERVAR",[](HWND){eraseSelected();},true);
+        button(1010,220,330,35,"ELIMINAR DEL INVENTARIO",[](HWND hwnd){
+            if(!sewing.installed(direct.selected))return;
+            if(MessageBoxW(hwnd,L"Eliminar esta prenda del inventario de sastreria? No se puede deshacer.",L"Sastreria",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
+            auto previous=sewing;
+            sewing.remove(sewing.worn[direct.selected-tailor::Inventory::pickBase]);
+            if(sewing.stock.empty())sewing.add(0,0);
+            if(!atelier::save()){sewing=std::move(previous);saveError="ERROR AL GUARDAR";return;}
+            atelier::resetUndo();history.clear();layerPanel=false;direct.clear();hits.clear();saveError="PRENDA ELIMINADA";
+        });
         return;
     }
     if(workshop::modern){
@@ -3844,7 +3910,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.81 Body Contours",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.82 Atlas Body",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4215,7 +4281,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.81  /  BODY CONTOURS",.245f,.009f,aspect,violet);
+                centered(v,"0.0.82  /  ATLAS BODY",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

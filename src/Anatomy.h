@@ -5,12 +5,12 @@ namespace edw::anatomy {
 using lowpoly::Mesh;
 using lowpoly::Triangle;
 // Neutral inspection pose only. Leave authored clips and game locomotion untouched.
-inline void relax(blank::Pose& pose){
+inline void relax(blank::Pose& pose,bool female=false){
     for(int side:{1,-1}){
         int arm=side==1?15:21,leg=side==1?36:39;
-        pose[arm].rotation.z-=side*.3f;
+        pose[arm].rotation.z-=side*(female?1.55f:.3f);
         pose[arm+1].rotation.x-=5.f;
-        pose[arm+2].rotation.y-=side*43.f;
+        pose[arm+2].rotation.y-=side*(female?51.f:43.f);
         pose[leg].rotation.z-=side*4.3f;
         pose[leg+1].rotation.z-=side*5.7f;
         pose[leg].rotation.x-=6.f;
@@ -128,6 +128,26 @@ inline void continuousHands(Mesh& mesh,bool female){
                 return (std::sqrt(lowpoly::dot(q,q))-1.f)*std::min(rx,rz);
             };
             auto merge=[](float a,float b,float k){float h=std::max(k-std::abs(a-b),0.f)/k;return std::min(a,b)-h*h*k*.25f;};
+            if(female){
+                // Four distinct tapered digits, two knuckles and a separate
+                // opposable thumb. Gaps lie on sampling planes.
+                float d=ell({cx,-1.19f,0},{.44f,.90f,.96f});
+                d=merge(d,ell({cx,-.42f,0},{.49f,.74f,.65f}),.25f);
+                constexpr float tips[]={3.05f,3.26f,3.12f,2.82f};
+                for(int j=0;j<4;++j){
+                    float z=(j-1.5f)*.48f,r=j==3?.146f:.168f;
+                    Vec root{cx,-1.37f,z*.89f},mid{cx-.03f,-2.14f,z};
+                    Vec joint{cx-.12f,-2.14f-(tips[j]-2.14f)*.53f,z};
+                    Vec end{cx-.36f,-tips[j]+.14f,z};
+                    float f=capsule(root,mid,.198f,r+.014f);
+                    f=merge(f,capsule(mid,joint,.18f,r),.036f);
+                    f=merge(f,capsule(joint,end,.152f,r*.9f),.032f);
+                    d=merge(d,f,.076f);
+                }
+                float thumb=capsule({cx-.04f,-1.03f,-.58f},{cx-.33f,-1.42f,-1.19f},.245f,.216f);
+                thumb=merge(thumb,capsule({cx-.33f,-1.42f,-1.19f},{cx-.60f,-1.98f,-1.23f},.181f,.17f),.054f);
+                return merge(d,thumb,.14f);
+            }
             float d=ell({cx,-1.17f,0},{female?.47f:.56f,1.02f,width});
             d=merge(d,ell({cx,-.43f,0},{female?.49f:.59f,.76f,width*.77f}),.29f);
             constexpr float lengths[]={2.91f,3.13f,3.05f,2.83f};
@@ -139,8 +159,8 @@ inline void continuousHands(Mesh& mesh,bool female){
             thumb=merge(thumb,ell({cx-.19f,-1.73f,-width*1.23f},{.20f,.29f,width*.235f}),.12f);
             return merge(d,thumb,.24f);
         };
-        constexpr float step=.16f;constexpr int nx=15,ny=18,nz=26;
-        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-3.445f+y*step,-2.04f+z*step};};
+        const float step=female?.12f:.16f;const int nx=female?19:15,ny=female?25:18,nz=female?28:26;
+        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-.565f+(y-ny)*step,(z-nz/2)*step+(female?0.f:.04f)};};
         std::vector<float> values((nx+1)*(ny+1)*(nz+1));
         auto index=[&](int x,int y,int z){return (x*(ny+1)+y)*(nz+1)+z;};
         for(int x=0;x<=nx;++x)for(int y=0;y<=ny;++y)for(int z=0;z<=nz;++z)values[index(x,y,z)]=sdf(grid(x,y,z));
@@ -195,7 +215,7 @@ inline void continuousHands(Mesh& mesh,bool female){
             if(loop.size()!=next.size()||cur!=start)return joints::Loop{};
             if(reverse)std::reverse(loop.begin(),loop.end());return loop;
         };
-        auto top=rim(collar,wrist-.20f),bottom=rim(hand,wrist-3.445f+ny*step);
+        auto top=rim(collar,wrist-.20f),bottom=rim(hand,wrist-.565f);
         if(!hand.empty()&&top.size()>=8&&bottom.size()>=8){
             std::reverse(top.begin(),top.end());
             size_t first=hand.size();joints::join(hand,top,bottom,bone);
@@ -205,8 +225,108 @@ inline void continuousHands(Mesh& mesh,bool female){
         }
     }
 }
+// Female atlas, in bind-space units. Preserve the skeleton and the loops
+// used by facial attachments and clothing; rebuild the surface between them.
+namespace atlas {
+struct Section {float y,halfWidth,front,back;};
+inline Section section(float y){
+    static constexpr Section cuts[]={
+        {15.6f,4.19f,2.04f,2.58f},{16.5f,4.23f,2.12f,2.55f},
+        {17.75f,4.04f,2.16f,2.39f},{19,3.46f,2.02f,2.02f},
+        {20,2.91f,1.92f,1.68f},{21.1f,2.40f,1.76f,1.50f},
+        {22.6f,2.32f,1.58f,1.53f},{23.7f,2.55f,1.72f,1.72f},
+        {24.6f,2.75f,2.02f,1.88f},{25.35f,2.93f,2.58f,1.96f},
+        {26.1f,2.91f,2.65f,1.90f},{27,2.84f,2.33f,1.82f},
+        {28,3.10f,1.89f,1.67f},{29,3.18f,1.58f,1.45f},
+        {30,1.15f,1.16f,1.12f}};
+    for(size_t i=1;i<std::size(cuts);++i)if(y<=cuts[i].y){
+        auto a=cuts[i-1],b=cuts[i];float f=std::clamp((y-a.y)/(b.y-a.y),0.f,1.f);
+        return {y,a.halfWidth+(b.halfWidth-a.halfWidth)*f,a.front+(b.front-a.front)*f,a.back+(b.back-a.back)*f};
+    }
+    return cuts[std::size(cuts)-1];
+}
+inline Vec profile(Vec p,int bone){
+    float y=p.y,x=std::abs(p.x),s=p.x<0?-1.f:1.f;
+    if(bone==10){
+        // Fuller jaw with a short, nearly flat chin. Retain the face plane.
+        float jaw=ease((33.7f-y)/2.45f);
+        p.x*=1+.18f*jaw;
+        p.y+=.20f*jaw*ease((2.1f-x)/1.8f);
+        p.z+=.27f*ease(p.z/1.4f);
+    }else if(bone==4||bone==33||bone==7){
+        float w=ease((y-15.6f)/.94f)*ease((30-y)/1.7f);
+        // Keep both sides of the arm socket welded.
+        w*=1-ease((x-2.15f)/.69f)*ease((y-25.3f)/.75f);
+        if(w>0){
+            auto r=section(y);
+            float d=p.z<0?r.front:r.back;
+            float radius=std::hypot(x/r.halfWidth,p.z/d);
+            float paired=band(x,1.38f,1.57f);
+            float relief=p.z<0?band(y,25.8f,1.8f):band(y,16.9f,2.1f);
+            if(radius>.64f){
+                float k=1+.84f*w*std::clamp(1/radius-1,-.26f,.28f);
+                p.x*=k;
+                p.z*=k*(1+w*relief*(.105f*paired-.095f*band(x,0,1.12f)));
+            }
+        }
+    }else if(bone==36||bone==39||bone==37||bone==40){
+        float thigh=band(y,14.05f,2.45f)*ease((15.6f-y)/.8f);
+        float knee=band(y,10.32f,1.18f),calf=band(y,7.85f,2.54f);
+        p.x+=s*((x-2)*(.088f*thigh-.01f*knee+.04f*calf)+.065f*calf);
+        p.z+=.09f*calf*ease(p.z)-.14f*knee*ease(-p.z)+.15f*thigh*p.z;
+    }else if(bone==15||bone==16||bone==21||bone==22){
+        float w=ease((25.95f-y)/1.1f)*ease((y-17.8f)/1.1f);
+        p.x-=s*w*(x-3.85f)*.15f;
+        p.z*=1-.17f*w;
+    }
+    if((bone==4||bone==15||bone==21)&&y>25){
+        p.y+=.59f*band(y,28.8f,2.85f)*ease((x-1.5f)/1.9f)*ease((30-y)/.65f);
+    }
+    return p;
+}
+// Slice long torso and leg triangles on the pattern landmarks. Intersections
+// use identical endpoint order on both sides of each edge.
+inline void rebuild(Mesh& mesh){
+    Mesh result;result.reserve(mesh.size()+3500);
+    for(auto t:mesh){
+        int bone=t.bone;
+        if((bone!=4&&bone!=33&&bone!=36&&bone!=37&&bone!=39&&bone!=40)||t.joints[0]){
+            result.push_back(t);continue;
+        }
+        std::array<Vec,8> poly{},below{},above{};
+        int n=3;
+        for(int i=0;i<3;++i)poly[i]=rest(bone,t.points[i]);
+        auto emit=[&](const auto& points,int count){
+            for(int i=2;i<count;++i){
+                t.points={local(bone,points[0]),local(bone,points[i-1]),local(bone,points[i])};
+                result.push_back(t);
+            }
+        };
+        for(float h:{3.1f,4.85f,6.95f,8.45f,9.6f,10.5f,11.9f,12.75f,14.15f,15.25f,16.5f,17.75f,19.f,21.1f,22.6f,23.7f,24.6f,25.35f}){
+            float lo=100,hi=-100;
+            for(int j=0;j<n;++j){lo=std::min(lo,poly[j].y);hi=std::max(hi,poly[j].y);}
+            if(h<=lo+.0001f||h>=hi-.0001f)continue;
+            int l=0,u=0;
+            for(int j=0;j<n;++j){
+                auto a=poly[j],b=poly[(j+1)%n];
+                if(a.y<=h)below[l++]=a;
+                if(a.y>=h)above[u++]=a;
+                if((a.y<h&&b.y>h)||(a.y>h&&b.y<h)){
+                    if(a.y>b.y)std::swap(a,b);
+                    auto q=blank::mix(a,b,(h-a.y)/(b.y-a.y));q.y=h;
+                    below[l++]=above[u++]=q;
+                }
+            }
+            emit(below,l);poly=above;n=u;
+        }
+        emit(poly,n);
+    }
+    mesh.swap(result);
+}
+}
 inline void prepare(Mesh& mesh,bool female,bool skin){
     if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);continuousHands(mesh,female);}
+    if(female&&skin)atlas::rebuild(mesh);
     using Key=std::array<int,3>;
     auto key=[](int b,Vec v){
         auto q=rest(b,v);return Key{int(std::round(q.x*1000)),int(std::round(q.y*1000)),int(std::round(q.z*1000))};
@@ -216,7 +336,8 @@ inline void prepare(Mesh& mesh,bool female,bool skin){
         for(int i=0;i<3;++i){
             int b=t.joints[i]?t.joints[i]:t.bone;
             auto p=local(b,rest(t.bone,t.points[i]));
-            t.points[i]=local(t.bone,rest(b,sculpt(b,p,female)));
+            auto q=rest(b,sculpt(b,p,female));
+            t.points[i]=local(t.bone,female?atlas::profile(q,b):q);
         }
     }
     // Relax the deltoid transition once at import. Work in bind coordinates

@@ -113,10 +113,11 @@ struct Snapshot {
     appearance::Appearance look;
     identity::Selection identity;
     Extras extra;
+    std::vector<int> wornHistory; // Session only, never export inventory indices.
 };
 inline bool same(const Snapshot& a,const Snapshot& b){
     auto& x=a.look;auto& y=b.look;
-    return x.body==y.body&&x.hair==y.hair&&x.cloth==y.cloth&&x.skin==y.skin&&x.hairColor==y.hairColor&&x.clothColor==y.clothColor&&x.eyeColor==y.eyeColor&&x.eyes==y.eyes&&x.morph==y.morph&&a.identity==b.identity&&a.extra==b.extra;
+    return x.body==y.body&&x.hair==y.hair&&x.cloth==y.cloth&&x.skin==y.skin&&x.hairColor==y.hairColor&&x.clothColor==y.clothColor&&x.eyeColor==y.eyeColor&&x.eyes==y.eyes&&x.morph==y.morph&&a.identity==b.identity&&a.extra==b.extra&&a.wornHistory==b.wornHistory;
 }
 inline bool writeModel(std::ostream& out,const Snapshot& m){
     auto& e=m.extra;
