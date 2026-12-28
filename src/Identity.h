@@ -2,6 +2,7 @@
 #include "Appearance.h"
 #include "RunningSlideData.h"
 #include <functional>
+#include <string_view>
 namespace edw::identity {
 inline constexpr size_t faceSlots=7,legacyPartSlots=11,partSlots=16;
 inline constexpr const char* faceLabels[]={"OJOS","IRIS","CEJAS","BOCA","TATUAJE","MARCA","ADORNO"};
@@ -39,6 +40,84 @@ inline size_t armorSocket(size_t bank,const Part& p){
 inline bool dualColor(size_t slot,const Part& p){return slot<4||armor(p);}
 #include "YsmHair.inl"
 struct Track{uint32_t bone,channel;std::vector<blank::Key> keys;};
+// Adapt the legacy block rig's contact poses before blending. Match only
+// the bundled libraries, so a user clip with a similar name stays intact.
+inline void retargetContacts(blank::Pose& p,std::string_view name,float phase,const std::vector<Track>& tracks){
+    auto split=name.rfind(' ');
+    if(split==name.npos)return;
+    auto bank=name.substr(0,split),action=name.substr(split+1);
+    if(bank!="Studio2"&&bank!="base_blank"&&bank!="Default Girl"&&bank!="Default Boy"&&
+       bank!="default_girl"&&bank!="default_boy")return;
+    bool boat=action=="boat",sit=action=="sit",ride=action=="ride"||action=="ride_pig";
+    bool sneak=action=="sneak"||action=="sneaking";
+    if(action=="run"||action=="walk"){
+        // Avoid opposing lumbar and chest rotations folding the waist.
+        float lean=std::clamp(p[3].rotation.x+p[4].rotation.x,-12.f,28.f);
+        p[3].rotation.x=.62f*lean;
+        p[4].rotation.x=.38f*lean;
+        for(int b:{36,39}){
+            float shin=p[b].rotation.x+p[b+1].rotation.x+p[33].rotation.x;
+            p[b+2].rotation.x=std::min(p[b+2].rotation.x,std::max(-35.f,80.f-shin));
+        }
+        return;
+    }
+    if(action=="jump"||action=="fly"){
+        for(int b:{36,39}){
+            float excess=std::max(0.f,p[b+1].rotation.x-100.f);
+            p[b+1].rotation.x-=excess*.65f;
+            p[b+2].rotation.x+=excess*.32f;
+        }
+        return;
+    }
+    if(!boat&&!sit&&!ride&&!sneak)return;
+    // Boat originally places a horizontal root under an upright spine.
+    // Work in upright space with independent sockets on either side.
+    p[0]={};p[2]={};p[33]={};
+    float cycle=6.2831853f*phase;
+    // Some banks label the moving take "sneak" and the hold "sneaking".
+    bool stepping=sneak&&std::any_of(tracks.begin(),tracks.end(),[](const Track& t){
+        return (t.bone==36||t.bone==39)&&t.channel==0&&t.keys.size()>1;
+    });
+    float stride=stepping?std::cos(cycle):0.f;
+    float pitch=sneak?25.f:boat?11.f:ride?15.f:7.f;
+    p[3].rotation={pitch*.62f,4.f*stride,0};
+    p[4].rotation={pitch*.38f,0,0};
+    p[8].rotation={};
+    p[10].rotation={-pitch*.84f,-4.f*stride,0};
+    for(int side=0;side<2;++side){
+        float sign=side?-1.f:1.f;
+        int leg=side?39:36,arm=side?21:15;
+        Vec thigh{},upper{};
+        float knee=0,elbow=0;
+        if(sneak){
+            // Two-link sagittal solve. The stance foot travels backwards,
+            // the returning foot lifts smoothly, and the sole stays level.
+            float swing=stepping?std::max(0.f,-sign*std::sin(cycle)):0.f;
+            float drop=12.8f-1.65f*swing*swing;
+            float reach=1.35f+sign*(stepping?4.2f*stride:1.15f);
+            constexpr float degrees=57.2957795f;
+            knee=2*degrees*std::acos(std::clamp(std::hypot(drop,reach)/18.f,0.f,1.f));
+            thigh={-.5f*knee-degrees*std::atan2(reach,drop),sign*3.f,0};
+            upper={-16.f+sign*24.f*stride,sign*8.f,-sign*6.f};
+            elbow=-64.f+sign*12.f*stride;
+            p[2].position.y=-5.2f;
+        }else if(ride){
+            thigh={-68,sign*26.f,-sign*4.f};knee=76;
+            upper={-59,sign*5.f,0};elbow=-38;
+        }else if(sit){
+            thigh={-128,sign*7.f,0};knee=72;
+            upper={-52,sign*6.f,-sign*10.f};elbow=-34;
+        }else{
+            thigh={-88,sign*6.f,0};knee=59;
+            upper={-68,sign*8.f,-sign*9.f};elbow=-28;
+        }
+        p[leg].rotation=thigh;
+        p[leg+1].rotation={knee,0,0};
+        p[leg+2].rotation={-thigh.x-knee,0,0};
+        p[arm].rotation=upper;
+        p[arm+1].rotation={elbow,0,0};
+    }
+}
 struct Motion{std::string name;float length;std::vector<Track> tracks;
     blank::Pose sample(float seconds)const{
         blank::Pose p{};float t=std::fmod(std::max(0.f,seconds),length);
@@ -47,17 +126,9 @@ struct Motion{std::string name;float length;std::vector<Track> tracks;
             auto& b=p[tr.bone];if(tr.channel==0)b.rotation=v;else if(tr.channel==1)b.position=v;else b.scale=v;
         }
         // Imported library clips use the same anatomical constraints as the
-        // built-in locomotion clips. Preserve authored root and limb timing.
+        // built-in locomotion clips, then adapt the bundled contact poses.
         blank::constrainHumanPose(p);
-        // Distribute a small part of the torso pitch along the upper spine
-        // without changing the combined orientation of the upper body.
-        // Keep this local to crouching clips; flight and swimming retain
-        // their authored whole-body orientation.
-        if(name.find("Sneak")!=std::string::npos||name.find("sneak")!=std::string::npos){
-            float pitch=std::clamp(p[3].rotation.x*.15f,-8.f,8.f);
-            p[3].rotation.x-=pitch;
-            p[4].rotation.x+=pitch;
-        }
+        retargetContacts(p,name,t/length,tracks);
         return p;
     }
 };

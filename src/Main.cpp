@@ -39,6 +39,7 @@
 #include "BaseBlank.h"
 #include "LowPoly.h"
 #include "Appearance.h"
+#include "CorrectiveRig.h"
 #include "SecondaryMotion.h"
 #include "ProceduralMotion.h"
 #include "Identity.h"
@@ -592,10 +593,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(size_t i=0;i<identity::partSlots;++i)restrictBody(i,identityLook.part[i]);
             if(extra&&!first)for(auto& l:extra->layers)if(!l.face&&!l.anchor&&!l.x&&!l.y&&!l.z&&!l.rx&&!l.ry&&!l.angle&&l.scale==1)restrictBody(l.slot,l.choice);
         }
+        corrective::Rig helpers;
+        helpers.solve(matrices,look,extra?extra->muscle:0);
         zora::Grip grip;
         if(!preview&&(detail||first)&&(w.leftAttack.active()||w.rightAttack.active()))
             grip.build(w.leftAttack.weight(),w.rightAttack.weight());
         auto deformPart=[&](int bone,Vec point,bool hair,bool torso,bool rigid=false){
+            if(torso&&!hair&&!rigid)point=helpers.apply(bone,point);
             if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
             if(!rigid&&(bone==17||bone==23))point=grip.bend(bone,point);
             if(torso&&bodyChoice!=lowpoly::age16)point=dynamics.glutes(point,bone,extra?extra->glutes:0,rigid||glutesLocked?0.f:1.f,bodyChoice);
@@ -3924,7 +3928,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.88 Adaptive Rig",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.89 Corrective Rig",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4295,7 +4299,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.88  /  ADAPTIVE RIG",.245f,.009f,aspect,violet);
+                centered(v,"0.0.89  /  CORRECTIVE RIG",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

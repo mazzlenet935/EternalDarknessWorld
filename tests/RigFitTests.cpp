@@ -1,3 +1,4 @@
+#include "CorrectiveRig.h"
 #include "Identity.h"
 #include "ZoraRig.h"
 #include <iostream>
@@ -11,6 +12,44 @@ int main(int argc,char** argv){
     identity::Catalog bank(assets/"identity");
     for(size_t id=0;id<lowpoly::bodyCount;++id){
         auto body=lowpoly::load(assets/"lowpoly"/(std::string(lowpoly::bodyFiles[id])+".bin"));
+        // Anatomical drivers follow the final local pose, independently
+        // on each side, without responding to whole-body rotations.
+        appearance::Appearance a;a.body=id;
+        blank::Pose pose{};
+        pose[15].rotation.z=-95;pose[16].rotation.x=-116;
+        corrective::Rig rig;
+        rig.solve(zora::fittedPose(pose,a),a,5);
+        if(rig.sides[0].flex<.8f||rig.sides[0].lift<.6f||rig.sides[1].flex>.001f||rig.sides[1].lift>.001f)return 5;
+        auto& s=rig.rest;
+        Vec arm=anatomy::local(15,{s.elbow.x,s.elbow.y+.47f*(s.shoulder.y-s.elbow.y),s.elbow.z-.55f});
+        Vec back=anatomy::local(4,{s.shoulder.x*.51f,s.shoulder.y-1.24f,1.35f});
+        if(rig.apply(15,arm).z>=arm.z-.004f||rig.apply(4,back).y<=back.y+.006f)return 6;
+        auto before=rig.apply(4,back);
+        pose[0].rotation={62,35,-18};
+        rig.solve(zora::fittedPose(pose,a),a,5);
+        auto delta=blank::sub(before,rig.apply(4,back));
+        if(lowpoly::dot(delta,delta)>1.e-9f)return 7;
+
+        for(auto name:{"Studio2 boat","base_blank boat","Studio2 sit","Studio2 ride","Studio2 ride_pig",
+                       "Default Boy sneak","Default Boy sneaking","Studio2 sneak","default_girl sneak","Default Girl sneaking"}){
+            auto clip=std::find_if(bank.motions.begin(),bank.motions.end(),[&](const auto& c){return c.name==name;});
+            if(clip==bank.motions.end())return 8;
+            float minZ=1000,maxZ=-1000;
+            for(int frame=0;frame<32;++frame){
+                auto p=clip->sample(frame*clip->length/32);
+                auto m=zora::fittedPose(p,a);
+                auto joint=[&](int i){return blank::point(m[i],appearance::jointCenter(i,a));};
+                if(joint(37).x-joint(40).x<1.8f||joint(38).x-joint(41).x<1.8f)return 9;
+                if(clip->name.find("sneak")!=std::string::npos){
+                    if(m[38].y.y<.98f||m[41].y.y<.98f)return 10;
+                    minZ=std::min(minZ,joint(38).z);maxZ=std::max(maxZ,joint(38).z);
+                }
+            }
+            if(clip->name.find("sneak")!=std::string::npos){
+                bool moving=clip->name!="Default Boy sneak";
+                if(moving?(maxZ-minZ<5.f):(maxZ-minZ>.01f))return 11;
+            }
+        }
         for(auto name:{"Default Girl sneaking","Default Boy jump","Default Girl swim"}){
             auto clip=std::find_if(bank.motions.begin(),bank.motions.end(),[&](const auto& c){return c.name==name;});
             if(clip==bank.motions.end()||clip->length<=0)return 2;
@@ -24,13 +63,14 @@ int main(int argc,char** argv){
                 look.morph[appearance::Hips]+=shape*.15f;
                 for(int frame=0;frame<8;++frame){
                     auto m=zora::fittedPose(clip->sample(frame*clip->length/8),look);
+                    corrective::Rig helpers;helpers.solve(m,look,5);
                     for(const auto& t:body){
                         Vec q[3],rest[3],posed[3];
                         for(int i=0;i<3;++i){
                             int b=t.joints[i];
                             q[i]=anatomy::rest(t.bone,t.points[i]);
                             rest[i]=appearance::deform(q[i],look);
-                            posed[i]=appearance::surfacePoint(m,b,anatomy::local(b,q[i]),look);
+                            posed[i]=appearance::surfacePoint(m,b,helpers.apply(b,anatomy::local(b,q[i])),look);
                         }
                         for(int i=0;i<3;++i){
                             int j=(i+1)%3;

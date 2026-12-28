@@ -118,6 +118,16 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         float la=std::sqrt(lowpoly::dot(da,da)),lb=std::sqrt(lowpoly::dot(db,db));
         float len=std::sqrt(lowpoly::dot(d,d)),wanted=la+(lb-la)*t;
         if(len>1e-5f)d=blank::mul(d,1+(std::min(1.45f,wanted/len)-1)*.34f);
+        // Preserve the thickness perpendicular to a flexing hinge. Avoid
+        // inflating the lengthwise component on either side of the bend.
+        if(lower==37||lower==40||lower==16||lower==22){
+            Vec axis=blank::mix(m[upper].z,m[lower].z,t);
+            float radius=std::sqrt(lowpoly::dot(axis,axis));
+            if(radius>.1f&&radius<1.f){
+                float thickness=(p.z-pivot.z)*(1.f-radius)*.57f;
+                d=blank::add(d,blank::mul(axis,thickness/radius));
+            }
+        }
         Vec q=blank::add(blank::mix(centerA,centerB,t),d);
         return Vec{-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
     };
@@ -132,8 +142,10 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         float dy=s.shoulder.y-y;
         if(y>25.6f&&x>1.7f){
             float w=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
-            float start=a.body==0?1.75f:1.1f;
-            float shaft=anatomy::ease((dy-start)/(s.shoulder.y-25.6f-start));
+            float start=a.body==0?1.54f:1.1f;
+            float end=(a.body==0||a.body==lowpoly::age16)?25.6f:26.85f;
+            float u=std::clamp((dy-start)/(s.shoulder.y-end-start),0.f,1.f);
+            float shaft=.4f*u+.6f*anatomy::ease(u);
             w+=((bone==arm?1.f:0.f)-w)*shaft;
             return blend(4,arm,w);
         }
