@@ -591,10 +591,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,identity::partSlots+k,l.mirror?-l.side:l.side,false,l.mirror});
             }
         }
-        bool capeEquipped=false, armorSkirtEquipped=false, looseSkirt=false,looseCape=false,wearsBelt=false;
+        bool flowerSkirt=false,vesperoPanels=false,capeEquipped=false, armorSkirtEquipped=false, looseSkirt=false,looseCape=false,wearsBelt=false;
         auto noteGarment=[&](size_t slot,const identity::Part& item){
             capeEquipped|=slot==13&&!item.mpm;
-            armorSkirtEquipped|=slot==3&&original::heraldic(item);
+            flowerSkirt|=slot==3&&original::flower(item);
+            vesperoPanels|=slot==3&&original::vespero(item);
+            armorSkirtEquipped|=slot==3&&(original::heraldic(item)||original::flower(item));
             looseSkirt|=slot==3&&!item.mpm&&!item.replacesLegs;looseCape|=slot==13&&!item.mpm;wearsBelt|=slot==14;
         };
         for(auto e:equipped)noteGarment(e.slot,*e.part);
@@ -687,7 +689,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         // Shared, pose-space garment contact proxies. Keep cloth on the
         // authored side of the body and include the equipment envelope.
-        bool hasSkirt=false,hasChest=false,hasGorget=false,hasLegArmor=false;
+        bool hasChest=false,hasGorget=false,hasLegArmor=false;
         bool hasNecklace=false,hasBoots=false,hasPants=false;
         if(extra&&identityCatalog)for(auto& l:extra->layers)if(!l.face&&l.choice&&!l.anchor){
             hasBoots|=l.slot==2;hasPants|=l.slot==1;
@@ -695,7 +697,6 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }
         for(auto e:equipped){
             hasBoots|=e.slot==2;hasPants|=e.slot==1;
-            hasSkirt|=e.slot==3&&original::heraldic(*e.part);
             hasChest|=e.slot==0&&identity::armor(*e.part);
             hasGorget|=e.slot==15&&identity::armor(*e.part);
             hasLegArmor|=e.slot==1&&identity::armor(*e.part);
@@ -784,6 +785,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             int leg=j?39:36;float side=j?-1.f:1.f;
             limbs[j]={at(leg,{side*1.85f,17.5f,0}),at(leg,{side*1.85f,10,0}),at(leg+1,{side*1.85f,2.5f,0}),at(leg+2,{side*1.85f,1.35f,-2.1f})};
         }
+        const float skirtPad=hasLegArmor?.64f:hasPants?.29f:.08f;
+        original::BootSweep boots;
+        if(vesperoPanels&&hasBoots)for(int j=0;j<2;++j){
+            auto& l=limbs[j];
+            boots.set(j,drapeFrame.toLocal(l.toe),drapeFrame.toLocal(l.ankle),drapeFrame.toLocal(l.knee));
+        }
         auto hoodContact=[&](const identity::Part& item,size_t slot,Vec bind,Vec q){
             if(!original::hood(item,slot)||bind.y<30.f)return q;
             float a=cache.hood.angle;
@@ -829,6 +836,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     if(!looseSkirt)contact*=anatomy::ease((y-11.f)/3.f);
                     // Allow the skirt itself to swing outward while maintaining clearance.
                     if(looseSkirt)wall+=.18f+std::max(0.f,dynamics.clothLag.z*8.f)+std::abs(dynamics.clothLag.y)*2.f;
+                    if(flowerSkirt)wall+=original::flowerClearance(y,skirtPad);
                     u.z+=std::max(0.f,wall-u.z)*contact;
                     corrected=drapeFrame.toWorld(u);
                 }
@@ -843,11 +851,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 auto seat=drapeFrame.toLocal(q);
                 float a=std::atan2(seat.x,seat.z),r=std::hypot(seat.x,seat.z);
                 float loose=anatomy::ease((19.65f-rest.y)/1.65f);
-                float pad=hasLegArmor?.64f:hasPants?.29f:.08f;
+                float pad=skirtPad;
                 float surface=cache.drape.radial(a,seat.y);
                 float target=std::max(r,surface+pad*loose);
                 if(original::vespero(item)&&rest.y>18.f){
-                    float pin=cache.drape.radial(a,19.85f*cache.drape.height)+(wearsBelt?.04f:.01f);
+                    // Follow the local waist sector down to the shared panel seam.
+                    float pin=surface-(wearsBelt?.12f:.07f);
+                    loose=anatomy::ease((19.18f-rest.y)/1.18f);
                     target=pin+(target-pin)*loose;
                 }
                 seat.x=std::sin(a)*target;seat.z=std::cos(a)*target;
@@ -873,6 +883,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             safe=blank::add(safe,blank::mul(radial,std::max(0.f,-k+std::sqrt(std::max(0.f,k*k+radius*radius-l2)))));
                         }
                     }
+                }
+                if(hasBoots&&rest.y<13.f&&original::vespero(item)){
+                    auto point=drapeFrame.toLocal(safe);
+                    float radius=.146f/blank::modelScale;
+                    safe=drapeFrame.toWorld(boots.outside(point,rest.z<0?-1.f:1.f,radius));
                 }
                 return blank::mix(corrected,safe,w);
             }
@@ -981,13 +996,21 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         };
         auto necklacePoint=[&](Vec local){
             Vec rest=anatomy::rest(4,local);
-            float free=anatomy::ease((30.f-rest.y)/3.6f);
-            Vec lag=blank::mul(dynamics.clothLag,8.f*free);
-            rest.x+=std::clamp(lag.x,-.18f,.18f);rest.y+=std::clamp(lag.y,-.14f,.14f)-.035f*free;
             bool back=rest.z>=0;
-            float depth=cache.upperContact.depth(rest.x,rest.y,back);
+            auto sample=[&](float x,float y){return cache.upperContact.depth(x,y,back);};
+            float depth=sample(rest.x,rest.y);
             if(depth>0){
-                float target=(back?1.f:-1.f)*(depth+.12f+std::clamp(std::abs(lag.z),0.f,.10f));
+                float nearby=(sample(rest.x-.18f,rest.y)+sample(rest.x+.18f,rest.y)
+                             +sample(rest.x,rest.y-.24f)+sample(rest.x,rest.y+.24f))*.25f;
+                depth=std::max(depth,nearby);
+                // Seat the whole rigid pendant on the outer chest relief.
+                if(!back&&rest.y<27.1f){
+                    float support=depth;
+                    for(float y:{25.25f,25.85f,26.45f})for(float x:{-.4f,0.f,.4f})
+                        support=std::max(support,sample(x,y));
+                    depth+=(support-depth)*anatomy::ease((27.1f-rest.y)/.55f);
+                }
+                float target=(back?1.f:-1.f)*(depth+.19f);
                 float weight=anatomy::ease(std::abs(rest.z)/.65f);
                 rest.z+=(target-rest.z)*weight;
             }
@@ -3753,7 +3776,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.74 Layer Fit",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.75 Silk and Steel",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4105,7 +4128,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.74  /  LAYER FIT",.245f,.009f,aspect,violet);
+                centered(v,"0.0.75  /  SILK AND STEEL",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

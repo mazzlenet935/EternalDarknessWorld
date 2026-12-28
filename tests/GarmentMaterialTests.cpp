@@ -18,6 +18,21 @@ static float ray(Vec o,Vec d,const identity::Triangle& t){
 static float distance(Vec a,Vec b){auto d=blank::sub(a,b);return std::sqrt(lowpoly::dot(d,d));}
 int main(int argc,char** argv){
     if(argc!=2)return 1;
+    // Both panels must recover even if a large stride has completely
+    // overtaken the hem, where a nearest-point test alone sees no overlap.
+    for(int frame=0;frame<48;++frame){
+        original::BootSweep sweep;
+        float stride=6.f*std::sin(frame*original::pi/24.f);
+        for(int leg=0;leg<2;++leg){
+            float x=leg?-1.85f:1.85f,z=leg?-stride:stride;
+            sweep.set(leg,{x,1.35f,z-2.1f},{x,2.5f,z},{x,10.f,z*.45f});
+        }
+        for(float side:{-1.f,1.f})for(float x:{-2.f,-1.f,0.f,1.f,2.f})for(float y:{3.65f,5.f,7.f,9.f}){
+            auto v=sweep.outside({x,y,side*3.f},side,3.1f);
+            for(auto c:sweep.centers)if(std::hypot(x-c.x,y-c.y)<3.f&&(side*(v.z-c.z)<0||distance(v,c)<3.09f))return 82;
+        }
+    }
+    if(original::flowerClearance(16.f,.64f)<1.f||original::flowerClearance(10.f,.64f)!=0)return 83;
     std::filesystem::path root=argv[1];
     identity::Catalog bank(root/"assets/identity");library::Catalog lib;lib.rememberBank(bank);
     original::append(bank);original::appendExpansion(bank);original::appendHeraldry(bank);original::appendTailoring(bank);
@@ -53,14 +68,14 @@ int main(int argc,char** argv){
             if(channels!=3||original::clearance(g,{},false)>=.01f)return 77;
             ++innerCount;
         }
-        if(innerCount!=5)return 78;
+        if(innerCount!=11)return 78;
         for(auto& g:bank.parts[1])if(g.name.ends_with(" - GREBAS")&&(original::heraldic(g)||original::flower(g))){
             for(auto& t:body)if((t.bone==37||t.bone==40)&&!original::covers(g,t))return 79;
         }
         auto panels=original::fit(part(3,"VESPERO - FALDON"),body,true);
         size_t joined=0;
         for(auto& f:panels)if(f.materialPreset!=4)for(auto v:f.points){
-            auto q=anatomy::rest(f.bone,v);if(q.y<17.31f)continue;
+            auto q=anatomy::rest(f.bone,v);if(q.y<19.17f)continue;
             bool match=false;
             for(auto& belt:panels)if(belt.materialPreset==4)for(auto pt:belt.points)match|=distance(pt,v)<.00001f;
             if(!match)return 80;
