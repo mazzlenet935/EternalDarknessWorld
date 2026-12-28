@@ -1148,21 +1148,6 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 }
                 v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0});
             }
-            // Preserve the atlas facets without changing shared skin normals
-            // used for garment clearance or the vertex positions of decals.
-            if(skinMesh&&lowpoly::femaleBody(bodyChoice)&&!first&&!hiddenLeg(t.bone)){
-                auto* corner=v.data()+v.size()-3;
-                auto pos=[&](int j){auto& a=corner[j];return Vec{a.x,a.y,a.z};};
-                auto n=lowpoly::unit(lowpoly::cross(blank::sub(pos(1),pos(0)),blank::sub(pos(2),pos(0))));
-                float diffuse=preview?std::abs(.59f*n.y+.67f*(n.x*std::sin(previewYaw)+n.z*std::cos(previewYaw))-.45f*(n.x*std::cos(previewYaw)-n.z*std::sin(previewYaw))):
-                    std::abs(n.x*.35f+n.y*.84f+n.z*.41f);
-                float k=t.bone==17||t.bone==23?.14f:.34f;
-                float facet=(.46f+.54f*diffuse)*t.shade;
-                for(int j=0;j<3;++j){
-                    auto& a=corner[j];
-                    a.r+=(color.r*facet-a.r)*k;a.g+=(color.g*facet-a.g)*k;a.b+=(color.b*facet-a.b)*k;
-                }
-            }
             }
         };
         drawMesh(body,material(skin));
@@ -3910,7 +3895,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.82 Atlas Body",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.83 Atlas Balance",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4281,7 +4266,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.82  /  ATLAS BODY",.245f,.009f,aspect,violet);
+                centered(v,"0.0.83  /  ATLAS BALANCE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

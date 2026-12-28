@@ -8,15 +8,15 @@ using lowpoly::Triangle;
 inline void relax(blank::Pose& pose,bool female=false){
     for(int side:{1,-1}){
         int arm=side==1?15:21,leg=side==1?36:39;
-        pose[arm].rotation.z-=side*(female?1.55f:.3f);
+        pose[arm].rotation.z-=side*(female?1.85f:.3f);
         pose[arm+1].rotation.x-=5.f;
         pose[arm+2].rotation.y-=side*(female?51.f:43.f);
         pose[leg].rotation.z-=side*4.3f;
-        pose[leg+1].rotation.z-=side*5.7f;
+        pose[leg+1].rotation.z-=side*(female?2.f:5.7f);
         pose[leg].rotation.x-=6.f;
         pose[leg+1].rotation.x+=13.f;
         pose[leg+2].rotation.x-=7.f;
-        pose[leg+2].rotation.z+=side*10.f;
+        pose[leg+2].rotation.z+=side*(female?6.3f:10.f);
         pose[leg+2].rotation.y+=side*5.f;
     }
 }
@@ -160,30 +160,46 @@ inline void continuousHands(Mesh& mesh,bool female){
             return merge(d,thumb,.24f);
         };
         const float step=female?.12f:.16f;const int nx=female?19:15,ny=female?25:18,nz=female?28:26;
-        auto grid=[&](int x,int y,int z){return Vec{-1.02f+x*step,-.565f+(y-ny)*step,(z-nz/2)*step+(female?0.f:.04f)};};
+        // Align samples with digit gaps and avoid ambiguous diagonal crossings.
+        auto grid=[&](int x,int y,int z){return Vec{-(female?1.04f:1.08f)+x*step,-.565f+(y-ny)*step,(z-nz/2)*step+(female?0.f:.04f)};};
         std::vector<float> values((nx+1)*(ny+1)*(nz+1));
         auto index=[&](int x,int y,int z){return (x*(ny+1)+y)*(nz+1)+z;};
         for(int x=0;x<=nx;++x)for(int y=0;y<=ny;++y)for(int z=0;z<=nz;++z)values[index(x,y,z)]=sdf(grid(x,y,z));
         Mesh hand;
         auto emit=[&](Vec a,Vec b,Vec c){
             Vec n=lowpoly::cross(blank::sub(b,a),blank::sub(c,a));if(lowpoly::dot(n,n)<1.e-16f)return;
-            Vec center=blank::mul(blank::add(a,blank::add(b,c)),1.f/3.f);
-            if(sdf(blank::add(center,blank::mul(lowpoly::unit(n),.01f)))<sdf(blank::sub(center,blank::mul(lowpoly::unit(n),.01f))))std::swap(b,c);
             if(side<0)std::swap(b,c);
             lowpoly::Triangle t{};t.bone=bone;
             auto conv=[&](Vec v){v.x*=side;return blank::mul(v,1.f/16);};
             t.points={conv(a),conv(b),conv(c)};hand.push_back(t);
         };
-        constexpr int tetra[][4]={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
-        for(int x=0;x<nx;++x)for(int y=0;y<ny;++y)for(int z=0;z<nz;++z){
-            Vec v[8];float f[8];
-            for(int i=0;i<8;++i){int xx=x+(i&1),yy=y+((i>>1)&1),zz=z+((i>>2)&1);v[i]=grid(xx,yy,zz);f[i]=values[index(xx,yy,zz)];}
-            for(auto& t:tetra){int in[4],out[4],ni=0,no=0;for(int i:t){if(f[i]<0)in[ni++]=i;else out[no++]=i;}if(!ni||!no)continue;
-                auto edge=[&](int a,int b){if(a>b)std::swap(a,b);return blank::mix(v[a],v[b],f[a]/(f[a]-f[b]));};
-                if(ni==1)emit(edge(in[0],out[0]),edge(in[0],out[1]),edge(in[0],out[2]));
-                else if(no==1)emit(edge(out[0],in[0]),edge(out[0],in[1]),edge(out[0],in[2]));
-                else {Vec a=edge(in[0],out[0]),b=edge(in[1],out[0]),c=edge(in[1],out[1]),d=edge(in[0],out[1]);emit(a,b,c);emit(a,c,d);}
+        // Surface nets. Each crossing contributes to four neighboring cells.
+        // The final row has only horizontal crossings, so its wrist stays planar.
+        struct Cell {Vec sum{};int count=0;};
+        std::vector<Cell> cells(values.size());
+        std::vector<std::array<int,4>> faces;
+        auto edge=[&](int x,int y,int z,int dx,int dy,int dz,int u,int v){
+            int i=index(x,y,z),j=index(x+dx,y+dy,z+dz);
+            float a=values[i],b=values[j];
+            if((a<0)==(b<0))return;
+            Vec hit=blank::mix(grid(x,y,z),grid(x+dx,y+dy,z+dz),a/(a-b));
+            std::array<int,4> face{i,i-u,i-u-v,i-v};
+            if(a>=0)std::swap(face[1],face[3]);
+            for(int k:face){
+                auto& c=cells[k];c.sum=blank::add(c.sum,hit);++c.count;
             }
+            faces.push_back(face);
+        };
+        int sx=index(1,0,0),sy=index(0,1,0);
+        for(int x=1;x<nx;++x)for(int y=1;y<=ny;++y)for(int z=1;z<nz;++z){
+            edge(x,y,z,1,0,0,sy,1);
+            if(y<ny)edge(x,y,z,0,1,0,1,sx);
+            edge(x,y,z,0,0,1,sx,sy);
+        }
+        for(auto& c:cells)if(c.count)c.sum=blank::mul(c.sum,1.f/c.count);
+        for(auto f:faces){
+            Vec a=cells[f[0]].sum,b=cells[f[1]].sum,c=cells[f[2]].sum,d=cells[f[3]].sum;
+            emit(a,b,c);emit(a,c,d);
         }
         // Use only the wrist boundary. The source collar has a projecting
         // thumb root that would duplicate the one in the generated palm.
@@ -225,26 +241,9 @@ inline void continuousHands(Mesh& mesh,bool female){
         }
     }
 }
-// Female atlas, in bind-space units. Preserve the skeleton and the loops
-// used by facial attachments and clothing; rebuild the surface between them.
+// Front and side silhouettes in rig units (about 10 atlas pixels per unit).
+// Apply the same continuous offsets to fitted pieces and skin, once at import.
 namespace atlas {
-struct Section {float y,halfWidth,front,back;};
-inline Section section(float y){
-    static constexpr Section cuts[]={
-        {15.6f,4.19f,2.04f,2.58f},{16.5f,4.23f,2.12f,2.55f},
-        {17.75f,4.04f,2.16f,2.39f},{19,3.46f,2.02f,2.02f},
-        {20,2.91f,1.92f,1.68f},{21.1f,2.40f,1.76f,1.50f},
-        {22.6f,2.32f,1.58f,1.53f},{23.7f,2.55f,1.72f,1.72f},
-        {24.6f,2.75f,2.02f,1.88f},{25.35f,2.93f,2.58f,1.96f},
-        {26.1f,2.91f,2.65f,1.90f},{27,2.84f,2.33f,1.82f},
-        {28,3.10f,1.89f,1.67f},{29,3.18f,1.58f,1.45f},
-        {30,1.15f,1.16f,1.12f}};
-    for(size_t i=1;i<std::size(cuts);++i)if(y<=cuts[i].y){
-        auto a=cuts[i-1],b=cuts[i];float f=std::clamp((y-a.y)/(b.y-a.y),0.f,1.f);
-        return {y,a.halfWidth+(b.halfWidth-a.halfWidth)*f,a.front+(b.front-a.front)*f,a.back+(b.back-a.back)*f};
-    }
-    return cuts[std::size(cuts)-1];
-}
 inline Vec profile(Vec p,int bone){
     float y=p.y,x=std::abs(p.x),s=p.x<0?-1.f:1.f;
     if(bone==10){
@@ -253,80 +252,30 @@ inline Vec profile(Vec p,int bone){
         p.x*=1+.18f*jaw;
         p.y+=.20f*jaw*ease((2.1f-x)/1.8f);
         p.z+=.27f*ease(p.z/1.4f);
-    }else if(bone==4||bone==33||bone==7){
-        float w=ease((y-15.6f)/.94f)*ease((30-y)/1.7f);
-        // Keep both sides of the arm socket welded.
-        w*=1-ease((x-2.15f)/.69f)*ease((y-25.3f)/.75f);
-        if(w>0){
-            auto r=section(y);
-            float d=p.z<0?r.front:r.back;
-            float radius=std::hypot(x/r.halfWidth,p.z/d);
-            float paired=band(x,1.38f,1.57f);
-            float relief=p.z<0?band(y,25.8f,1.8f):band(y,16.9f,2.1f);
-            if(radius>.64f){
-                float k=1+.84f*w*std::clamp(1/radius-1,-.26f,.28f);
-                p.x*=k;
-                p.z*=k*(1+w*relief*(.105f*paired-.095f*band(x,0,1.12f)));
-            }
+    }else if(bone==4||bone==33||bone==7||bone==15||bone==21){
+        float shoulder=ease((x-1.1f)/2.1f)*band(y,28.55f,2.55f);
+        p.y+=.68f*shoulder;
+        p.x-=s*.17f*band(y,26.6f,3.25f)*ease(x/2.8f);
+        if(bone==4||bone==33){
+            p.x*=1+.048f*band(y,18.4f,2.65f)+.035f*band(y,23,2.6f);
+            p.z+=.13f*band(y,18.7f,3.1f)+.09f*band(y,23.7f,3.1f);
         }
     }else if(bone==36||bone==39||bone==37||bone==40){
-        float thigh=band(y,14.05f,2.45f)*ease((15.6f-y)/.8f);
-        float knee=band(y,10.32f,1.18f),calf=band(y,7.85f,2.54f);
-        p.x+=s*((x-2)*(.088f*thigh-.01f*knee+.04f*calf)+.065f*calf);
-        p.z+=.09f*calf*ease(p.z)-.14f*knee*ease(-p.z)+.15f*thigh*p.z;
-    }else if(bone==15||bone==16||bone==21||bone==22){
-        float w=ease((25.95f-y)/1.1f)*ease((y-17.8f)/1.1f);
-        p.x-=s*w*(x-3.85f)*.15f;
-        p.z*=1-.17f*w;
+        float thigh=band(y,14.f,4.f)*ease((15.6f-y)/1.25f);
+        float calf=band(y,8.35f,3.25f);
+        p.x+=s*((x-2)*(.15f*thigh+.13f*calf)+.02f*calf);
+        p.z+=.12f*thigh*p.z+.16f*calf*ease(p.z);
     }
-    if((bone==4||bone==15||bone==21)&&y>25){
-        p.y+=.59f*band(y,28.8f,2.85f)*ease((x-1.5f)/1.9f)*ease((30-y)/.65f);
+    if(bone==33||bone==36||bone==39){
+        float hip=band(y,16.35f,3.05f);
+        p.x+=s*.21f*hip*ease((x-2.f)/2.f);
+        p.z+=hip*(.14f*p.z+.09f);
     }
     return p;
-}
-// Slice long torso and leg triangles on the pattern landmarks. Intersections
-// use identical endpoint order on both sides of each edge.
-inline void rebuild(Mesh& mesh){
-    Mesh result;result.reserve(mesh.size()+3500);
-    for(auto t:mesh){
-        int bone=t.bone;
-        if((bone!=4&&bone!=33&&bone!=36&&bone!=37&&bone!=39&&bone!=40)||t.joints[0]){
-            result.push_back(t);continue;
-        }
-        std::array<Vec,8> poly{},below{},above{};
-        int n=3;
-        for(int i=0;i<3;++i)poly[i]=rest(bone,t.points[i]);
-        auto emit=[&](const auto& points,int count){
-            for(int i=2;i<count;++i){
-                t.points={local(bone,points[0]),local(bone,points[i-1]),local(bone,points[i])};
-                result.push_back(t);
-            }
-        };
-        for(float h:{3.1f,4.85f,6.95f,8.45f,9.6f,10.5f,11.9f,12.75f,14.15f,15.25f,16.5f,17.75f,19.f,21.1f,22.6f,23.7f,24.6f,25.35f}){
-            float lo=100,hi=-100;
-            for(int j=0;j<n;++j){lo=std::min(lo,poly[j].y);hi=std::max(hi,poly[j].y);}
-            if(h<=lo+.0001f||h>=hi-.0001f)continue;
-            int l=0,u=0;
-            for(int j=0;j<n;++j){
-                auto a=poly[j],b=poly[(j+1)%n];
-                if(a.y<=h)below[l++]=a;
-                if(a.y>=h)above[u++]=a;
-                if((a.y<h&&b.y>h)||(a.y>h&&b.y<h)){
-                    if(a.y>b.y)std::swap(a,b);
-                    auto q=blank::mix(a,b,(h-a.y)/(b.y-a.y));q.y=h;
-                    below[l++]=above[u++]=q;
-                }
-            }
-            emit(below,l);poly=above;n=u;
-        }
-        emit(poly,n);
-    }
-    mesh.swap(result);
 }
 }
 inline void prepare(Mesh& mesh,bool female,bool skin){
     if(skin){joints::connect(mesh,female);stitch(mesh,33,4,20);stitch(mesh,7,4,30);continuousHands(mesh,female);}
-    if(female&&skin)atlas::rebuild(mesh);
     using Key=std::array<int,3>;
     auto key=[](int b,Vec v){
         auto q=rest(b,v);return Key{int(std::round(q.x*1000)),int(std::round(q.y*1000)),int(std::round(q.z*1000))};
@@ -340,16 +289,18 @@ inline void prepare(Mesh& mesh,bool female,bool skin){
             t.points[i]=local(t.bone,female?atlas::profile(q,b):q);
         }
     }
-    // Relax the deltoid transition once at import. Work in bind coordinates
+    // Relax the deltoid and pelvis transitions at import. Work in bind coordinates
     // so duplicate corners and the neighboring torso always move together.
     if(skin){
         struct Neighbors {Vec total{};float weight=0;};
+        auto region=[&](int b){return b==4||b==15||b==21||(female&&(b==33||b==36||b==39));};
         for(int pass=0;pass<3;++pass){
             std::map<Key,Neighbors> nearRing;
-            for(auto& t:mesh)if(t.bone==4||t.bone==15||t.bone==21){
+            for(auto& t:mesh)if(region(t.bone)){
                 for(int i=0;i<3;++i){
                     Vec p=rest(t.bone,t.points[i]);
-                    if(std::abs(p.x)<2.2f||p.y<25.f||p.y>29.7f)continue;
+                    if(t.bone>=33){if(p.y<13.f||p.y>19.f)continue;}
+                    else if(std::abs(p.x)<2.2f||p.y<25.f||p.y>29.7f)continue;
                     auto& ring=nearRing[key(t.bone,t.points[i])];
                     for(int j=1;j<=2;++j){
                         Vec q=rest(t.bone,t.points[(i+j)%3]);
@@ -358,11 +309,18 @@ inline void prepare(Mesh& mesh,bool female,bool skin){
                     }
                 }
             }
-            for(auto& t:mesh)if(t.bone==4||t.bone==15||t.bone==21)for(auto& v:t.points){
+            for(auto& t:mesh)if(region(t.bone))for(auto& v:t.points){
                 auto it=nearRing.find(key(t.bone,v));if(it==nearRing.end())continue;
                 auto& ring=it->second;Vec p=rest(t.bone,v);
                 float w=.47f*ease((std::abs(p.x)-2.2f)/.78f)*ease((p.y-25.f)/1.2f);
-                v=local(t.bone,blank::mix(p,blank::mul(ring.total,1/ring.weight),w));
+                Vec target=blank::mul(ring.total,1/ring.weight);
+                if(t.bone>=33){
+                    // Keep each hip ring on its original joint plane.
+                    target.y=p.y;
+                    w=.56f*band(p.y,15.9f,2.9f);
+                    target.x=p.x+(target.x-p.x)*ease(std::abs(p.x)/1.3f);
+                }
+                v=local(t.bone,blank::mix(p,target,w));
             }
         }
     }

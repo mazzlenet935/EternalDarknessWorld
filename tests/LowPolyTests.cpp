@@ -8,10 +8,10 @@ int main(int argc,char** argv){
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==4826,"male source triangle count");
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
     for(auto& body:c.bodies){
-        check(body.size()<40000,"bounded prepared mesh");
+        check(body.size()<12000,"bounded prepared mesh");
         for(int bone:{17,23}){
             size_t hand=0;for(auto& t:body)if(t.bone==bone)++hand;
-            check(hand>500&&hand<12000,"continuous hand geometry");
+            check(hand>500&&hand<3000,"continuous hand geometry");
         }
     }
     for(size_t body=0;body<2;++body){
@@ -77,10 +77,14 @@ int main(int argc,char** argv){
             for(int i=0;i<3;++i)++edges[{v[i],v[(i+1)%3]}];
         }
         std::map<int,int> joined;
-        for(auto& t:mesh)if(t.joints[0]){
+        for(auto& t:mesh)if(t.joints[0]||t.bone==17||t.bone==23){
             auto v=corners(t);++joined[t.bone];
-            for(int i=0;i<3;++i)
+            for(int i=0;i<3;++i){
+                // The wrist boundary is matched geometrically to the forearm below.
+                if((t.bone==17||t.bone==23)&&anatomy::rest(t.bone,t.points[i]).y>17.79f
+                    &&anatomy::rest(t.bone,t.points[(i+1)%3]).y>17.79f)continue;
                 check(edges[{v[(i+1)%3],v[i]}]==1,"open skin edge or mismatched skin weights");
+            }
         }
         for(int b:{4,7,15,21,38,41})check(joined[b]>0,"missing joint surface");
         for(auto [upper,lower,y]:{std::tuple{4,33,20.f},{4,7,30.f},{33,36,15.6f},{33,39,15.6f},
