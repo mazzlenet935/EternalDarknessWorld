@@ -688,8 +688,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         // Shared, pose-space garment contact proxies. Keep cloth on the
         // authored side of the body and include the equipment envelope.
         bool hasSkirt=false,hasChest=false,hasGorget=false,hasLegArmor=false;
-        bool hasNecklace=false;
+        bool hasNecklace=false,hasBoots=false,hasPants=false;
+        if(extra&&identityCatalog)for(auto& l:extra->layers)if(!l.face&&l.choice&&!l.anchor){
+            hasBoots|=l.slot==2;hasPants|=l.slot==1;
+            hasLegArmor|=l.slot==1&&identity::armor(identityCatalog->parts[1][l.choice-1]);
+        }
         for(auto e:equipped){
+            hasBoots|=e.slot==2;hasPants|=e.slot==1;
             hasSkirt|=e.slot==3&&original::heraldic(*e.part);
             hasChest|=e.slot==0&&identity::armor(*e.part);
             hasGorget|=e.slot==15&&identity::armor(*e.part);
@@ -773,11 +778,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         const auto& pelvis=matrices[33];
         auto toRenderVector=[](Vec q){return Vec{-q.x*blank::modelScale,q.y*blank::modelScale,-q.z*blank::modelScale};};
         materials::DrapeFrame drapeFrame{blank::add(toRenderVector(pelvis.t),{0,.2f*blank::modelScale,0}),toRenderVector(pelvis.x),toRenderVector(pelvis.y),toRenderVector(pelvis.z)};
-        struct LimbContact{Vec upper,knee,ankle;};
+        struct LimbContact{Vec upper,knee,ankle,toe;};
         std::array<LimbContact,2> limbs{};
         if(looseSkirt||looseCape)for(int j=0;j<2;++j){
             int leg=j?39:36;float side=j?-1.f:1.f;
-            limbs[j]={at(leg,{side*1.85f,17.5f,0}),at(leg,{side*1.85f,10,0}),at(leg+1,{side*1.85f,4,0})};
+            limbs[j]={at(leg,{side*1.85f,17.5f,0}),at(leg,{side*1.85f,10,0}),at(leg+1,{side*1.85f,2.5f,0}),at(leg+2,{side*1.85f,1.35f,-2.1f})};
         }
         auto hoodContact=[&](const identity::Part& item,size_t slot,Vec bind,Vec q){
             if(!original::hood(item,slot)||bind.y<30.f)return q;
@@ -835,7 +840,18 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 return blank::mix(seated,corrected,free);
             }
             if(slot==3&&!item.mpm&&!item.replacesLegs){
-                Vec corrected=drapeFrame.toWorld(cache.drape.skirt(drapeFrame.toLocal(q)));
+                auto seat=drapeFrame.toLocal(q);
+                float a=std::atan2(seat.x,seat.z),r=std::hypot(seat.x,seat.z);
+                float loose=anatomy::ease((19.65f-rest.y)/1.65f);
+                float pad=hasLegArmor?.64f:hasPants?.29f:.08f;
+                float surface=cache.drape.radial(a,seat.y);
+                float target=std::max(r,surface+pad*loose);
+                if(original::vespero(item)&&rest.y>18.f){
+                    float pin=cache.drape.radial(a,19.85f*cache.drape.height)+(wearsBelt?.04f:.01f);
+                    target=pin+(target-pin)*loose;
+                }
+                seat.x=std::sin(a)*target;seat.z=std::cos(a)*target;
+                Vec corrected=drapeFrame.toWorld(seat);
                 // Preserve the conical fall around hips, and resolve moving
                 // legs only below the pelvic attachment.
                 float w=anatomy::ease((17.5f-rest.y)/3.f);
@@ -847,11 +863,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 float angle=std::atan2(rest.x,rest.z);
                 Vec radial=lowpoly::unit(blank::sub(drapeFrame.toWorld({std::sin(angle),local.y,std::cos(angle)}),drapeFrame.toWorld({0,local.y,0})));
                 for(int pass=0;pass<2;++pass)for(auto& limb:limbs){
-                    for(int segment=0;segment<2;++segment){
-                        Vec a=segment?limb.knee:limb.upper,b=segment?limb.ankle:limb.knee;
+                    for(int segment=0;segment<(hasBoots?3:2);++segment){
+                        Vec a=segment==2?limb.ankle:segment?limb.knee:limb.upper,b=segment==2?limb.toe:segment?limb.ankle:limb.knee;
                         auto axis=blank::sub(b,a);auto d=blank::sub(safe,a);
                         d=blank::sub(d,blank::mul(axis,std::clamp(lowpoly::dot(d,axis)/std::max(1.e-6f,lowpoly::dot(axis,axis)),0.f,1.f)));
-                        float radius=segment?.105f:(hasLegArmor?.126f:.108f);
+                        float radius=segment?(hasBoots?.132f:hasLegArmor?.121f:.105f):(hasLegArmor?.138f:.111f);
                         float l2=lowpoly::dot(d,d);
                         if(l2<radius*radius){float k=lowpoly::dot(d,radial);
                             safe=blank::add(safe,blank::mul(radial,std::max(0.f,-k+std::sqrt(std::max(0.f,k*k+radius*radius-l2)))));
@@ -3737,7 +3753,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.73 Workshop Foundations",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.74 Layer Fit",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4089,7 +4105,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.73  /  WORKSHOP FOUNDATIONS",.245f,.009f,aspect,violet);
+                centered(v,"0.0.74  /  LAYER FIT",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

@@ -15,6 +15,7 @@ inline constexpr auto fabricNames=[]{
     return names;
 }();
 inline Fabric fabricPreset(int n){return n>0&&n<fabricCount?Fabric(1000+n):Plain;}
+inline bool underwear(const Part& p){return p.name.starts_with("INTERIOR - ");}
 inline bool flower(const Part& p){return p.name.starts_with("SACRED FLOWERS - ");}
 inline bool obsidian(const Part& p){return p.name.starts_with("VIGILIA OBSIDIANA - ");}
 inline bool umbral(const Part& p){return p.name.starts_with("CORAZON UMBRIO - ");}
@@ -401,8 +402,23 @@ inline void umbralMask(Builder& b,const lowpoly::Mesh& body){
     }
     // Narrow continuous side straps connect the mask to the rear of the head.
     for(float side:{-1.f,1.f}){
-        Vec a=point(side<0?0:cols,rows-4,.025f),z{side*(width+.05f),a.y+.05f,-.25f},end{side*width*.75f,a.y+.13f,1.35f};
-        b.rod(10,a,z,.085f,.085f,ink,6);b.rod(10,z,end,.085f,.085f,ink,6);
+        Vec a=point(side<0?0:cols,rows-4,.025f);
+        float y=a.y,rz=0;
+        for(auto& f:head)for(auto v:f.points){auto q=anatomy::rest(10,v);rz=std::max(rz,std::abs(q.z));}
+        float start=std::atan2(std::abs(a.x)/width,-a.z/std::max(.1f,rz));
+        for(int i=0;i<=24;++i){
+            float angle=start+(pi-start)*i/24;
+            float dx=side*std::sin(angle),dz=-std::cos(angle);
+            float radius=0;
+            for(auto& f:head)for(auto v:f.points){
+                auto q=anatomy::rest(10,v);
+                if(std::abs(q.y-y)<1.25f)radius=std::max(radius,q.x*dx+q.z*dz);
+            }
+            if(radius<.1f)radius=std::hypot(width*dx,rz*dz);
+            Vec next{dx*(radius+.13f),y,dz*(radius+.13f)};
+            if(lowpoly::dot(blank::sub(a,next),blank::sub(a,next))>.0001f)b.rod(10,a,next,.085f,.085f,ink,5);
+            a=next;
+        }
     }
 }
 inline void umbralHood(Builder& b,const Part& p,const lowpoly::Mesh& body){
@@ -509,13 +525,17 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t){
     if(vespero(p)&&p.fittedSlot==10&&p.style>=3)return false;
     int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
     auto is=[&](std::initializer_list<int> l){return std::find(l.begin(),l.end(),b)!=l.end();};
+    if(underwear(p)){
+        if(p.fittedSlot==0)return b==4&&y>(p.style==31?24.f:19.7f)&&y<(p.style==31?28.4f:30.f);
+        return b==33||(is({36,39})&&y>(p.style==30?16.1f:p.style==31?13.4f:10.5f));
+    }
     if(flower(p)){
-        if(p.fittedSlot==1)return (is({37,40})&&y>4.55f)||(is({36,39})&&y<11.65f);
+        if(p.fittedSlot==1)return (is({37,40}))||(is({36,39})&&y<11.65f);
         if(p.fittedSlot==10&&p.style==0)return is({15,21})&&y>22.9f&&y<27.9f;
         if(p.fittedSlot==15)return b==7&&y<31.1f;
     }
     if(p.fittedSlot==0)return b==4||((p.style!=1)&&is({15,21}))||((p.style==2)&&is({16,22}));
-    if(p.fittedSlot==1&&heraldic(p)){if(p.name.ends_with("MUSLERAS"))return is({36,39})&&y>=10.9f;return (is({37,40})&&y>4.7f)||(is({36,39})&&y<11.2f);}
+    if(p.fittedSlot==1&&heraldic(p)){if(p.name.ends_with("MUSLERAS"))return is({36,39})&&y>=10.9f;return (is({37,40}))||(is({36,39})&&y<11.2f);}
     if(p.fittedSlot==1)return is({33,36,39})||(p.style!=1&&is({37,40})&&y>2.3f);
     if(p.fittedSlot==2)return is({38,41})||(is({37,40})&&std::all_of(t.points.begin(),t.points.end(),[&](Vec q){return anatomy::rest(b,q).y<=bootTop(p)-.18f;}));
     if(p.fittedSlot==10){
@@ -529,7 +549,7 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t){
     return false;
 }
 inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
-    if(p.replacesLegs)return 0;
+    if(underwear(p)||p.replacesLegs)return 0;
     if(p.mpm)return slot==0||slot==1?.14f:slot==3||slot==13?.25f:0.f;
     if(flower(p)){
         if(slot==3)return anatomy::ease((19.6f-rest.y)/4.7f);
@@ -550,10 +570,11 @@ inline float fabricFreedom(const Part& p,size_t slot,Vec rest){
     return 0;
 }
 inline float clearance(const Part& p,Vec rest,bool under){
+    if(underwear(p))return .004f;
     if(identity::armor(p)){
         float offset=under?.036f:.020f;
         if(flower(p)){
-            if(p.fittedSlot==1)offset+=.055f*anatomy::ease((9.25f-rest.y)/4.5f);
+            if(p.fittedSlot==1)offset+=.046f*anatomy::ease((9.25f-rest.y)/4.5f)*anatomy::ease((rest.y-3.7f)/1.3f);
             if(p.fittedSlot==14)offset+=.034f;
             if(p.fittedSlot==10&&p.style==0)offset+=.024f*anatomy::band(rest.y,26.6f,1.6f);
         }
@@ -676,12 +697,29 @@ inline void vesperoHand(Builder& b,bool shield){
 }
 inline void vesperoSkirt(Builder& b,const lowpoly::Mesh& body,bool under){
     auto shape=skirtShape(body,under);
-    // Open sides leave the articulated thigh plates visible.
+    // The two hems use the exact same vertices as the last yoke row.
+    auto seam=[&](int k,int row){
+        float a=k<=16?-1.43f+2.86f*k/16:
+            k<=24?1.43f+(pi-.33f-1.43f)*(k-16)/8:
+            k<=40?pi-.33f+.66f*(k-24)/16:
+            pi+.33f+(pi-1.43f-.33f)*(k-40)/8;
+        float drop=row*.48f;
+        auto q=shape.point(a,std::max(0.f,drop-.55f)/8.f,.045f);
+        q.y=20.2f-drop;return q;
+    };
+    for(int j=0;j<6;++j)for(int i=0;i<48;++i){
+        bool edge=j==0||j==5;
+        b.quad(33,seam(i,j),seam((i+1)%48,j),seam((i+1)%48,j+1),seam(i,j+1),edge?gold:gunmetal);
+        for(int n=1;n<=2;++n){auto& f=b.part.triangles[b.part.triangles.size()-n];f.channel=edge;f.materialPreset=4;}
+    }
     for(bool front:{false,true}){
         auto point=[&](float u,float t){
+            auto root=seam((front?24:0)+int((u+1)*8),6);
+            if(t==0)return root;
             float a=(front?pi:0.f)+u*(front?.33f:1.43f);
-            auto q=shape.point(a,std::min(1.f,t*2),.12f);
-            q.y=19.65f-t*(16.f-std::abs(u)*(front?1.9f:2.4f));
+            float drop=(root.y-3.65f-std::abs(u)*(front?1.9f:2.4f))*t;
+            auto q=shape.point(a,std::min(1.f,(19.65f-root.y+drop)/8),.045f+.16f*anatomy::ease(t*6));
+            q.y=root.y-drop;
             q.z+=(front?-1:1)*(.13f*std::cos(u*9)*t+.3f*t);
             return q;
         };
@@ -893,6 +931,11 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 if(surface[0].p.z<0)relief(raised,b,diamond(surface,0,19.9f,.72f,.49f),brocade,.24f);
             }
         }
+        if(underwear(p)){
+            float hem=p.fittedSlot==0?(p.style==31?24.f:19.7f):(p.style==30?16.1f:p.style==31?13.4f:10.5f);
+            float top=p.fittedSlot==0?(p.style==31?28.4f:29.3f):19.75f;
+            if(y<hem+.48f||y>top-.55f){q.channel=1;q.color=ivory;}
+        }
         out.push_back(q);
         if(forged){
             // Segment the fitted steel into staggered, raised overlapping lames.
@@ -961,7 +1004,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                     relief(raised,b,diamond(surface,cx,10.1f,1.23f,1.46f),gunmetal,.43f,0);
                     for(float side:{-1.f,1.f})relief(raised,b,diamond(surface,cx+side*.72f,10.1f,.15f,.2f),gold,.48f,1);
                 }
-                float lower=p.name.ends_with("MUSLERAS")?11.3f:5.1f,upper=p.name.ends_with("MUSLERAS")?17.8f:11.1f;
+                float lower=p.name.ends_with("MUSLERAS")?11.3f:2.85f,upper=p.name.ends_with("MUSLERAS")?17.8f:11.1f;
                 for(float y=lower;y<(vespero(p)?upper-1.f:upper);y+=2.25f){
                     relief(raised,b,band(surface,y,y+1.1f),p.garmentColor,.16f,0);
                     addRidge(band(surface,y,y+.15f),.24f);
@@ -997,7 +1040,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
-    if(p.fittedSlot==1&&!armored){auto shape=skirtShape(body,under);beltLoops(raised,shape.wx-.16f,shape.wz-.16f,19.65f,p.garmentColor);}
+    if(p.fittedSlot==1&&!armored&&!underwear(p)){auto shape=skirtShape(body,under);beltLoops(raised,shape.wx-.16f,shape.wz-.16f,19.65f,p.garmentColor);}
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
@@ -1195,6 +1238,11 @@ inline void appendTailoring(identity::Catalog& c){
     add("CORTE - DOBLE ABERTURA",3,20,plum,20,19);
     add("CORTE - ENVOLVENTE",3,21,{.87f,.49f,.21f},16,4);
     add("CORTE - OCHO PANELES",3,22,silver,31,28);
+    add("INTERIOR - CAMISETA",0,30,ink,7,7);
+    add("INTERIOR - BANDA DEPORTIVA",0,31,velvet,6,7);
+    add("INTERIOR - SLIP",1,30,ink,7,7);
+    add("INTERIOR - BOXER",1,31,plum,7,6);
+    add("INTERIOR - MALLA CORTA",1,32,gunmetal,6,7);
 }
 inline Vec tint(Vec base,size_t selection){if(!selection||selection>8)return base;Vec col=appearance::clothPalette[selection-1];float light=.45f+.55f*std::max({base.x,base.y,base.z});return blank::mul(col,light);}
 }

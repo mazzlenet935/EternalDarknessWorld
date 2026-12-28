@@ -46,6 +46,27 @@ int main(int argc,char** argv){
             }
             if(channels!=3)return 76;
         }
+        int innerCount=0;
+        for(int slot:{0,1})for(auto& g:bank.parts[slot])if(original::underwear(g)){
+            auto mesh=original::fit(g,body);int channels=0;
+            for(auto& t:mesh)channels|=1<<t.channel;
+            if(channels!=3||original::clearance(g,{},false)>=.01f)return 77;
+            ++innerCount;
+        }
+        if(innerCount!=5)return 78;
+        for(auto& g:bank.parts[1])if(g.name.ends_with(" - GREBAS")&&(original::heraldic(g)||original::flower(g))){
+            for(auto& t:body)if((t.bone==37||t.bone==40)&&!original::covers(g,t))return 79;
+        }
+        auto panels=original::fit(part(3,"VESPERO - FALDON"),body,true);
+        size_t joined=0;
+        for(auto& f:panels)if(f.materialPreset!=4)for(auto v:f.points){
+            auto q=anatomy::rest(f.bone,v);if(q.y<17.31f)continue;
+            bool match=false;
+            for(auto& belt:panels)if(belt.materialPreset==4)for(auto pt:belt.points)match|=distance(pt,v)<.00001f;
+            if(!match)return 80;
+            ++joined;
+        }
+        if(joined<34)return 81;
         creator::Extras flowers;
         for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
             auto& item=bank.parts[slot][i];if(!original::flower(item))continue;

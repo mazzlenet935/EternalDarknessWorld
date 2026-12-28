@@ -15,6 +15,7 @@ template<class T> inline Vec absolute(const T& t,int i){return anatomy::rest(t.b
 template<class T> inline Key corner(const T& t,int i){return key(lowpoly::vertexBone(t.bone,t.joints[i]),blank::mul(absolute(t,i),1.f/16));}
 inline Edge edge(Key a,Key b){if(b<a)std::swap(a,b);return {a,b};}
 inline int rank(const identity::Part& p,size_t slot){
+    if(original::underwear(p))return 5;
     if(identity::armor(p)){
         if(slot==14||slot==15)return 60;
         if(slot==2||slot==10)return 50;
