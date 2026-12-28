@@ -10,12 +10,12 @@ int main(int argc,char** argv){
     auto& motion=c.motions[i];
     for(int frame=0;frame<12;++frame){
         auto pose=motion.sample(motion.length*frame/12.f);
-        for(size_t body=0;body<2;++body){
+        for(size_t body=0;body<lowpoly::bodyCount;++body){
             appearance::Appearance app;app.body=body;
             auto m=appearance::transforms(pose,app);
             for(auto& a:m)if(!std::isfinite(a.t.x+a.t.y+a.t.z))return 7;
             for(int bone:{15,16,21,22,36,37,39,40}){
-                auto pivot=blank::bones[bone].pivot;
+                auto pivot=appearance::jointCenter(bone,app);
                 auto diff=blank::sub(blank::point(m[bone],pivot),blank::point(m[blank::bones[bone].parent],pivot));
                 if(lowpoly::dot(diff,diff)>.0001f)return 8;
             }
