@@ -12,11 +12,11 @@ inline void relax(blank::Pose& pose,bool female=false){
         pose[arm+1].rotation.x-=5.f;
         pose[arm+2].rotation.y-=side*(female?51.f:43.f);
         pose[leg].rotation.z-=side*4.3f;
-        pose[leg+1].rotation.z-=side*(female?2.f:5.7f);
+        pose[leg+1].rotation.z-=side*(female?3.9f:5.7f);
         pose[leg].rotation.x-=6.f;
         pose[leg+1].rotation.x+=13.f;
         pose[leg+2].rotation.x-=7.f;
-        pose[leg+2].rotation.z+=side*(female?6.3f:10.f);
+        pose[leg+2].rotation.z+=side*(female?8.2f:10.f);
         pose[leg+2].rotation.y+=side*5.f;
     }
 }
@@ -257,13 +257,13 @@ inline Vec profile(Vec p,int bone){
         p.y+=.68f*shoulder;
         p.x-=s*.17f*band(y,26.6f,3.25f)*ease(x/2.8f);
         if(bone==4||bone==33){
-            p.x*=1+.048f*band(y,18.4f,2.65f)+.035f*band(y,23,2.6f);
-            p.z+=.13f*band(y,18.7f,3.1f)+.09f*band(y,23.7f,3.1f);
+            p.x*=1+.134f*band(y,19.f,3.38f)-.042f*band(y,23.f,2.6f);
+            p.z+=.21f*band(y,18.7f,3.1f)+.09f*band(y,23.7f,3.1f);
         }
     }else if(bone==36||bone==39||bone==37||bone==40){
         float thigh=band(y,14.f,4.f)*ease((15.6f-y)/1.25f);
         float calf=band(y,8.35f,3.25f);
-        p.x+=s*((x-2)*(.15f*thigh+.13f*calf)+.02f*calf);
+        p.x+=s*((x-2)*(.15f*thigh+.15f*calf)+.06f*calf);
         p.z+=.12f*thigh*p.z+.16f*calf*ease(p.z);
     }
     if(bone==33||bone==36||bone==39){
