@@ -11,12 +11,12 @@
 #include <tuple>
 
 namespace edw::lowpoly {
-inline constexpr const char* bodyFiles[]={"male","female","mujer_base"};
-inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE","MUJER BASE GLB"};
-inline constexpr size_t bodyCount=std::size(bodyFiles);
-inline constexpr size_t mujerBase=2;
-inline bool femaleBody(size_t index){return index==1||index==mujerBase||(index>=5&&index<=7);}
-struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f; std::array<unsigned char,3> joints{};};
+inline constexpr const char* bodyFiles[]={"male","female","female16","female35"};
+inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE"};
+inline constexpr size_t bodyCount=std::size(bodyFiles),familyCount=std::size(bodyLabels);
+inline constexpr size_t age25=1,age16=2,age35=3;
+inline bool femaleBody(size_t index){return index>=age25&&index<bodyCount;}
+struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f; std::array<unsigned char,3> joints{}; std::array<std::array<unsigned char,3>,3> tint{};};
 inline int vertexBone(int owner,unsigned char joint){return joint?int(joint):owner;}
 inline Vec rebase(Vec p,int from,int to){
     if(from==to)return p;
@@ -37,8 +37,8 @@ inline float readF32(std::istream& f){
 // faces on both sides of a joint use identical skinning and normals.
 inline Mesh loadMujer(std::istream& in){
     auto count=readU32(in),faces=readU32(in);
-    if(count!=6011||faces!=11752)throw std::runtime_error("Invalid Mujer Base header");
-    struct Vertex{Vec p{},normal{};unsigned char joint{};};
+    if(count!=6421||faces!=10680)throw std::runtime_error("Invalid Mujer Base header");
+    struct Vertex{Vec p{},normal{};unsigned char joint{};std::array<unsigned char,3> tint{};};
     std::vector<Vertex> vertices(count);
     auto byte=[&](){int n=in.get();if(n<0)throw std::runtime_error("Truncated Mujer Base");return n;};
     auto word=[&](){int hi=byte();return hi*256+byte();};
@@ -48,6 +48,7 @@ inline Mesh loadMujer(std::istream& in){
         int bone=byte();
         if(!bone||size_t(bone)>=blank::boneCount)throw std::runtime_error("Invalid Mujer Base bone");
         v.joint=static_cast<unsigned char>(bone);
+        for(auto& channel:v.tint)channel=static_cast<unsigned char>(byte());
     }
     std::vector<std::array<int,3>> indices(faces);
     Mesh mesh(faces);
@@ -56,7 +57,7 @@ inline Mesh loadMujer(std::istream& in){
         for(auto& id:ids){
             id=word();if(size_t(id)>=vertices.size())throw std::runtime_error("Invalid Mujer Base index");
         }
-        t.region=byte();if(t.region>4)throw std::runtime_error("Invalid Mujer Base material");
+        t.region=byte();if(t.region<1||t.region>3)throw std::runtime_error("Invalid Mujer Base material");
         auto& a=vertices[ids[0]];auto& b=vertices[ids[1]];auto& c=vertices[ids[2]];
         t.bone=b.joint==c.joint?b.joint:a.joint;
         Vec n=cross(blank::sub(b.p,a.p),blank::sub(c.p,a.p));
@@ -68,7 +69,7 @@ inline Mesh loadMujer(std::istream& in){
         for(int i=0;i<3;++i){
             auto& v=vertices[indices[k][i]];
             t.points[i]=blank::mul(blank::sub(v.p,blank::bones[t.bone].pivot),1.f/16);
-            t.joints[i]=v.joint;
+            t.joints[i]=v.joint;t.tint[i]=v.tint;
             t.normals[i]=unit(v.normal);
         }
     }
@@ -78,7 +79,7 @@ inline Mesh load(const std::filesystem::path& file){
     std::ifstream f(file,std::ios::binary);
     if(!f)throw std::runtime_error("Missing mesh: "+file.string());
     auto magic=readU32(f);
-    if(magic==0x4d423031u)return loadMujer(f);
+    if(magic==0x41473031u)return loadMujer(f);
     if(magic!=0x45434314u)throw std::runtime_error("Unsupported ECC mesh format");
     auto groups=readU32(f);if(groups>128)throw std::runtime_error("Too many ECC groups");
     Mesh result;

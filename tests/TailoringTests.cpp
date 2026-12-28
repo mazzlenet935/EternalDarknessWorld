@@ -100,8 +100,8 @@ int main(int argc,char** argv){
     std::stringstream old3;old3<<"EDW_TAILOR_3 1 0 -1 -1 -1 -1 0 4";
     for(int i=0;i<N;++i)old3<<" 2";
     if(!copy.read(old3)||copy.worn[Hands]!=-1||copy.worn[Feet]!=0)return 35;
-    for(auto sex:{"female","male","mujer_base"}){
-        auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));if(std::string(sex)!="mujer_base")anatomy::prepare(body,std::string(sex)=="female",true);
+    for(auto sex:{"female","male","female16","female35"}){
+        auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));if(std::string(sex)=="male")anatomy::prepare(body,false,true);
         auto shell=sockShell(body);
         if(shell.size()!=960||!covered(body,shell,38)||!covered(body,shell,41))return 36;
         for(auto& t:shell)for(auto n:t.normals)if(!std::isfinite(n.x+n.y+n.z))return 37;

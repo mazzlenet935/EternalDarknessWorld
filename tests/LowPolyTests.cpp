@@ -6,12 +6,17 @@ int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==4826,"male source triangle count");
-    check(edw::lowpoly::load(std::filesystem::path(argv[1])/"female.bin").size()==6494,"female source triangle count");
-    auto& imported=c.bodies[edw::lowpoly::mujerBase];
-    check(imported.size()==11752,"Mujer Base GLB triangle count");
-    std::array<int,5> parts{};
-    for(auto& t:imported)++parts.at(t.region);
-    check(parts==std::array<int,5>{10758,44,270,194,486},"all GLB materials");
+    for(size_t id=1;id<c.bodies.size();++id){
+        auto& mesh=c.bodies[id];
+        check(mesh.size()==10680,"age variant triangle count");
+        std::array<int,4> parts{};
+        for(auto& t:mesh){
+            ++parts.at(t.region);
+            for(auto joint:t.joints)check(joint>0&&joint<edw::blank::boneCount,"age variant bone");
+        }
+        check(parts[1]==3824&&parts[2]+parts[3]==6856,"head and body");
+        check((parts[3]>0)==(id==edw::lowpoly::age16),"age variant base outfit");
+    }
     for(auto& body:c.bodies){
         check(body.size()<12000,"bounded prepared mesh");
         for(int bone:{17,23}){
@@ -19,7 +24,7 @@ int main(int argc,char** argv){
             check(hand>500&&hand<3000,"continuous hand geometry");
         }
     }
-    for(size_t body=0;body<2;++body){
+    for(size_t body=0;body<1;++body){
         using namespace edw;
         auto& mesh=c.bodies[body];
         // The palm now goes directly to the wrist ring. The old collar
@@ -43,27 +48,6 @@ int main(int argc,char** argv){
             check(wrist>(body==0?-.96f:-.86f)&&wrist<-.4f,"smooth wrist contour");
             check(heel>sole+.1f&&heel-toe>5.5f,"rounded heel and foot length");
             check(widths[0]<widths[2]&&widths[2]<widths[1],"calf tapers at both ends");
-        }
-        if(body==1){
-            // Cross sections through each phalanx must have four separate
-            // finger spans, even before the editor applies any pose.
-            for(int hand:{17,23})for(float level:{15.55f,15.74f,15.92f}){
-                std::vector<std::pair<float,float>> spans;
-                for(auto& t:mesh)if(t.bone==hand){
-                    float lo=10,hi=-10;
-                    for(int i=0;i<3;++i){
-                        auto a=anatomy::rest(hand,t.points[i]),b=anatomy::rest(hand,t.points[(i+1)%3]);
-                        if((a.y>level)==(b.y>level))continue;
-                        float z=a.z+(b.z-a.z)*(level-a.y)/(b.y-a.y);
-                        lo=std::min(lo,z);hi=std::max(hi,z);
-                    }
-                    if(hi>=lo)spans.emplace_back(lo,hi);
-                }
-                std::sort(spans.begin(),spans.end());
-                float end=-10;int digits=0;
-                for(auto [a,b]:spans){if(a>end+.045f)++digits;end=std::max(end,b);}
-                check(digits==4,"atlas finger separation");
-            }
         }
         // Check both topology and the bone used for each end of an edge.
         using Vertex=std::pair<int,joints::Key>;

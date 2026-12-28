@@ -59,11 +59,14 @@ jobs:
           if not exist "%BUILD%\Release\EternalDarknessWorld.exe" exit /b 1
           if not exist "%DEST%\assets\lowpoly" mkdir "%DEST%\assets\lowpoly"
           if errorlevel 1 exit /b 1
-          for %%F in ("%GITHUB_WORKSPACE%\assets\lowpoly\male.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\mujer_base.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\hair*.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\cloth_*.bin") do (
+          for %%F in ("%GITHUB_WORKSPACE%\assets\lowpoly\male.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female16.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female35.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\hair*.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\cloth_*.bin") do (
             copy /Y "%%F" "%DEST%\assets\lowpoly"
             if errorlevel 1 exit /b 1
             fc /B "%%F" "%DEST%\assets\lowpoly\%%~nxF" >nul
             if errorlevel 1 exit /b 1
+          )
+          for %%F in (mujer_base.bin femenino_fino.bin femenino_marcado.bin femenino_suave.bin) do (
+            if exist "%DEST%\assets\lowpoly\%%F" del /Q "%DEST%\assets\lowpoly\%%F"
           )
           if not exist "%DEST%\assets\identity" mkdir "%DEST%\assets\identity"
           if errorlevel 1 exit /b 1

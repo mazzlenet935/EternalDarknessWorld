@@ -17,6 +17,9 @@ struct Appearance {
     bool eyes=false;
     std::array<float,MorphCount> morph{1,1,1,1,1,1,1,1,1,1};
 };
+inline float stature(const Appearance& a){
+    return a.morph[Height]*(a.body==lowpoly::age16?.94f:a.body==lowpoly::age35?1.025f:1.f);
+}
 inline bool valid(const Appearance& a){
     if(a.body>=lowpoly::bodyCount||a.hair>lowpoly::hairCount||a.cloth>3||a.skin>7||a.hairColor>7||a.clothColor>7||a.eyeColor>7)return false;
     for(size_t i=0;i<MorphCount;++i)if(!std::isfinite(a.morph[i])||a.morph[i]<low[i]||a.morph[i]>high[i])return false;
@@ -26,15 +29,17 @@ inline bool read(std::istream& f,Appearance& a){
     std::string tag;Appearance p;int eyes;
     if(!(f>>tag>>p.body>>p.hair>>p.cloth>>p.skin>>p.hairColor>>p.clothColor>>p.eyeColor>>eyes)||tag!="EDW_APPEARANCE_1"||(eyes!=0&&eyes!=1))return false;
     // Disk IDs 0..9 belong to the original catalog, including the old male ID 2.
-    if(p.body>10)return false;
-    p.body=p.body==10?lowpoly::mujerBase:(p.body==1||(p.body>=5&&p.body<=7)?1:0);
+    if(p.body>12)return false;
+    if(p.body==11)p.body=lowpoly::age16;
+    else if(p.body==12)p.body=lowpoly::age35;
+    else p.body=(p.body==1||p.body==10||(p.body>=5&&p.body<=7))?lowpoly::age25:0;
     p.eyes=eyes==1;for(float& v:p.morph)if(!(f>>v))return false;
     if(!valid(p))return false;
     a=p;return true;
 }
 inline bool write(std::ostream& f,const Appearance& a){
     if(!valid(a))return false;
-    f<<"EDW_APPEARANCE_1\n"<<(a.body==lowpoly::mujerBase?10:a.body)<<' '<<a.hair<<' '<<a.cloth<<' '<<a.skin<<' '<<a.hairColor<<' '<<a.clothColor<<' '<<a.eyeColor<<' '<<int(a.eyes)<<'\n'<<std::setprecision(8);
+    f<<"EDW_APPEARANCE_1\n"<<(a.body==lowpoly::age16?11:a.body==lowpoly::age35?12:a.body)<<' '<<a.hair<<' '<<a.cloth<<' '<<a.skin<<' '<<a.hairColor<<' '<<a.clothColor<<' '<<a.eyeColor<<' '<<int(a.eyes)<<'\n'<<std::setprecision(8);
     for(float v:a.morph)f<<v<<' ';
     f<<'\n';return bool(f);
 }
@@ -47,7 +52,7 @@ inline Vec deform(Vec q,const Appearance& a){
     float arm=region(y,21.f,12.f)*std::clamp((std::abs(q.x)-2.7f)/2.5f,0.f,1.f),leg=std::clamp((17.f-y)/7.f,0.f,1.f);
     float xscale=1+(build-1)*(1-head*.45f)+(a.morph[Shoulders]-1)*shoulder+(a.morph[Waist]-1)*waist+(a.morph[Hips]-1)*hips+(a.morph[Head]-1)*head+(a.morph[Arms]-1)*arm+(a.morph[Legs]-1)*leg;
     float zscale=1+(build-1)*.65f+(a.morph[Waist]-1)*waist*.5f+(a.morph[Hips]-1)*hips*.6f+(a.morph[Head]-1)*head*.6f+(a.morph[Arms]-1)*arm*.5f+(a.morph[Legs]-1)*leg*.5f;
-    return {q.x*xscale,(q.y+.2f)*a.morph[Height]-.2f,q.z*zscale};
+    return {q.x*xscale,(q.y+.2f)*stature(a)-.2f,q.z*zscale};
 }
 inline lowpoly::Matrices transforms(const blank::Pose& pose,const Appearance& appearance){
     lowpoly::Matrices matrices{};
@@ -92,7 +97,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     };
     // The imported deltoid is continuous with the upper chest. Rotate
     // its outer cap with the arm even above the stock shoulder pivot.
-    if(a.body==lowpoly::mujerBase&&(bone==4||bone==15||bone==21)&&rest.y>25.5f){
+    if(lowpoly::femaleBody(a.body)&&(bone==4||bone==15||bone==21)&&rest.y>25.5f){
         int arm=rest.x>0?15:21;
         float cap=(std::abs(rest.x)-2.65f)/2.45f;
         if(bone==4)cap*=anatomy::ease((rest.y-27.f)/2.f);

@@ -125,7 +125,7 @@ int main(int argc,char** argv){
     if(!edits.undo(loaded)||loaded.extra.layers.size()!=4||!edits.redo(loaded)||loaded.extra.layers.size()!=3)return 32;
     std::stringstream badModel;model.extra.layers[0].choice=999999;
     if(!creator::writeModel(badModel,model)||creator::readModel(badModel,loaded,identity))return 33;
-    if(c.filter(library::Bodies,"").size()!=lowpoly::bodyCount||c.filter(library::Sounds,"").size()!=27)return 2;
+    if(c.filter(library::Bodies,"").size()!=lowpoly::familyCount||c.filter(library::Sounds,"").size()!=27)return 2;
     size_t original=0;for(const auto& e:c.entries)if(e.origin=="GENERADO C++")++original;
     if(original!=120){std::cerr<<"Expected 120 generated entries, got "<<original<<"\n";return 3;}
     std::array<bool,craft::count> samples{};

@@ -1141,11 +1141,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 light*=t.shade;
                 if(needSurface&&i==0&& &mesh==&body)skinAt[entry.source]=v.size();
                 Color shadeColor=color;
-                if(skinMesh&&bodyChoice==lowpoly::mujerBase&&t.region){
-                    if(t.region==1)shadeColor={.055f,.032f,.042f};
-                    if(t.region==2)shadeColor={.42f,.105f,.135f};
-                    if(t.region==3)shadeColor={.96f,.95f,.93f};
-                    if(t.region==4)shadeColor=eyesEnabled?material(creator::rgb(extra&&extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor])):Color{.96f,.95f,.93f};
+                if(skinMesh&&lowpoly::femaleBody(bodyChoice)){
+                    auto rgb=t.tint[i];
+                    if(t.region==3)shadeColor={.14f,.19f,.29f};
+                    else if(t.region==1&&rgb[0]<150)shadeColor={rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f};
+                    else shadeColor={color.r*rgb[0]/245.f,color.g*rgb[1]/224.f,color.b*rgb[2]/208.f};
                 }
                 if(trim>=0){
                     float bindY=(t.points[0].y+t.points[1].y+t.points[2].y)*(16.f/3.f)+blank::bones[t.bone].pivot.y;
@@ -1487,7 +1487,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
             cache.decalBlink=blinkStep;
         }
-        if(bodyChoice!=lowpoly::mujerBase&&detail&&!first&&eyesEnabled&&!identityLook.face[0]&&!layered(true,0)){
+        if(!lowpoly::femaleBody(bodyChoice)&&detail&&!first&&eyesEnabled&&!identityLook.face[0]&&!layered(true,0)){
             // Original face surface with native, optional eye details.
             auto eyeDisc=[&](float center,float y,float rx,float ry,float offset,Color co){
                 auto at=[&](float x,float yy,Vec& out){if(extra){x+=(center<0?-1.f:1.f)*extra->eyeGap*.008f;yy+=extra->eyeY*.01f;}
@@ -1636,7 +1636,7 @@ static fluid::CameraRig cameraRig;static fluid::CameraMode cameraMode=fluid::Cam
 static std::vector<fluid::MagicBolt> magicBolts;
 static float ruptureManual=0,ruptureTime=0,ruptureRange=0;static voxel::I ruptureCell{};static voxel::AssistPoint rupturePoint{};
 static Vec aimOrigin(const World& world){
- float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
+ float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
  return {world.player.x,y,world.player.z};
 }
 static void requestRupture(const World& w,voxel::I cell,float range){
@@ -1658,7 +1658,7 @@ static void updateRupture(const World& w,float dt){
 
 static void updateGameCamera(const World& world,float dt){
     bool first=cameraMode==fluid::CameraMode::First;
-    float target=world.player.y+std::min(world.bodyHeight()-.08f,((first?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
+    float target=world.player.y+std::min(world.bodyHeight()-.08f,((first?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
     cameraRig.update(world,target,fluid::cameraDirection(cameraMode,yaw,pitch),dt,cameraZoom.wanted(cameraMode));
 }
 static GameCamera gameCamera(const World& world){
@@ -1666,7 +1666,7 @@ static GameCamera gameCamera(const World& world){
 }
 static voxel::Hit aimHit(const World& world,bool includeLiquids=true){
     // The front view is an observation camera, not a reversal of player aiming.
-    auto d=fluid::lookDirection(yaw,pitch);float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*look.morph[appearance::Height]);
+    auto d=fluid::lookDirection(yaw,pitch);float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
     return world.terrain->ray(world.player.x,y,world.player.z,d.x,d.y,d.z,7.f,includeLiquids);
 }
 static bool canBuild(const World& w,const voxel::Terrain::Placement& p){
@@ -3306,22 +3306,22 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
     if(section==EC::Base){
         std::vector<std::filesystem::path> models;
         for(const auto& e:assetLibrary.entries)if(e.path.extension()==".edmodel"&&std::find(models.begin(),models.end(),e.path)==models.end())models.push_back(e.path);
-        const size_t count=lowpoly::bodyCount+2+models.size();
+        const size_t count=lowpoly::familyCount+2+models.size();
         pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
-            if(i<lowpoly::bodyCount){
+            if(i<lowpoly::familyCount){
                 pick(89,i%8,lowpoly::bodyLabels[i],[i](HWND hwnd){
                     if(MessageBoxW(hwnd,L"Cambiar a un modelo base nuevo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
                     animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;history.clear();saveError.clear();resetCamera();
-                },animalPreview<0&&modelPath.empty()&&look.body==i);
-            }else if(i<lowpoly::bodyCount+2){
-                int animal=int(i-lowpoly::bodyCount);
+                },animalPreview<0&&modelPath.empty()&&size_t(lowpoly::femaleBody(look.body))==i);
+            }else if(i<lowpoly::familyCount+2){
+                int animal=int(i-lowpoly::familyCount);
                 pick(89,i%8,animal==0?"LOBO":"CERDO",[animal](HWND hwnd){
                     if(MessageBoxW(hwnd,L"Ver modelo animal y descartar el borrador?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
                     animalPreview=animal;modelPath.clear();history.clear();saveError.clear();resetCamera();
                 },animalPreview==animal);
             }else{
-                auto path=models[i-lowpoly::bodyCount-2];
+                auto path=models[i-lowpoly::familyCount-2];
                 pick(89,i%8,library::nameOf(path.stem()),[path](HWND hwnd){
                     creator::Snapshot m;if(!readTemplate(path,m)){saveError="MODELO INVALIDO";return;}
                     if(MessageBoxW(hwnd,L"Cargar este modelo y descartar los cambios actuales?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
@@ -3332,8 +3332,18 @@ static void creatorUI(std::vector<Vertex>& v,float aspect){
         return;
     }
     if(section==EC::Sex){
-        for(size_t i=0;i<lowpoly::bodyCount;++i)
-            button(1006+115*i,89,111,32,i==0?"HOMBRE":i==1?"MUJER":"MUJER GLB",[i](HWND){remember();look.body=i;},look.body==i);
+        bool female=lowpoly::femaleBody(look.body);
+        pick(80,0,"HOMBRE",[](HWND){remember();look.body=0;},!female);
+        pick(80,1,"MUJER",[](HWND){if(!look.body){remember();look.body=lowpoly::age25;}},female);
+        if(female){
+            constexpr size_t ages[]={lowpoly::age16,lowpoly::age25,lowpoly::age35};
+            for(int i=0;i<3;++i){
+                size_t id=ages[i];
+                button(1006+i*115,111,110,25,i==0?"16 ANOS":i==1?"25 ANOS":"35 ANOS",
+                    [id](HWND){remember();look.body=id;},look.body==id);
+            }
+        }
+        if(look.body==lowpoly::age16)return;
         label(1006,140,340,24,"FORMA DEL PECHO",gold);
         for(int i=0;i<morphology::count;++i){
             pick(171,i,morphology::profiles[i].name,[i](HWND){remember();modelExtra.chestType=i;},modelExtra.chestType==i);
@@ -3914,7 +3924,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.85 Mujer Base",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.86 Edades",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4267,7 +4277,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
             if(mode==Mode::Tailor)atelier::camera(eye,target);
             if(creating){
-                target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):(faceFocus?1.59f:.92f)*look.morph[appearance::Height],0};
+                target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):(faceFocus?1.59f:.92f)*appearance::stature(look),0};
                 auto frame=dock::layout.get(dock::Viewport);
                 float fit=std::min((frame.h-58)/484.f,frame.w/785.f*float(width)/std::max(1u,height)/(16.f/9.f));
                 float distance=(faceFocus?previewZoom*.38f:previewZoom)/std::max(.18f,fit);
@@ -4285,7 +4295,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.85  /  MUJER BASE",.245f,.009f,aspect,violet);
+                centered(v,"0.0.86  /  EDADES",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);
