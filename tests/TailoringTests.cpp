@@ -7,6 +7,34 @@
 #include <iostream>
 #include "Tailoring.h"
 using namespace edw;
+// Check the actual outer surface in the tightest setting, along the toe axis.
+static bool covered(const edw::lowpoly::Mesh& body,const edw::lowpoly::Mesh& shell,int bone){
+    using namespace edw::tailor;
+    Piece piece;piece.shape=Feet;piece.easeCm=0;
+    std::vector<std::array<Vec,3>> triangles;
+    for(auto& f:shell)if(f.bone==bone){
+        auto& a=triangles.emplace_back();
+        for(int j=0;j<3;++j){
+            Vec pos=anatomy::rest(bone,f.points[j]);
+            a[j]=blank::add(pos,fitting({pos,f.normals[j],0,0,bone},piece));
+        }
+    }
+    int samples=0;
+    for(auto& t:body)if(t.bone==bone)for(auto pt:t.points){
+        Vec q=anatomy::rest(bone,pt);if(q.z>-1.2f)continue;
+        ++samples;float high=-100,low=100;
+        for(auto& a:triangles){
+            auto l=blank::sub(a[1],a[0]),r=blank::sub(a[2],a[0]),s=blank::sub(q,a[0]);
+            float d=l.x*r.y-l.y*r.x;if(std::abs(d)<.000001f)continue;
+            float u=(s.x*r.y-s.y*r.x)/d,v=(s.y*l.x-s.x*l.y)/d;
+            if(u<-.00001f||v<-.00001f||u+v>1.00001f)continue;
+            float z=a[0].z+l.z*u+r.z*v;
+            low=std::min(low,z);high=std::max(high,z);
+        }
+        if(low>q.z||high<q.z)return false;
+    }
+    return samples>0;
+}
 int main(int argc,char** argv){
     using namespace edw::tailor;
     if(argc!=2)return 1;
@@ -46,8 +74,27 @@ int main(int argc,char** argv){
     if(!inv.equip({true,true,true,true,true}))return 24;
     std::stringstream saved;inv.write(saved);
     if(!copy.read(saved)||copy.worn[Feet]!=inv.current)return 25;
+    inv.start();inv.active().easeCm=6;
+    if(!inv.cut(0,3*W+5)||inv.stock.back().easeCm!=6)return 31;
+    inv.current=5;if(!inv.move(1,1)||inv.active().easeCm!=6)return 32;
+    inv.reshape(Hands);
+    if(inv.equip({true,true,true,true,true,false})||!inv.equip({true,true,true,true,true,true}))return 33;
+    std::stringstream gloves;inv.write(gloves);
+    if(!copy.read(gloves)||copy.worn[Hands]!=5||copy.active().easeCm!=6)return 34;
+    std::stringstream old3;old3<<"EDW_TAILOR_3 1 0 -1 -1 -1 -1 0 4";
+    for(int i=0;i<N;++i)old3<<" 2";
+    if(!copy.read(old3)||copy.worn[Hands]!=-1||copy.worn[Feet]!=0)return 35;
     for(auto sex:{"female","male"}){
         auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
+        auto shell=sockShell(body);
+        if(shell.size()!=960||!covered(body,shell,38)||!covered(body,shell,41))return 36;
+        for(auto& t:shell)for(auto n:t.normals)if(!std::isfinite(n.x+n.y+n.z))return 37;
+        for(int side:{-1,1})for(int pose:{0,1,2}){
+            Vec seam{side*3.27f,26.17f,0};
+            auto arm=posePoint(seam,side>0?15:21,true,pose);
+            auto torso=posePoint(seam,4,true,pose);
+            if(std::abs(arm.x-torso.x)+std::abs(arm.y-torso.y)>.0001f)return 38;
+        }
         for(int s=0;s<Shapes;++s){
             auto lines=patternGuides(body,s);
             if(lines.empty()||!std::any_of(lines.begin(),lines.end(),[](auto g){return g.rim;}))return 26;

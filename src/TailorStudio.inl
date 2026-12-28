@@ -68,7 +68,8 @@ static int target(const World& w){
 }
 static Trace mark;
 static int atlasBody=0,pose=0;
-static bool atlasOn=true;
+static bool atlasOn=true,gridOn=true,panning=false;
+static int sleeves=0;
 static int form=Oval,threadKind=1;
 static bool guides=true,inside=false;
 static float tilt=0,mxN=0,myN=0;
@@ -100,7 +101,7 @@ template<class Stroke> static void glyph(int t,Stroke line){
         line(-.22f,.68f,-.94f,.83f,.16f,gold);
     }
 }
-static void changeView(int id){viewId=id;if(id)atlasBody=id-1;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
+static void changeView(int id){viewId=id;sleeves=0;if(id)atlasBody=id-1;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
 static void enter(HWND hwnd){
     mark.clear();inside=false;changeView(aimed);mode=Mode::Tailor;capture(hwnd,false);
     std::fill(std::begin(keys),std::end(keys),false);interactRequest=false;buildHoldTarget=-1;
@@ -142,8 +143,15 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
                 quad(v,pt(x+dx,y+dy),pt(u+dx,w+dy),pt(u-dx,w-dy),pt(x-dx,y-dy),col);
             });
         }
-        block(.84f,.9f,0,.10f,.025f,1.04f,gold);
-        for(int i=0;i<21;++i)block(.82f,.926f,-.5f+i*.05f,i%5?.03f:.07f,.003f,.006f,panel);
+        block(.84f,.9f,0,.15f,.025f,1.05f,gold);
+        for(int i=0;i<=30;++i)block(.792f,.926f,.45f-i*.03f,i%5?.035f:.066f,.003f,.006f,panel);
+        block(.793f,.93f,.45f-.15f*cloth.easeCm,.085f,.005f,.022f,{.77f,.05f,.14f});
+        if(editor)for(int i=0;i<=6;++i){
+            float z=.45f-.15f*i;
+            auto a=pos(.756f,.938f,z-.075f),b=pos(.924f,.938f,z-.075f);
+            auto c=pos(.924f,.938f,z+.075f),d=pos(.756f,.938f,z+.075f);
+            picks.push_back({a,b,c,N+10+i});picks.push_back({a,c,d,N+10+i});
+        }
         for(int i=0;i<N;++i){
             float x=(i%W-W*.5f)*.014f,z=(H*.5f-i/W-1)*.014f;
             auto color=preview(i,threadColor(cloth.cells[i],true));
@@ -153,6 +161,22 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
             if(filter.key)for(int j=0;j<6;++j){
                 auto& vt=v[v.size()-6+j];
                 filter.put(vt,(vt.x-base.x-x)/.014f,1-(vt.z-base.z-z)/.014f,1,editor?float(2+blink):4.f);
+            }
+        }
+        if(editor&&gridOn){
+            // One major square covers eight pattern samples on either axis.
+            for(int axis=0;axis<2;++axis)for(int line=0;line<=(axis?H:W);line+=8){
+                for(int j=0;j<(axis?W:H);++j){
+                    int index=axis?std::min(H-1,line)*W+j:j*W+std::min(W-1,line);
+                    auto c=threadColor(cloth.cells[index],true);
+                    float k=line%16?.24f:.36f;
+                    float target=c.r+c.g+c.b>1.65f?.05f:1.f;
+                    Color ink{c.r+(target-c.r)*k,c.g+(target-c.g)*k,c.b+(target-c.b)*k};
+                    auto pt=[&](float u,float w){
+                        return pos(((axis?w:u)-W*.5f)*.014f,.9135f,(H*.5f-(axis?u:w))*.014f);
+                    };
+                    quad(v,pt(line-.105f,j),pt(line+.105f,j),pt(line+.105f,j+1),pt(line-.105f,j+1),ink);
+                }
             }
         }
         if(editor&&atlasOn){
@@ -168,7 +192,8 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
                 auto col=threadColor(cloth.cells[cell],true);
                 bool light=col.r+2*col.g+col.b>2;
                 Color ink=light?panel:Color{1.f,.94f,.73f};
-                if(!g.rim)ink={(ink.r+2*col.r)/3,(ink.g+2*col.g)/3,(ink.b+2*col.b)/3};
+                if(!g.rim)continue;
+                if(cloth.shape==Shirt&&g.y>56)ink=cyan;
                 quad(v,pt(g.x+dx,g.y+dy),pt(g.u+dx,g.v+dy),pt(g.u-dx,g.v-dy),pt(g.x-dx,g.y-dy),ink);
             }
         }
@@ -193,7 +218,7 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         auto code=cloth.cells[f.cell];
         ClothFilter filter(cloth,f.cell,editor?&mark.area:nullptr);
         if(!code&&!filter.key)continue;
-        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,blank::mul(u.n,.20f)),f.bone);};
+        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,fitting(u,cloth)),f.bone);};
         auto color=threadColor(code,true);
         color=preview(f.cell,color);
         face(q(f.a),q(f.b),q(f.c),shade(color,.78f+.21f*std::abs(f.a.n.z)),code?f.cell:-1);
@@ -211,8 +236,9 @@ static void fixtures(std::vector<Vertex>& v,Vec eye){
 static void camera(Vec& eye,Vec& focus){
     float size=sizes[sizeId];
     float d=(viewId?std::max(1.98f,pose==0?3.15f*height/std::max(1u,width):0.f)*std::max(1.f,size):std::max(1.55f,2.82f*height/std::max(1u,width)))/zoom;
-    focus=viewId?Vec{0,.07f+.89f*size+pan,0}:Vec{panX,.91f,pan};
-    eye=viewId?Vec{d*std::sin(angle)*std::cos(tilt),focus.y+d*std::sin(tilt),-d*std::cos(angle)*std::cos(tilt)}:Vec{panX,focus.y+d,pan-.001f};
+    focus=viewId?Vec{panX*std::cos(angle)-pan*std::sin(angle)*std::sin(tilt),
+        .07f+.89f*size+pan*std::cos(tilt),panX*std::sin(angle)+pan*std::cos(angle)*std::sin(tilt)}:Vec{panX,.91f,pan};
+    eye=viewId?Vec{focus.x+d*std::sin(angle)*std::cos(tilt),focus.y+d*std::sin(tilt),focus.z-d*std::cos(angle)*std::cos(tilt)}:Vec{panX,focus.y+d,pan-.001f};
 }
 static int pick(float x,float y){
     auto vp=XMLoadFloat4x4(&matrix);
@@ -256,6 +282,7 @@ static std::string sector(int shape,int i){
     std::string side=back?"ESPALDA":"FRENTE";
     if(shape==Cap)return back?"NUCA":"FRENTE";
     if(shape==Skirt)return i%W<W/4||i%W>=3*W/4?"FALDA / ATRAS":"FALDA / FRENTE";
+    if(shape==Hands)return std::string(b==17?"MANO IZQ":"MANO DER")+(back?" / DORSO":" / PALMA");
     if(shape==Feet)return std::string(b==38?"PIE IZQ":"PIE DER")+(back?" / EXTERIOR":" / INTERIOR");
     if(b==4)return side+(i/W<16?" / HOMBROS":i/W<35?" / PECHO":" / CINTURA");
     if(b==33)return side+" / CADERA";
@@ -333,19 +360,41 @@ static void ui(std::vector<Vertex>& v,float aspect){
     btn(19,labels[p.shape],.664f,-.326f,.24f,true);
     btn(19,">",.913f,-.326f,.067f);
     if(!viewId){
-        const char* parts[]={"PECHO","FALDA","CABEZA","PIERNAS","PIES"};
-        for(int i=0;i<Shapes;++i)btn(20+i,parts[i],-.55f+i*.22f,.767f,.21f,i==p.shape);
+        const char* parts[]={"PECHO","FALDA","CABEZA","PIERNAS","PIES","MANOS"};
+        for(int i=0;i<Shapes;++i)btn(20+i,parts[i],-.55f+i*.184f,.767f,.176f,i==p.shape);
+        btn(28,"CUADRICULA",-.55f,.667f,.241f,gridOn,.072f);
+        if(p.shape==Shirt)btn(29,sleeves==0?"MANGAS":sleeves==1?"VER DORSO":"VER TODO",-.30f,.667f,.216f,sleeves!=0,.072f);
+        auto tag=[&](float x,float y,std::string title,float w,Color ink){
+            auto pt=XMVector3TransformCoord(XMVectorSet(x,.931f,y,1),XMLoadFloat4x4(&matrix));
+            float u=XMVectorGetX(pt),h=XMVectorGetY(pt);
+            if(std::abs(u)+w*.5f>.57f||std::abs(h)>.597f)return;
+            rect(v,u-w*.5f,h+.022f,w,.044f,panel);
+            label(title,u-w*.5f,h,w,ink,.005f);
+        };
+        for(int i=0;i<=6;++i)tag(.866f,.45f-.15f*i,std::to_string(i),.031f,p.easeCm==i?gold:white);
+        if(atlasOn&&p.shape==Shirt){
+            const char* namesUV[]={"MANGA DER","MANGA IZQ","DORSO DER","DORSO IZQ"};
+            for(int i=0;i<4;++i)tag((i*24-36)*.014f,-.222f,namesUV[i],.165f,cyan);
+        }
         btn(26,atlasOn?"MAPA UV / SI":"MAPA UV / NO",-.55f,-.755f,.29f,atlasOn);
         btn(27,views[atlasBody+1],.34f,-.755f,.20f);
         if(atlasOn){
-            const char* legend[]={"FRENTE / ESPALDA  -  MANGAS ABAJO","ESPALDA / FRENTE / ESPALDA","FRENTE / NUCA","FRENTE / ESPALDA","INTERIOR / EXTERIOR"};
+            const char* legend[]={"FRENTE / ESPALDA  -  MANGAS ABAJO","ESPALDA / FRENTE / ESPALDA","FRENTE / NUCA","FRENTE / ESPALDA","INTERIOR / EXTERIOR","PALMA / DORSO"};
             int cell=inside&&!spin?matCell(mxN,myN):-1;
             label(cell>=0?sector(p.shape,cell):std::string(legend[p.shape]),-.255f,-.755f,.59f,cyan,.007f);
         }
     }else{
+        btn(83,"CARA",.384f,.756f,.165f);
+        btn(84,"CUERPO",.384f,.656f,.165f);
+        btn(85,"PIES",.384f,.556f,.165f);
         const char* poses[]={"POSE T","POSE A","REPOSO"};
         for(int i=0;i<3;++i)btn(80+i,poses[i],-.55f,.756f-.10f*i,.175f,pose==i);
     }
+    float fitY=viewId?-.758f:.667f;
+    btn(86,"-",-.068f,fitY,.066f,false,.072f);
+    std::string fit=p.easeCm==0?"AJUSTADA":p.easeCm<3?"NORMAL":"SUELTA";
+    btn(87,"REGLA / "+fit+" / "+std::to_string(p.easeCm)+" CM",.007f,fitY,.462f,true,.072f);
+    btn(88,"+",.477f,fitY,.068f,false,.072f);
     const char* arrows[]={"IZQ","DER","SUBIR","BAJAR"};
     for(int i=0;i<4;++i)btn(50+i,arrows[i],.59f+i*.1f,-.425f,.092f);
     btn(13,"CENTRAR",.59f,-.524f,.19f);
@@ -359,7 +408,7 @@ static void ui(std::vector<Vertex>& v,float aspect){
         form==Freehand?"DIBUJA EL CONTORNO / SE CIERRA AL SOLTAR":"ARRASTRA SOBRE LA TELA PARA MARCAR LA FORMA";
     if(mark.pending())help="VISTA PREVIA / CORTAR AL INVENTARIO / PINTAR AREA / COSER BORDE / ESC CANCELA";
     label(notice.empty()?help:notice,-.99f,-.888f,1.98f,cyan);
-    label(viewId?"DERECHO GIRA E INCLINA / SHIFT Y DERECHO DESPLAZA / RUEDA ZOOM / ESC SALIR":
+    label(viewId?"DERECHO GIRA / BOTON CENTRAL DESPLAZA / RUEDA ZOOM / ESC SALIR":
         "ELIGE UNA HERRAMIENTA / DERECHO DESPLAZA / RUEDA ZOOM / ESC SALIR",-.99f,-.957f,1.98f,white,.0075f);
     if(inside&&!spin){
         rect(v,mxN-.012f/aspect,myN+.012f,.024f/aspect,.024f,panel);
@@ -393,6 +442,24 @@ static void applyTrace(int id){
 }
 static void action(HWND hwnd,int id){
     notice.clear();
+    if(id==28){gridOn=!gridOn;return;}
+    if(id==29){
+        int next=(sleeves+1)%3;changeView(0);sleeves=next;atlasOn=true;
+        if(next){zoom=2.14f;pan=-.375f;panX=next==1?-.336f:.336f;}
+        return;
+    }
+    if(id>=83&&id<=85){
+        changeView(viewId);
+        if(id!=84){pan=(id==83?.72f:-.76f)*sizes[sizeId];zoom=3.4f;}
+        return;
+    }
+    if((id>=86&&id<=88)||(id>=90&&id<=96)){
+        auto& piece=sewing.active();
+        int cm=id>=90?id-90:id==87?(piece.easeCm+1)%7:std::clamp(piece.easeCm+id-87,0,6);
+        if(cm!=piece.easeCm){remember();piece.easeCm=cm;}
+        notice="HOLGURA EXTRA / "+std::to_string(cm)+" CM / TALLA HUMANA";
+        return;
+    }
     if(id>=80&&id<=82){pose=id-80;picks.clear();return;}
     if(id==26){atlasOn=!atlasOn;return;}
     if(id==27){atlasBody=1-atlasBody;return;}
@@ -472,21 +539,25 @@ static bool input(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     mxN=x;myN=y;inside=std::abs(x)<.575f&&std::abs(y)<.84f;
     for(auto b:buttons)if(hitBox(x,y,b.x,b.y,b.w,b.h))inside=false;
     SetCursor(inside?nullptr:LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));
-    if(msg==WM_RBUTTONDOWN&&!drag&&inside){spin=true;lastX=mx;lastY=my;SetCapture(hwnd);}
-    if(msg==WM_RBUTTONUP&&spin){spin=false;ReleaseCapture();}
+    if((msg==WM_RBUTTONDOWN||msg==WM_MBUTTONDOWN)&&!drag&&inside){
+        panning=msg==WM_MBUTTONDOWN||(wp&MK_SHIFT);spin=true;lastX=mx;lastY=my;SetCapture(hwnd);}
+    if((msg==WM_RBUTTONUP||msg==WM_MBUTTONUP)&&spin){spin=false;ReleaseCapture();}
     if(msg==WM_MOUSEMOVE&&spin){
-        if(viewId&&!(wp&MK_SHIFT)){
+        if(viewId&&!panning&&!(wp&MK_SHIFT)){
             angle+=(mx-lastX)*.012f;
             tilt=std::clamp(tilt+(my-lastY)*.012f,-1.565f,1.565f);
         }else{
-            if(!viewId)panX=std::clamp(panX-(mx-lastX)*.002f/zoom,-.88f,.88f);
-            pan=std::clamp(pan+(my-lastY)*.002f/zoom,-1.45f,1.45f);
+            Vec eye,focus;camera(eye,focus);
+            float gain=1.27414f*std::hypot(eye.x-focus.x,eye.y-focus.y,eye.z-focus.z)/std::max(1u,height);
+            panX=std::clamp(panX-(mx-lastX)*gain,-1.6f,1.6f);
+            pan=std::clamp(pan+(my-lastY)*gain,-1.6f,1.6f);
         }
         lastX=mx;lastY=my;return true;
     }
     if(msg==WM_LBUTTONDOWN&&!spin){
         for(auto b:buttons)if(hitBox(x,y,b.x,b.y,b.w,b.h)){action(hwnd,b.id);return true;}
         down=hover=inside?pick(x,y):-1;
+        if(down>=N+10){action(hwnd,90+down-N-10);return true;}
         if(down>=N){action(hwnd,30+down-N);return true;}
         if(down>=0){
             notice.clear();join=-1;drag=true;SetCapture(hwnd);

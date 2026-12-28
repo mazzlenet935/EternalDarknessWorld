@@ -4,18 +4,18 @@
 #include <sstream>
 namespace edw::tailor {
 constexpr int W=96,H=80,N=W*H,limit=96;
-enum Shape { Shirt, Skirt, Cap, Legs, Feet, Shapes };
-constexpr const char* labels[]={"CAMISA","FALDA","CABEZA","PIERNAS","PIES"};
+enum Shape { Shirt, Skirt, Cap, Legs, Feet, Hands, Shapes };
+constexpr const char* labels[]={"CAMISA","FALDA","CABEZA","PIERNAS","PIES","GUANTES"};
 constexpr int fabrics[]={7,1,9,8,21};
 constexpr const char* names[]={"ALGODON","SEDA","LINO","LANA","TERCIOPELO"};
 constexpr Vec dyes[]={{.90f,.82f,.65f},{.68f,.07f,.16f},{.13f,.48f,.43f},{.16f,.27f,.57f},{.56f,.2f,.57f},{.11f,.12f,.17f},{.95f,.62f,.16f},{.88f,.40f,.5f}};
 struct Anatomy {
-    bool head=false,torso=false,hips=false,legs=false,feet=false;
-    bool accepts(int shape)const{return shape==Legs?legs:shape==Feet?feet:shape==Cap?head:shape==Shirt?torso:shape==Skirt&&hips;}
+    bool head=false,torso=false,hips=false,legs=false,feet=false,hands=false;
+    bool accepts(int shape)const{return shape==Hands?hands:shape==Legs?legs:shape==Feet?feet:shape==Cap?head:shape==Shirt?torso:shape==Skirt&&hips;}
 };
 inline Anatomy anatomyOf(const lowpoly::Mesh& body){
     Anatomy a;
-    for(auto& t:body){a.head|=t.bone==10;a.torso|=t.bone==4;a.hips|=t.bone==33;a.legs|=t.bone==36||t.bone==39;a.feet|=t.bone==38||t.bone==41;}
+    for(auto& t:body){a.head|=t.bone==10;a.torso|=t.bone==4;a.hips|=t.bone==33;a.legs|=t.bone==36||t.bone==39;a.hands|=t.bone==17||t.bone==23;a.feet|=t.bone==38||t.bone==41;}
     return a;
 }
 enum Outline {Straight,Round,Oval,Rectangle,Freehand};
@@ -87,6 +87,8 @@ inline Vec formPoint(Vec p,bool male){
 }
 struct Piece{
     int shape=Shirt;
+    int easeCm=1;
+    float allowance()const{return .12f+float(easeCm)/(100*blank::modelScale);}
     std::array<unsigned char,N> cells{};
     int area()const{return N-int(std::count(cells.begin(),cells.end(),0));}
     bool operator==(const Piece&)const=default;
@@ -94,7 +96,7 @@ struct Piece{
 struct Inventory{
     std::vector<Piece> stock;
     int current=0;
-    std::array<int,Shapes> worn{-1,-1,-1,-1,-1};
+    std::array<int,Shapes> worn{-1,-1,-1,-1,-1,-1};
     Piece& active(){return stock.at(current);}
     bool add(int fabric,int color){
         if(stock.size()>=limit)return false;
@@ -110,7 +112,7 @@ struct Inventory{
     }
     bool cut(const Mask& selection){
         if(stock.size()>=limit)return false;
-        Piece scrap;auto& p=active();scrap.shape=p.shape;
+        Piece scrap;auto& p=active();scrap.shape=p.shape;scrap.easeCm=p.easeCm;
         for(int i=0;i<N;++i)if(selection[i])scrap.cells[i]=p.cells[i];
         if(!scrap.area()||scrap.area()==p.area())return false;
         for(int i=0;i<N;++i)if(scrap.cells[i])p.cells[i]=0;
@@ -129,7 +131,7 @@ struct Inventory{
         return changed;
     }
     bool move(int dx,int dy){
-        auto& p=active();Piece next;next.shape=p.shape;
+        auto& p=active();Piece next;next.shape=p.shape;next.easeCm=p.easeCm;
         for(int i=0;i<N;++i)if(p.cells[i]){
             int x=i%W+dx,y=i/W+dy;if(x<0||x>=W||y<0||y>=H)return false;
             next.cells[y*W+x]=p.cells[i];
@@ -156,19 +158,20 @@ struct Inventory{
         worn[s]=current;return true;
     }
     void write(std::ostream& out)const{
-        out<<"EDW_TAILOR_3 "<<stock.size()<<' '<<current;
+        out<<"EDW_TAILOR_4 "<<stock.size()<<' '<<current;
         for(int id:worn)out<<' '<<id;
-        for(auto& p:stock){out<<'\n'<<p.shape;for(int n:p.cells)out<<' '<<n;}
+        for(auto& p:stock){out<<'\n'<<p.shape<<' '<<p.easeCm;for(int n:p.cells)out<<' '<<n;}
     }
     bool read(std::istream& in){
         Inventory tmp;std::string tag;int count;
-        if(!(in>>tag>>count>>tmp.current)||(tag!="EDW_TAILOR_1"&&tag!="EDW_TAILOR_2"&&tag!="EDW_TAILOR_3")||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
-        for(int j=0;j<(tag=="EDW_TAILOR_3"?Shapes:3);++j){
+        if(!(in>>tag>>count>>tmp.current)||(tag!="EDW_TAILOR_1"&&tag!="EDW_TAILOR_2"&&tag!="EDW_TAILOR_3"&&tag!="EDW_TAILOR_4")||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
+        for(int j=0;j<(tag=="EDW_TAILOR_4"?Shapes:tag=="EDW_TAILOR_3"?5:3);++j){
             auto& id=tmp.worn[j];if(!(in>>id)||id< -1||id>=count)return false;
         }
         tmp.stock.resize(count);
         for(auto& p:tmp.stock){
             if(!(in>>p.shape)||p.shape<0||p.shape>=Shapes)return false;
+            if(tag=="EDW_TAILOR_4"&&(!(in>>p.easeCm)||p.easeCm<0||p.easeCm>6))return false;
             int factor=tag=="EDW_TAILOR_1"?4:1;
             for(int y=0;y<H;y+=factor)for(int x=0;x<W;x+=factor){
                 int code;if(!(in>>code)||code<0||code>(factor==4?40:120))return false;
@@ -184,6 +187,28 @@ struct Inventory{
 // A cell is a region of the pattern, independent of world units or rig scale.
 // Slice triangles once per body. The rear seam wraps from the last column to 0.
 struct Point{Vec p,n;float u,v;int joint;};
+// Ease is extra clearance at human scale. Keep a small base offset even
+// for a tight fit. Do not push the sole through the ground or expand each
+// finger independently as the glove gets looser.
+inline Vec fitting(const Point& u,const Piece& piece){
+    float gap=piece.allowance()-.12f;
+    Vec n=u.n;
+    if(piece.shape==Feet){
+        float rise=anatomy::ease((u.p.y-.04f)/.55f);
+        return {n.x*(.12f+.47f*gap),n.y*(.045f+rise*(.08f+gap*.54f)),n.z*(.12f+.42f*gap)};
+    }
+    if(piece.shape==Hands){
+        float side=u.p.x>0?1.f:-1.f;
+        return blank::add(blank::mul(n,.11f),blank::mul({u.p.x-side*3.95f,.18f*(u.p.y-17.8f),u.p.z},gap*.34f));
+    }
+    if(piece.shape==Shirt||piece.shape==Legs){
+        // Taper ease at the neck, cuffs and ankles.
+        float ends=piece.shape==Shirt?anatomy::ease((30-u.p.y)/3)*anatomy::ease((u.p.y-17.8f)/2):
+            anatomy::ease((20-u.p.y)/2)*anatomy::ease((u.p.y-2)/2);
+        gap*=.25f+.75f*ends;
+    }
+    return blank::mul(n,.12f+gap);
+}
 struct Face{Point a,b,c;int cell;int bone=33;};
 using Surface=std::vector<Face>;
 inline Point mix(Point a,Point b,float t){
@@ -216,18 +241,71 @@ inline void tile(Surface& dest,std::array<Point,3> pts,int bone){
 // after the dress form has been widened at the shoulders.
 inline Vec posePoint(Vec p,int bone,bool male,int pose){
     Vec q=formPoint(p,male);
-    if(pose==2||!((bone>=15&&bone<=17)||(bone>=21&&bone<=23)))return q;
-    float side=bone<20?1.f:-1.f;
+    if(pose==2||!(bone==4||(bone>=15&&bone<=17)||(bone>=21&&bone<=23)))return q;
+    // Both copies of the armhole ring must follow exactly the same transform.
+    float side=p.x>0?1.f:-1.f;
+    float shoulder=anatomy::ease((std::abs(p.x)-2.15f)/2.6f);
+    float shared=anatomy::ease((p.y-23.65f)/2.f);
+    float weight=(bone==4?0.f:1.f)*(1-shared)+shared*shoulder;
+    if(weight<=0)return q;
     Vec pivot{side*3.85f,27.7f,0},origin=formPoint(pivot,male);
     float a=side*(pose==0?1.57079633f:.78539816f);
     float x=p.x-pivot.x,y=p.y-pivot.y;
-    return {origin.x+x*std::cos(a)-y*std::sin(a),origin.y+x*std::sin(a)+y*std::cos(a),p.z};
+    return blank::mix(q,{origin.x+x*std::cos(a)-y*std::sin(a),origin.y+x*std::sin(a)+y*std::cos(a),p.z},weight);
 }
 inline bool usesBone(int s,int b){
     if(s==Shirt)return b==4||b==15||b==16||b==21||b==22;
     if(s==Legs)return b==33||b==36||b==37||b==39||b==40;
+    if(s==Hands)return b==17||b==23;
     if(s==Feet)return b==38||b==41;
     return s==Cap&&b==10;
+}
+// A single rounded forefoot per sock. Derive its width and length from
+// the foot bounds and taper towards the ankle, never around individual toes.
+inline lowpoly::Mesh sockShell(const lowpoly::Mesh& body){
+    lowpoly::Mesh out;
+    for(int bone:{38,41}){
+        Vec lo{100,100,100},hi{-100,-100,-100};
+        for(auto& t:body)if(t.bone==bone)for(auto v:t.points){
+            Vec p=anatomy::rest(bone,v);
+            lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+            hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+        }
+        if(hi.y<=lo.y)continue;
+        constexpr int count=32;
+        struct Ring{float height,width,front,back;};
+        constexpr Ring rings[]={{0,.91f,-.015f,.96f},{.07f,1,-.045f,1},{.24f,1,-.04f,1},
+            {.36f,.99f,.025f,1},{.47f,.94f,.18f,1},{.65f,.85f,.42f,1},{.84f,.8f,.54f,1},{1,.8f,.58f,1}};
+        float cx=(lo.x+hi.x)*.5f,rx=(hi.x-lo.x)*.5f+.055f,len=hi.z-lo.z;
+        auto point=[&](int row,int i){
+            auto r=rings[row];float a=(i%count)*2*original::pi/count;
+            auto curve=[](float k){return std::copysign(std::pow(std::abs(k),.56f),k);};
+            float z=(curve(std::sin(a))+1)*.5f;
+            return Vec{cx+rx*r.width*curve(std::cos(a)),lo.y+r.height*(hi.y-lo.y),
+                lo.z+len*(r.front+(r.back-r.front)*z)};
+        };
+        auto emit=[&](Vec a,Vec b,Vec c){
+            lowpoly::Triangle t{};t.bone=bone;
+            int j=0;for(Vec p:{a,b,c})t.points[j++]=anatomy::local(bone,p);
+            out.push_back(t);
+        };
+        for(int i=0;i<count;++i){
+            emit({cx,lo.y,lo.z+len*.5f},point(0,i),point(0,i+1));
+            for(int row=1;row<8;++row){
+                auto a=point(row-1,i),b=point(row,i),c=point(row,i+1),d=point(row-1,i+1);
+                emit(a,b,c);emit(a,c,d);
+            }
+        }
+        std::map<std::array<float,3>,Vec> sums;
+        for(auto& t:out)if(t.bone==bone){
+            auto n=lowpoly::unit(lowpoly::cross(blank::sub(t.points[1],t.points[0]),blank::sub(t.points[2],t.points[0])));
+            for(auto p:t.points){auto& sum=sums[{p.x,p.y,p.z}];sum=blank::add(sum,n);}
+        }
+        for(auto& t:out)if(t.bone==bone)for(int i=0;i<3;++i){
+            auto p=t.points[i];t.normals[i]=lowpoly::unit(sums[{p.x,p.y,p.z}]);
+        }
+    }
+    return out;
 }
 // Split the actual mesh at the seam BEFORE flattening. Each island has
 // independent coordinates, shared by picking, pattern guides and dressing.
@@ -237,10 +315,12 @@ inline Surface panels(const lowpoly::Mesh& mesh,int shape){
     for(auto& t:mesh)if(t.bone==10)for(auto v:t.points){
         float y=anatomy::rest(10,v).y;crown=std::max(crown,y);chin=std::min(chin,y);
     }
-    for(auto& t:mesh){
+    auto socks=shape==Feet?sockShell(mesh):lowpoly::Mesh{};
+    const auto& source=shape==Feet?socks:mesh;
+    for(auto& t:source){
         int b=t.bone;if(!usesBone(shape,b))continue;
         bool sleeve=shape==Shirt&&b!=4;
-        float side=(b==21||b==22||b==41)?-1.f:1.f;
+        float side=(b==21||b==22||b==23||b==41)?-1.f:1.f;
         for(int back=0;back<2;++back){
             Point q[8],out[8];int n=0;
             for(int i=0;i<3;++i){
@@ -258,13 +338,16 @@ inline Surface panels(const lowpoly::Mesh& mesh,int shape){
             };
             n=3;
             if(shape==Cap)clip([&](Vec p){return p.y-(chin+.67f*(crown-chin));});
-            clip([&](Vec p){return (back?1.f:-1.f)*(shape==Feet?p.x*side-1.8f:p.z);});
+            clip([&](Vec p){return (back?1.f:-1.f)*(shape==Feet?p.x*side-1.8f:shape==Hands?p.x*side-3.9f:p.z);});
             for(int i=0;i<n;++i){
                 auto& k=q[i];auto p=k.p;
                 float u=back?72.f:24.f,dir=back?-1.f:1.f;
                 if(sleeve){
                     k.u=u+side*12+dir*(p.x-side*4)*5;
                     k.v=58+(29.5f-p.y)*1.66f;
+                }else if(shape==Hands){
+                    k.u=u+dir*(p.z+.3f)*11;
+                    k.v=(side<0?43:3)+(18-p.y)*10;
                 }else if(shape==Feet){
                     k.u=u+dir*(p.z+1)*9;
                     k.v=(side<0?43:3)+(2.5f-p.y)*12;
