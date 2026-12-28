@@ -596,7 +596,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             capeEquipped|=slot==13&&!item.mpm;
             flowerSkirt|=slot==3&&original::flower(item);
             vesperoPanels|=slot==3&&original::vespero(item);
-            armorSkirtEquipped|=slot==3&&(original::heraldic(item)||original::flower(item));
+            armorSkirtEquipped|=slot==3&&(original::heraldic(item)||original::flower(item)||original::crimson(item));
             looseSkirt|=slot==3&&!item.mpm&&!item.replacesLegs;looseCape|=slot==13&&!item.mpm;wearsBelt|=slot==14;
         };
         for(auto e:equipped)noteGarment(e.slot,*e.part);
@@ -836,7 +836,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     if(!looseSkirt)contact*=anatomy::ease((y-11.f)/3.f);
                     // Allow the skirt itself to swing outward while maintaining clearance.
                     if(looseSkirt)wall+=.18f+std::max(0.f,dynamics.clothLag.z*8.f)+std::abs(dynamics.clothLag.y)*2.f;
-                    if(flowerSkirt)wall+=original::flowerClearance(y,skirtPad);
+                    if(flowerSkirt)wall+=original::flowerClearance(y,.07f);
                     u.z+=std::max(0.f,wall-u.z)*contact;
                     corrected=drapeFrame.toWorld(u);
                 }
@@ -851,9 +851,16 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 auto seat=drapeFrame.toLocal(q);
                 float a=std::atan2(seat.x,seat.z),r=std::hypot(seat.x,seat.z);
                 float loose=anatomy::ease((19.65f-rest.y)/1.65f);
-                float pad=skirtPad;
                 float surface=cache.drape.radial(a,seat.y);
-                float target=std::max(r,surface+pad*loose);
+                float target=std::max(r,surface+skirtPad*loose);
+                if(original::flower(item)||original::crimson(item)){
+                    // Only trousers under the skirt need room at the hips.
+                    // Greaves stop below the hem, leaving the waist fitted.
+                    float waist=anatomy::ease((19.81f-rest.y)/2.9f);
+                    float pad=original::crimson(item)&&hasPants?.22f:.05f;
+                    float fitted=surface-.18f+(.18f+pad)*waist;
+                    target=std::clamp(r,fitted,fitted+.08f+.16f*waist);
+                }
                 if(original::vespero(item)&&rest.y>18.f){
                     // Follow the local waist sector down to the shared panel seam.
                     float pin=surface-(wearsBelt?.12f:.07f);
@@ -3776,7 +3783,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.75 Silk and Steel",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.76 Seamwork",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4128,7 +4135,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.75  /  SILK AND STEEL",.245f,.009f,aspect,violet);
+                centered(v,"0.0.76  /  SEAMWORK",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

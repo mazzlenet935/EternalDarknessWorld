@@ -66,6 +66,13 @@ int main(int argc,char** argv){
             auto mesh=original::fit(g,body);int channels=0;
             for(auto& t:mesh)channels|=1<<t.channel;
             if(channels!=3||original::clearance(g,{},false)>=.01f)return 77;
+            if(slot==1){
+                for(float x:{-.12f,0.f,.12f})for(float y:{15.3f,15.8f,16.35f}){
+                    bool closed=false;
+                    for(auto& t:mesh)if(ray({x,y,-8},{0,0,1},t)>0){closed=true;break;}
+                    if(!closed)return 84;
+                }
+            }
             ++innerCount;
         }
         if(innerCount!=11)return 78;
@@ -82,11 +89,42 @@ int main(int argc,char** argv){
             ++joined;
         }
         if(joined<34)return 81;
+        // Each skirt must be a single continuous tube with exactly two
+        // boundary loops (waist and hem), no floating strips or open sides.
+        for(auto name:{"SOMBRA CARMESI - FALDON","SACRED FLOWERS - FALDON"}){
+            auto& item=part(3,name);auto mesh=original::fit(item,body,true);
+            cloth::Patch patch;if(!patch.build(item,mesh,1,true))return 85;
+            using K=joints::Key;std::map<std::pair<K,K>,int> edges;
+            for(auto& f:mesh)for(int i=0;i<3;++i){
+                auto a=joints::key(anatomy::rest(f.bone,f.points[i]));
+                auto b=joints::key(anatomy::rest(f.bone,f.points[(i+1)%3]));
+                if(b<a)std::swap(a,b);
+                ++edges[{a,b}];
+            }
+            int waist=0,hem=0;
+            for(auto& [edge,n]:edges){
+                if(n==2)continue;
+                if(n!=1)return 86;
+                if(edge.first[1]>190000&&edge.second[1]>190000)++waist;
+                else if(edge.first[1]<160000&&edge.second[1]<160000)++hem;
+                else return 87;
+            }
+            if(waist!=64||hem!=64)return 88;
+        }
         creator::Extras flowers;
         for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
             auto& item=bank.parts[slot][i];if(!original::flower(item))continue;
             auto mesh=original::fit(item,body,true);
             if(mesh.empty()||mesh.size()>80000)return 69;
+            if(slot==10&&item.style>=2)return 89;
+            if(slot==10||slot==0||slot==14)for(auto& t:mesh){
+                if(t.bone==17||t.bone==23)return 90;
+                for(int k=0;k<3;++k){
+                    auto v=anatomy::rest(t.bone,blank::sub(t.points[k],t.shellOffset[k]));
+                    auto limits=original::pattern(item,t.bone,v);
+                    if(v.y<limits.lo-.001f||v.y>limits.hi+.001f)return 91;
+                }
+            }
             for(auto& t:mesh){
                 if((slot==8&&t.bone!=10)||(slot==3&&t.bone!=33))return 70;
                 for(auto v:t.points)if(!std::isfinite(v.x+v.y+v.z))return 71;
@@ -94,7 +132,7 @@ int main(int argc,char** argv){
             if(slot==3){cloth::Patch patch;if(!patch.build(item,mesh,1,true))return 72;}
             flowers.layers.push_back({false,slot,i+1});creator::exclusiveArmor(flowers,bank,flowers.layers.size()-1);
         }
-        if(flowers.layers.size()!=10)return 73;
+        if(flowers.layers.size()!=9)return 73;
         creator::Extras suit;
         for(size_t slot=0;slot<bank.parts.size();++slot)for(size_t i=0;i<bank.parts[slot].size();++i){
             auto& item=bank.parts[slot][i];if(!original::vespero(item))continue;
