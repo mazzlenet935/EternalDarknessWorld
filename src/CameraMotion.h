@@ -7,6 +7,25 @@ inline Vec lookDirection(float yaw,float pitch){return {std::sin(yaw)*std::cos(p
 inline Vec cameraDirection(CameraMode mode,float yaw,float pitch){
     auto d=lookDirection(yaw,pitch);if(mode==CameraMode::Front){d.x=-d.x;d.z=-d.z;}return d;
 }
+// Keep the requested zoom independent of temporary wall collisions.
+struct CameraZoom {
+    static constexpr int maxStep=23;
+    int step=8,remainder=0;
+    float wanted(CameraMode mode)const{
+        return mode==CameraMode::First?0.f:1.1f+.5f*(step-1);
+    }
+    CameraMode wheel(CameraMode mode,int delta){
+        // High-resolution wheels can report fractions of a 120-unit detent.
+        remainder+=delta;
+        int ticks=remainder/120;
+        remainder%=120;
+        if(!ticks)return mode;
+        int next=std::clamp((mode==CameraMode::First?0:step)-ticks,0,maxStep);
+        if(!next)return CameraMode::First;
+        step=next;
+        return mode==CameraMode::First?CameraMode::Behind:mode;
+    }
+};
 struct CameraView{Vec eye,target;};
 struct CameraRig {
     float height{},distance=4.6f;bool ready=false;
@@ -27,7 +46,7 @@ struct CameraRig {
         if(mode==CameraMode::First){
             return {target,{target.x+d.x,target.y+d.y,target.z+d.z}};
         }
-        float dist=std::min(distance,obstruction(w,target,d,4.6f));
+        float dist=obstruction(w,target,d,distance);
         return {{target.x-d.x*dist,target.y-d.y*dist,target.z-d.z*dist},target};
     }
     void update(const World& w,float targetHeight,Vec dir,float dt,float wanted=4.6f){
@@ -35,8 +54,8 @@ struct CameraRig {
         else height=approach(height,targetHeight,13.f,dt);
         // Keep the focus inside the free volume even when descending next to overhangs.
         if(w.terrain&&w.terrain->solidAt(w.player.x,height,w.player.z))height=targetHeight;
-        float safe=obstruction(w,{w.player.x,height,w.player.z},dir,wanted);
-        distance=std::min(safe,approach(distance,wanted,5.f,dt));
+        float next=approach(distance,wanted,12.f,dt);
+        distance=obstruction(w,{w.player.x,height,w.player.z},dir,next);
     }
 };
 }
