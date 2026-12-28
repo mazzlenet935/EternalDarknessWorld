@@ -21,6 +21,27 @@ int main(int argc,char** argv){
     std::stringstream buffer;inv.write(buffer);Inventory copy;
     if(!copy.read(buffer)||copy.stock!=inv.stock||copy.current!=5||copy.worn!=inv.worn)return 8;
     std::istringstream bad("EDW_TAILOR_1 90000 0");if(copy.read(bad))return 9;
+    Trace mark;
+    inv.start();
+    for(int form:{Round,Oval,Straight,Freehand}){
+        mark.clear();mark.update(20*W+20,form);mark.update(20*W+60,form);
+        if(form!=Straight)mark.update(40*W+60,form);
+        if(form==Freehand)mark.update(40*W+20,form);
+        if(!mark.area[30*W+40]||mark.edge[30*W+40]||inv.active()!=originalPiece)return 13;
+        if((form==Round||form==Oval)&&mark.area[20*W+20])return 14;
+        if(form==Round&&mark.area[30*W+21])return 15;
+        if(form==Oval&&!mark.area[30*W+21])return 16;
+        if(!inv.cut(mark.area)||inv.stock.back().area()+inv.active().area()!=N)return 17;
+        if(!inv.sew(5)||inv.active()!=originalPiece)return 18;
+    }
+    if(!inv.decorate(mark.area,4)||!inv.decorate(mark.edge,7,2))return 19;
+    std::stringstream stitched;inv.write(stitched);
+    if(!copy.read(stitched)||copy.stock!=inv.stock)return 20;
+    std::stringstream old;old<<"EDW_TAILOR_1 1 0 -1 -1 -1 0";
+    for(int i=0;i<480;++i)old<<(i?" 40":" 0");
+    if(!copy.read(old)||copy.active().area()!=N-16||copy.active().cells[4]!=40)return 21;
+    Vec front{1,24,-2.6f};
+    if(formPoint(front,true).z<=front.z||formPoint(front,false).z!=front.z)return 22;
     for(auto sex:{"female","male"}){
         auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));anatomy::prepare(body,std::string(sex)=="female",true);
         for(int s=0;s<Shapes;++s){

@@ -3,7 +3,7 @@
 #include <fstream>
 #include <sstream>
 namespace edw::tailor {
-constexpr int W=24,H=20,N=W*H,limit=96;
+constexpr int W=96,H=80,N=W*H,limit=96;
 enum Shape { Shirt, Skirt, Cap, Shapes };
 constexpr const char* labels[]={"CAMISA","FALDA","GORRO"};
 constexpr int fabrics[]={7,1,9,8,21};
@@ -17,6 +17,73 @@ inline Anatomy anatomyOf(const lowpoly::Mesh& body){
     Anatomy a;
     for(auto& t:body){a.head|=t.bone==10;a.torso|=t.bone==4;a.hips|=t.bone==33;}
     return a;
+}
+enum Outline {Straight,Round,Oval,Rectangle,Freehand};
+using Mask=std::array<unsigned char,N>;
+struct Trace{
+    Mask area{},edge{};
+    std::vector<int> path;
+    void clear(){path.clear();area.fill(0);edge.fill(0);}
+    bool pending()const{return !path.empty();}
+    void update(int cell,int form){
+        if(cell<0||cell>=N||(!path.empty()&&path.back()==cell))return;
+        if(form!=Freehand&&path.size()>1)path.resize(1);
+        path.push_back(cell);
+        int a=path.front(),ax=a%W,ay=a/W,bx=cell%W,by=cell/W;
+        area.fill(0);edge.fill(0);
+        if(form==Freehand){
+            // Scanline fill of the closed contour, plus a continuous pen stroke.
+            for(int y=0;y<H;++y){
+                std::vector<float> intersections;
+                int prev=cell;
+                for(int next:path){
+                    int x0=prev%W,y0=prev/W,x1=next%W,y1=next/W;
+                    if((y0>y)!=(y1>y))intersections.push_back(x0+float(y-y0)*(x1-x0)/(y1-y0));
+                    prev=next;
+                }
+                std::sort(intersections.begin(),intersections.end());
+                for(size_t i=1;i<intersections.size();i+=2)
+                    for(int x=int(std::ceil(intersections[i-1]));x<=intersections[i];++x)area[y*W+x]=1;
+            }
+            int prev=a;
+            for(int next:path){
+                int x=prev%W,y=prev/W,dx=next%W-x,dy=next/W-y;
+                int steps=std::max({1,std::abs(dx),std::abs(dy)});
+                for(int j=0;j<=steps;++j)area[(y+dy*j/steps)*W+x+dx*j/steps]=1;
+                prev=next;
+            }
+        }else{
+            float cx=(ax+bx)*.5f,cy=(ay+by)*.5f;
+            float rx=(std::abs(bx-ax)+1)*.5f,ry=(std::abs(by-ay)+1)*.5f;
+            if(form==Round)rx=ry=std::min(rx,ry);
+            for(int i=0;i<N;++i){
+                int x=i%W,y=i/W;
+                float u=(x-cx)/rx,v=(y-cy)/ry;
+                if(form==Straight){
+                    if(a==cell)area[i]=i==a;
+                    else area[i]=(bx-ax)*(y-ay)-(by-ay)*(x-ax)>=0;
+                }else if(form==Rectangle)area[i]=std::abs(u)<1&&std::abs(v)<1;
+                else area[i]=u*u+v*v<=1;
+            }
+        }
+        for(int i=0;i<N;++i)if(area[i]){
+            edge[i]=i<W||i>=N-W||i%W==0||i%W==W-1||!area[i-W]||!area[i+W]||!area[i-1]||!area[i+1];
+        }
+    }
+};
+// Change the form and its garment together, keeping player meshes intact.
+inline Vec formPoint(Vec p,bool male){
+    if(!male)return p;
+    float chest=anatomy::ease((p.y-19.f)/4.f)*anatomy::ease((31.f-p.y)/2.f);
+    float hip=anatomy::ease((p.y-10.f)/5.f)*anatomy::ease((22.f-p.y)/4.f);
+    float mid=anatomy::ease((p.y-17.f)/4.f)*anatomy::ease((26.f-p.y)/3.f);
+    if(p.z<0){
+        float weight=chest*anatomy::ease((3.7f-std::abs(p.x))/1.2f)*anatomy::ease(-p.z/1.4f);
+        float plane=-1.71f+.045f*p.x*p.x;
+        p.z+=(plane-p.z)*.82f*weight;
+    }
+    p.x*=1+.17f*chest+.10f*mid-.075f*hip;
+    return p;
 }
 struct Piece{
     int shape=Shirt;
@@ -41,14 +108,25 @@ struct Inventory{
         if(current>id)--current;
         current=std::min(current,int(stock.size())-1);
     }
-    bool cut(int a,int b){
-        if(stock.size()>=limit||a<0||a>=N||b<0||b>=N)return false;
+    bool cut(const Mask& selection){
+        if(stock.size()>=limit)return false;
         Piece scrap;auto& p=active();scrap.shape=p.shape;
-        for(int y=std::min(a/W,b/W);y<=std::max(a/W,b/W);++y)
-            for(int x=std::min(a%W,b%W);x<=std::max(a%W,b%W);++x)scrap.cells[y*W+x]=p.cells[y*W+x];
+        for(int i=0;i<N;++i)if(selection[i])scrap.cells[i]=p.cells[i];
         if(!scrap.area()||scrap.area()==p.area())return false;
         for(int i=0;i<N;++i)if(scrap.cells[i])p.cells[i]=0;
         stock.push_back(scrap);return true;
+    }
+    bool cut(int a,int b){
+        if(a<0||a>=N||b<0||b>=N)return false;
+        Trace trace;trace.update(a,Rectangle);trace.update(b,Rectangle);return cut(trace.area);
+    }
+    bool decorate(const Mask& selection,int dye,int thread=0){
+        auto& p=active();bool changed=false;
+        for(int i=0;i<N;++i)if(selection[i]&&p.cells[i]){
+            auto next=static_cast<unsigned char>(1+((p.cells[i]-1)%40)/8*8+dye+thread*40);
+            changed|=p.cells[i]!=next;p.cells[i]=next;
+        }
+        return changed;
     }
     bool move(int dx,int dy){
         auto& p=active();Piece next;next.shape=p.shape;
@@ -78,18 +156,23 @@ struct Inventory{
         worn[s]=current;return true;
     }
     void write(std::ostream& out)const{
-        out<<"EDW_TAILOR_1 "<<stock.size()<<' '<<current;
+        out<<"EDW_TAILOR_2 "<<stock.size()<<' '<<current;
         for(int id:worn)out<<' '<<id;
         for(auto& p:stock){out<<'\n'<<p.shape;for(int n:p.cells)out<<' '<<n;}
     }
     bool read(std::istream& in){
         Inventory tmp;std::string tag;int count;
-        if(!(in>>tag>>count>>tmp.current)||tag!="EDW_TAILOR_1"||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
+        if(!(in>>tag>>count>>tmp.current)||(tag!="EDW_TAILOR_1"&&tag!="EDW_TAILOR_2")||count<1||count>limit||tmp.current<0||tmp.current>=count)return false;
         for(auto& id:tmp.worn)if(!(in>>id)||id< -1||id>=count)return false;
         tmp.stock.resize(count);
         for(auto& p:tmp.stock){
             if(!(in>>p.shape)||p.shape<0||p.shape>=Shapes)return false;
-            for(auto& c:p.cells){int x;if(!(in>>x)||x<0||x>40)return false;c=static_cast<unsigned char>(x);}
+            int factor=tag=="EDW_TAILOR_1"?4:1;
+            for(int y=0;y<H;y+=factor)for(int x=0;x<W;x+=factor){
+                int code;if(!(in>>code)||code<0||code>(factor==4?40:120))return false;
+                for(int j=0;j<factor;++j)for(int k=0;k<factor;++k)
+                    p.cells[(y+j)*W+x+k]=static_cast<unsigned char>(code);
+            }
             if(!p.area())return false;
         }
         for(int i=0;i<Shapes;++i)if(tmp.worn[i]>=0&&tmp.stock[tmp.worn[i]].shape!=i)return false;
@@ -97,7 +180,7 @@ struct Inventory{
     }
 };
 // A cell is a region of the pattern, independent of world units or rig scale.
-// Slice triangles once per body. The rear seam wraps from column 23 to 0.
+// Slice triangles once per body. The rear seam wraps from the last column to 0.
 struct Point{Vec p,n;float u,v;int joint;};
 struct Face{Point a,b,c;int cell;};
 using Surface=std::vector<Face>;

@@ -66,9 +66,41 @@ static int target(const World& w){
     }
     return result;
 }
-static void changeView(int id){viewId=id;angle=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
+static Trace mark;
+static int form=Oval,threadKind=1;
+static bool guides=true,inside=false;
+static float tilt=0,mxN=0,myN=0;
+static constexpr const char* instruments[]={"TIJERAS","TIZA","AGUJA","HILO","CUERDA"};
+// Shared silhouettes for the tray, tool buttons and pointer.
+template<class Stroke> static void glyph(int t,Stroke line){
+    auto ring=[&](float x,float y,float r,Color c){
+        for(int i=0;i<16;++i){
+            float a=i*original::pi/8,b=(i+1)*original::pi/8;
+            line(x+r*std::cos(a),y+r*std::sin(a),x+r*std::cos(b),y+r*std::sin(b),.14f,c);
+        }
+    };
+    if(t==0){
+        for(float s:{-1.f,1.f}){
+            line(-.88f,s*.8f,.37f,-s*.3f,.16f,white);
+            ring(.57f,s*.4f,.29f,gold);
+        }
+    }else if(t==1){
+        line(-.68f,.58f,.55f,-.65f,.68f,white);
+        line(-.54f,.68f,.69f,-.55f,.12f,cyan);
+    }else if(t==2){
+        line(-.88f,.8f,.43f,-.51f,.115f,white);ring(.52f,-.60f,.15f,white);
+        line(.52f,-.6f,.86f,.32f,.10f,gold);line(.86f,.32f,.46f,.62f,.1f,gold);
+    }else if(t==3){
+        for(int j=-3;j<=3;++j)line(-.5f,.18f*j-.12f,.5f,.18f*j+.12f,.165f,cyan);
+        for(float s:{-1.f,1.f})line(-.73f,s*.76f,.73f,s*.76f,.22f,gold);
+    }else{
+        for(float r:{.26f,.49f,.72f})ring(0,0,r,gold);
+        line(-.22f,.68f,-.94f,.83f,.16f,gold);
+    }
+}
+static void changeView(int id){viewId=id;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
 static void enter(HWND hwnd){
-    changeView(aimed);mode=Mode::Tailor;capture(hwnd,false);
+    mark.clear();inside=false;changeView(aimed);mode=Mode::Tailor;capture(hwnd,false);
     std::fill(std::begin(keys),std::end(keys),false);interactRequest=false;buildHoldTarget=-1;
     page=sewing.current/9;join=-1;buttons.clear();notice="INVENTARIO COMPARTIDO";
 }
@@ -84,58 +116,60 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
     auto face=[&](Vec a,Vec b,Vec c,Color color,int cell){
         tri(v,a,b,c,color);if(editor)picks.push_back({a,b,c,cell});
     };
+    int blink=int((GetTickCount64()/350)%2);
+    auto preview=[&](int i,Color c){
+        if(!editor)return c;
+        if(mark.edge[i]&&((i%W/2+i/W/2+blink)%2))return blink?gold:white;
+        if(mark.area[i])return shade(c,.57f);
+        return i==hover?gold:c;
+    };
     if(!id){
         for(float x:{-.86f,.86f})for(float z:{-.46f,.46f})block(x,0,z,.1f,.83f,.1f,{.27f,.14f,.08f});
         block(0,.71f,0,1.92f,.12f,1.04f,{.32f,.16f,.085f});
         block(0,.81f,0,2,.09f,1.18f,{.53f,.31f,.16f});
         block(0,.902f,0,1.38f,.006f,1.15f,{.055f,.19f,.19f});
-        for(int i=0;i<4;++i){
-            float z=-.39f+.22f*i;
-            block(-.84f,.90f,z,.14f,.17f,.14f,threadColor(1+i,true));
-            block(-.84f,1.07f,z,.17f,.02f,.17f,gold);
+        for(int i=0;i<5;++i){
+            float z=.44f-.22f*i;
+            auto a=pos(-.963f,.922f,z-.10f),b=pos(-.716f,.922f,z-.10f);
+            auto c=pos(-.716f,.922f,z+.10f),d=pos(-.963f,.922f,z+.10f);
+            Color tile=editor&&tool==i?Color{.13f,.35f,.34f}:panel;
+            face(a,b,c,tile,N+i);face(a,c,d,tile,N+i);
+            glyph(i,[&](float x,float y,float u,float w,float thick,Color col){
+                float k=.5f*thick/std::hypot(u-x,w-y),dx=(y-w)*k,dy=(u-x)*k;
+                auto pt=[&](float l,float h){return pos(-.839f+.098f*l,.925f,z+.098f*h);};
+                quad(v,pt(x+dx,y+dy),pt(u+dx,w+dy),pt(u-dx,w-dy),pt(x-dx,y-dy),col);
+            });
         }
         block(.84f,.9f,0,.10f,.025f,1.04f,gold);
         for(int i=0;i<21;++i)block(.82f,.926f,-.5f+i*.05f,i%5?.03f:.07f,.003f,.006f,panel);
         for(int i=0;i<N;++i){
-            float x=(i%W-W*.5f)*.056f,z=(H*.5f-i/W-1)*.056f;
-            float gap=editor?.0012f:0.f;auto color=threadColor(cloth.cells[i],true);
-            if(editor&&i==hover)color=gold;
-            if(editor&&drag&&tool==0&&down>=0&&hover>=0&&i%W>=std::min(down%W,hover%W)&&i%W<=std::max(down%W,hover%W)&&i/W>=std::min(down/W,hover/W)&&i/W<=std::max(down/W,hover/W))color=shade(color,.53f);
-            auto a=pos(x,.912f,z),b=pos(x+.056f-gap,.912f,z),c=pos(x+.056f-gap,.912f,z+.056f-gap),d=pos(x,.912f,z+.056f-gap);
+            float x=(i%W-W*.5f)*.014f,z=(H*.5f-i/W-1)*.014f;
+            auto color=preview(i,threadColor(cloth.cells[i],true));
+            auto a=pos(x,.912f,z),b=pos(x+.014f,.912f,z),c=pos(x+.014f,.912f,z+.014f),d=pos(x,.912f,z+.014f);
             face(a,b,c,color,i);face(a,c,d,color,i);
         }
         return;
     }
-    block(0,0,0,.65f,.05f,.56f,{.19f,.23f,.28f});block(0,.05f,0,.59f,.018f,.51f,gold);
+    if(!editor||tilt>-.2f){block(0,0,0,.65f,.05f,.56f,{.19f,.23f,.28f});block(0,.05f,0,.59f,.018f,.51f,gold);}
     auto& body=models->bodies[id-1];
     float scale=blank::modelScale*(editor?sizes[sizeId]:1.f);
-    auto at=[&](Vec p){return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
+    auto at=[&](Vec p){p=formPoint(p,id==1);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
     for(auto& t:body){
         Vec p[3];
         for(int i=0;i<3;++i)p[i]=anatomy::rest(t.bone,t.points[i]);
         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
         face(at(p[0]),at(p[1]),at(p[2]),shade({.98f,.97f,.94f},light),-1);
-        auto line=[&](bool vertical,float h){
-            Vec ends[2];int count=0;
-            for(int i=0;i<3;++i){
-                Vec a=p[i],b=p[(i+1)%3];float u=vertical?a.x:a.y,w=vertical?b.x:b.y;
-                if((u<h)!=(w<h)&&count<2)ends[count++]=blank::mix(a,b,(h-u)/(w-u));
-            }
-            if(count!=2)return;
-            Vec offset=blank::mul(lowpoly::unit(blank::add(t.normals[0],t.normals[1])),.034f);
-            Vec a=blank::add(ends[0],offset),b=blank::add(ends[1],offset);
-            Vec d=vertical?Vec{.049f,0,0}:Vec{0,.049f,0};
-            quad(v,at(a),at(b),at(blank::add(b,d)),at(blank::add(a,d)),{.24f,.32f,.35f});
-        };
-        for(float y:{2.5f,6.f,10.f,15.6f,18.f,20.f,23.f,26.f,29.f,31.5f,34.5f})line(false,y);
-        for(float x:{-4.6f,-1.8f,0.f,1.8f,4.6f})line(true,x);
+        if(guides)for(int k=0;k<3;++k){
+            auto& vertex=v[v.size()-3+k];
+            vertex.material=997;vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
+        }
     }
     for(auto& f:tailor::surface(body,cloth.shape)){
         auto code=cloth.cells[f.cell];if(!code)continue;
         auto q=[&](const tailor::Point& u){return at(blank::add(u.p,blank::mul(u.n,.20f)));};
         auto color=threadColor(code,true);
-        if(editor&&hover==f.cell)color=gold;
+        color=preview(f.cell,color);
         face(q(f.a),q(f.b),q(f.c),shade(color,.78f+.21f*std::abs(f.a.n.z)),f.cell);
     }
 }
@@ -145,9 +179,9 @@ static void fixtures(std::vector<Vertex>& v,Vec eye){
 }
 static void camera(Vec& eye,Vec& focus){
     float size=sizes[sizeId];
-    float d=(viewId?1.98f*std::max(1.f,size):1.50f)/zoom;
+    float d=(viewId?1.98f*std::max(1.f,size):std::max(1.44f,2.82f*height/std::max(1u,width)))/zoom;
     focus=viewId?Vec{0,.07f+.89f*size+pan,0}:Vec{panX,.91f,pan};
-    eye=viewId?Vec{d*std::sin(angle),focus.y,-d*std::cos(angle)}:Vec{panX,focus.y+d,pan-.001f};
+    eye=viewId?Vec{d*std::sin(angle)*std::cos(tilt),focus.y+d*std::sin(tilt),-d*std::cos(angle)*std::cos(tilt)}:Vec{panX,focus.y+d,pan-.001f};
 }
 static int pick(float x,float y){
     auto vp=XMLoadFloat4x4(&matrix);
@@ -190,42 +224,113 @@ static void ui(std::vector<Vertex>& v,float aspect){
         int id=page*9+i;if(id>=int(sewing.stock.size()))break;
         auto& q=sewing.stock[id];float y=.644f-.121f*i;
         int code=*std::find_if(q.cells.begin(),q.cells.end(),[](auto x){return x!=0;});
-        std::string title=std::to_string(id+1)+" "+names[(code-1)/8]+" "+std::to_string(q.area());
-        if(sewing.worn[q.shape]==id)title+=" *";
-        btn(100+id,title,-.942f,y,.349f,id==sewing.current||join==id,.105f);
-        rect(v,-.976f,y+.048f,.026f,.096f,threadColor(code,true));
+        std::string title=std::to_string(id+1)+" "+names[((code-1)%40)/8];
+        if(sewing.worn[q.shape]==id)title+=" / USO";
+        btn(100+id,title,-.906f,y,.313f,id==sewing.current||join==id,.105f);
+        buttons.push_back({-.986f,y+.05f,.08f,.10f,100+id});
+        for(int row=0;row<10;++row)for(int col=0;col<12;++col){
+            int sample=q.cells[(row*8+4)*W+col*8+4];
+            if(sample)rect(v,-.982f+col*.006f,y+.048f-row*.0096f,.0061f,.0097f,threadColor(sample,true));
+        }
     }
     btn(3,"<",-.97f,-.46f,.093f);btn(4,">",-.7f,-.46f,.093f);
     label(std::to_string(page+1)+" / "+std::to_string((sewing.stock.size()+8)/9),-.87f,-.46f,.16f,white);
     btn(5,std::string("TELA / ")+names[fabric],-.977f,-.583f,.378f);
     btn(6,"+ NUEVA TELA",-.977f,-.714f,.378f,true);
-    label("PATRON",.59f,.76f,.39f,cyan,.011f);
-    for(int i=0;i<3;++i)btn(20+i,labels[i],.59f+i*.132f,.65f,.126f,i==p.shape);
-    btn(30,"CORTAR",.59f,.53f,.188f,tool==0);btn(31,"PINTAR",.795f,.53f,.188f,tool==1);
+    auto icon=[&](int t,float cx,float cy,float r){
+        glyph(t,[&](float x,float y,float u,float w,float thick,Color col){
+            float k=.5f*thick/std::hypot(u-x,w-y),dx=(y-w)*k,dy=(u-x)*k;
+            auto pt=[&](float l,float h){return Vec{cx+l*r/aspect,cy+h*r,0};};
+            quad(v,pt(x+dx,y+dy),pt(u+dx,w+dy),pt(u-dx,w-dy),pt(x-dx,y-dy),col,1);
+        });
+    };
+    label("1 / HERRAMIENTA",.59f,.78f,.39f,cyan);
+    for(int i=0;i<5;++i){
+        float x=.59f+(i%3)*.133f,y=.672f-.111f*(i/3);
+        btn(30+i,"",x,y,.126f,tool==i,.104f);
+        icon(i,x+.063f,y+.020f,.028f);
+        label(instruments[i],x,y-.027f,.126f,i==tool?gold:white,.0058f);
+    }
+    btn(8,join<0?"UNIR":"CANCELAR",.856f,.561f,.126f,join>=0,.104f);
+    label("2 / TRAZADO",.59f,.444f,.39f,cyan);
+    const char* shapes[]={"RECTA","CIRCULO","OVALO","CUADRO","LIBRE"};
+    for(int i=0;i<5;++i)btn(60+i,shapes[i],.59f+(i%3)*.133f,.354f-.087f*(i/3),.126f,form==i,.075f);
+    btn(65,"BORRAR",.856f,.267f,.126f,false,.075f);
     for(int i=0;i<8;++i){
         float x=.59f+i*.05f;
-        buttons.push_back({x,.456f,.046f,.081f,40+i});
-        rect(v,x,.456f,.046f,.081f,i==dye?white:panel);
-        rect(v,x+.004f,.448f,.038f,.065f,threadColor(i+1,true));
+        buttons.push_back({x,.202f,.046f,.081f,40+i});
+        rect(v,x,.202f,.046f,.081f,i==dye?white:panel);
+        rect(v,x+.004f,.194f,.038f,.065f,threadColor(i+1,true));
     }
-    btn(7,"TENIR TODO",.59f,.291f,.39f);
-    label("MOVER RECORTE",.59f,.167f,.39f,cyan);
+    label("3 / APLICAR",.59f,.059f,.39f,cyan);
+    const char* apply[]={"CORTAR","PINTAR","COSER"};
+    for(int i=0;i<3;++i)btn(70+i,apply[i],.59f+i*.133f,-.033f,.126f,mark.pending()&&std::min(tool,2)==i);
+    btn(7,"TENIR TODO",.59f,-.138f,.19f);btn(9,"DESHACER",.79f,-.138f,.19f);
+    label("PRENDA / AJUSTAR",.59f,-.235f,.39f,cyan);
+    for(int i=0;i<3;++i)btn(20+i,labels[i],.59f+i*.133f,-.326f,.126f,i==p.shape);
     const char* arrows[]={"IZQ","DER","SUBIR","BAJAR"};
-    for(int i=0;i<4;++i)btn(50+i,arrows[i],.59f+i*.1f,.064f,.092f);
-    btn(8,join<0?"COSER CON OTRA PIEZA":"ELIGE PIEZA / CANCELAR",.59f,-.066f,.39f,join>=0);
-    btn(9,"DESHACER",.59f,-.185f,.39f);
-    btn(13,"CENTRAR VISTA",.59f,-.304f,.39f);
+    for(int i=0;i<4;++i)btn(50+i,arrows[i],.59f+i*.1f,-.425f,.092f);
+    btn(13,"CENTRAR",.59f,-.524f,.19f);
     if(viewId){
-        const char* scaleName[]={"TALLA / DUENDE","TALLA / HUMANO","TALLA / OGRO"};
-        btn(15,scaleName[sizeId],.59f,-.437f,.39f,true);
-    }else label("PRUEBA LIBRE",.59f,-.457f,.39f,gold);
-    btn(14,sewing.worn[p.shape]==sewing.current?"QUITAR DEL JUGADOR":"VESTIR AL JUGADOR",.59f,-.58f,.39f,true);
-    label(std::string(labels[p.shape])+" / "+std::to_string(p.area())+" CELDAS",.59f,-.721f,.39f,white);
-    label(notice,-.99f,-.89f,1.98f,cyan);
-    label("IZQ ARRASTRA PARA CORTAR O PINTAR  /  DER GIRA Y DESPLAZA  /  RUEDA ZOOM  /  ESC GUARDA Y SALE",-.99f,-.955f,1.98f,white,.0076f);
+        const char* scaleName[]={"DUENDE","HUMANO","OGRO"};
+        btn(15,scaleName[sizeId],.79f,-.524f,.19f,true);
+        btn(16,guides?"OCULTAR GUIAS":"MOSTRAR GUIAS",.59f,-.625f,.39f);
+    }else btn(17,"PROBAR EN MANIQUI",.59f,-.625f,.39f);
+    btn(14,sewing.worn[p.shape]==sewing.current?"QUITAR DEL JUGADOR":"VESTIR AL JUGADOR",.59f,-.738f,.39f,true);
+    std::string help=form==Straight?"ARRASTRA UNA RECTA / INVIERTE EL SENTIDO PARA CAMBIAR DE LADO":
+        form==Freehand?"DIBUJA EL CONTORNO / SE CIERRA AL SOLTAR":"ARRASTRA SOBRE LA TELA PARA MARCAR LA FORMA";
+    if(mark.pending())help="VISTA PREVIA / CORTAR AL INVENTARIO / PINTAR AREA / COSER BORDE / ESC CANCELA";
+    label(notice.empty()?help:notice,-.99f,-.888f,1.98f,cyan);
+    label(viewId?"DERECHO GIRA E INCLINA / SHIFT Y DERECHO DESPLAZA / RUEDA ZOOM / ESC SALIR":
+        "ELIGE UNA HERRAMIENTA / DERECHO DESPLAZA / RUEDA ZOOM / ESC SALIR",-.99f,-.957f,1.98f,white,.0075f);
+    if(inside&&!spin){
+        rect(v,mxN-.012f/aspect,myN+.012f,.024f/aspect,.024f,panel);
+        rect(v,mxN-.007f/aspect,myN+.007f,.014f/aspect,.014f,gold);
+        icon(tool,mxN+.054f/aspect,myN-.049f,.047f);
+    }
+}
+static void applyTrace(int id){
+    if(!mark.pending()){notice="PRIMERO TRAZA SOBRE LA TELA";return;}
+    remember();
+    if(id==70){
+        if(!sewing.cut(mark.area)){
+            undo.pop_back();notice=sewing.stock.size()>=limit?"INVENTARIO LLENO":"MARCA SOLO UNA PARTE DE LA TELA";return;
+        }
+        page=(int(sewing.stock.size())-1)/9;
+        notice="RECORTE GUARDADO / PIEZA "+std::to_string(sewing.stock.size());
+    }else{
+        Mask selection=id==71?mark.area:mark.edge;
+        if(id==72&&threadKind==2)for(int i=0;i<N;++i)if(mark.edge[i]){
+            if(i%W)selection[i-1]=1;
+            if(i%W<W-1)selection[i+1]=1;
+            if(i>=W)selection[i-W]=1;
+            if(i<N-W)selection[i+W]=1;
+        }
+        if(!sewing.decorate(selection,dye,id==71?0:threadKind)){
+            undo.pop_back();notice="SIN CAMBIOS / REVISA EL COLOR Y EL TRAZO";return;
+        }
+        notice=id==71?"PATRON PINTADO":threadKind==2?"CORDON APLICADO":"BORDE COSIDO";
+    }
+    mark.clear();
 }
 static void action(HWND hwnd,int id){
     notice.clear();
+    if(id==65){mark.clear();join=-1;return;}
+    if(id>=70&&id<=72){applyTrace(id);return;}
+    if(id>=60&&id<=64){form=id-60;mark.clear();return;}
+    if(id>=30&&id<=34){
+        tool=id-30;join=-1;
+        if(tool==3||tool==4)threadKind=tool==4?2:1;
+        notice=tool==0?"TRAZA Y CONFIRMA CON CORTAR":tool==1?"DIBUJA Y ELIGE CORTAR / PINTAR / COSER":
+            threadKind==2?"TRAZA Y PULSA COSER PARA UN CORDON GRUESO":"TRAZA Y PULSA COSER PARA UNA COSTURA FINA";
+        return;
+    }
+    if(id==16){guides=!guides;return;}
+    if(id==17){changeView(1);return;}
+    if(id==9&&mark.pending()){mark.clear();return;}
+    if(mark.pending()&&(id>=100||id==6||id==7||id==8||(id>=50&&id<=53))){
+        notice="APLICA EL TRAZO O PULSA ESC PARA BORRARLO";return;
+    }
     if(id>=100){
         int index=id-100;
         if(index>=int(sewing.stock.size()))return;
@@ -257,54 +362,58 @@ static void action(HWND hwnd,int id){
         if(!sewing.equip(anatomyOf(models->bodies[look.body]))){notice="FALTA LA REGION CORPORAL";undo.pop_back();}
         else notice=sewing.worn[sewing.active().shape]>=0?"PRENDA EQUIPADA":"PRENDA RETIRADA";
     }else if(id>=20&&id<23&&sewing.active().shape!=id-20){remember();sewing.reshape(id-20);changeView(viewId);}
-    else if(id==30||id==31)tool=id-30;
-    else if(id>=40&&id<48){dye=id-40;tool=1;}
+
+    else if(id>=40&&id<48){dye=id-40;}
     else if(id>=50&&id<54){
         remember();if(!sewing.move((id==51)-(id==50),(id==53)-(id==52))){undo.pop_back();notice="LIMITE DEL PATRON";}
     }
 }
-static void paint(int i){
-    if(i<0)return;
-    auto& c=sewing.active().cells[i];if(c)c=1+(c-1)/8*8+dye;
-}
 static bool input(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_SETCURSOR&&LOWORD(lp)==HTCLIENT&&inside){SetCursor(nullptr);return true;}
     if(msg==WM_KEYDOWN){
         if(!(lp&(1LL<<30))){
-            if(wp==VK_ESCAPE)leave(hwnd);
+            if(wp==VK_ESCAPE){
+                if(mark.pending()||join>=0){drag=false;ReleaseCapture();action(hwnd,65);}
+                else leave(hwnd);
+            }
             else if(wp=='Z'&&GetKeyState(VK_CONTROL)<0&&!drag)action(hwnd,9);
             else if(wp=='S'&&GetKeyState(VK_CONTROL)<0)action(hwnd,1);
         }
         return true;
     }
     if(msg==WM_CHAR||msg==WM_KEYUP||(msg==WM_SYSKEYDOWN&&wp!=VK_F4))return true;
-    if(msg==WM_CAPTURECHANGED||msg==WM_KILLFOCUS){drag=spin=false;return false;}
+    if(msg==WM_CAPTURECHANGED||msg==WM_KILLFOCUS){drag=spin=false;if(msg==WM_KILLFOCUS)inside=false;return false;}
     if(msg<WM_MOUSEFIRST||msg>WM_MOUSELAST)return false;
     int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
     float x=2.f*mx/std::max(width,1u)-1,y=1-2.f*my/std::max(height,1u);
     if(msg==WM_MOUSEWHEEL){zoom=std::clamp(zoom*(GET_WHEEL_DELTA_WPARAM(wp)>0?1.12f:.893f),.8f,viewId?4.f:2.4f);return true;}
-    if(msg==WM_RBUTTONDOWN&&!drag){spin=true;lastX=mx;lastY=my;SetCapture(hwnd);}
+    mxN=x;myN=y;inside=std::abs(x)<.575f&&std::abs(y)<.84f;
+    SetCursor(inside?nullptr:LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)));
+    if(msg==WM_RBUTTONDOWN&&!drag&&inside){spin=true;lastX=mx;lastY=my;SetCapture(hwnd);}
     if(msg==WM_RBUTTONUP&&spin){spin=false;ReleaseCapture();}
     if(msg==WM_MOUSEMOVE&&spin){
-        if(viewId)angle+=(mx-lastX)*.012f;else panX=std::clamp(panX-(mx-lastX)*.002f,-.68f,.68f);
-        pan=std::clamp(pan+(my-lastY)*.002f,-.82f,.82f);
+        if(viewId&&!(wp&MK_SHIFT)){
+            angle+=(mx-lastX)*.012f;
+            tilt=std::clamp(tilt+(my-lastY)*.012f,-1.565f,1.565f);
+        }else{
+            if(!viewId)panX=std::clamp(panX-(mx-lastX)*.002f/zoom,-.88f,.88f);
+            pan=std::clamp(pan+(my-lastY)*.002f/zoom,-1.45f,1.45f);
+        }
         lastX=mx;lastY=my;return true;
     }
     if(msg==WM_LBUTTONDOWN&&!spin){
         for(auto b:buttons)if(hitBox(x,y,b.x,b.y,b.w,b.h)){action(hwnd,b.id);return true;}
-        down=hover=std::abs(x)<.575f&&std::abs(y)<.84f?pick(x,y):-1;
-        if(down>=0){drag=true;SetCapture(hwnd);if(tool){remember();paint(down);}}
-    }
-    if(msg==WM_MOUSEMOVE||msg==WM_LBUTTONUP){
-        hover=std::abs(x)<.575f&&std::abs(y)<.84f?pick(x,y):-1;
-        if(drag&&tool)paint(hover);
-        if(drag&&msg==WM_LBUTTONUP){
-            if(!tool&&hover>=0){
-                remember();
-                if(sewing.cut(down,hover)){page=(int(sewing.stock.size())-1)/9;notice="RECORTE GUARDADO / PIEZA "+std::to_string(sewing.stock.size());}
-                else{undo.pop_back();notice="SELECCIONA UNA PARTE DE LA TELA";}
-            }
-            drag=false;ReleaseCapture();
+        down=hover=inside?pick(x,y):-1;
+        if(down>=N){action(hwnd,30+down-N);return true;}
+        if(down>=0){
+            notice.clear();join=-1;drag=true;SetCapture(hwnd);
+            mark.clear();mark.update(down,form);
         }
+    }
+    if(drag&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONUP)){
+        hover=inside?pick(x,y):-1;
+        mark.update(hover,form);
+        if(msg==WM_LBUTTONUP){drag=false;ReleaseCapture();}
     }
     return true;
 }
