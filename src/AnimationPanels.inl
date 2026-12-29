@@ -17,7 +17,7 @@ if(id==dock::Library){
             auto& s=eas::state;s.folded[b]=!s.folded[b];s.tree();
         });
         else fill(x+9,y+10,5,5,muted);
-        button(x+26,y,230-x,25,boneName(b),[b](HWND){eas::state.bone=b;},studio.bone==b);
+        button(x+26,y,230-x,25,boneName(b),[b](HWND){eas::state.bone=b;eas::camera.selected=true;},studio.bone==b);
     }
     button(9,629,54,29,"<",[](HWND){eas::state.scroll-=eas::Studio::rows;});
     label(65,629,136,29,std::to_string(studio.scroll+1)+" - "+std::to_string(std::min(studio.count,studio.scroll+studio.rows))+" / "+std::to_string(studio.count),muted,true);
@@ -71,22 +71,42 @@ if(id==dock::Parts){
     constexpr Color inks[]={{.36f,.9f,.82f},{.98f,.74f,.35f},{.59f,.67f,1.f}};
     constexpr const char* names[]={"ROTACION","POSICION","ESCALA"};
     for(int k=0;k<3;++k){
-        label(10,72+38*k,98,33,names[k],inks[k],false,1.55f);
-        fill(112,72+38*k,624,33,black);
+        label(10,68+29*k,98,26,names[k],inks[k],false,1.55f);
+        fill(112,68+29*k,624,26,black);
     }
     for(int k=0;k<=20;++k){
         float x=112+31.2f*k;
         fill(x,k%5?66:61,1,k%5?115:120,k%5?head:Color{.22f,.30f,.36f});
         if(k%5==0)label(x-26,40,52,21,num(duration*k/20),muted,true,1.35f);
     }
+    button(8,156,75,29,"+ FX",[](HWND h){studioAudio::edit(h,false);});
+    button(85,156,25,29,"-",[](HWND h){studioAudio::edit(h,true);});
+    fill(112,156,624,29,black);
     if(motion&&duration>0){
+        auto& audio=studioAudio::track;
+        Color green{.30f,.90f,.63f};
+        if(audio.sounds.empty())label(120,156,600,29,"SONIDO   /   + FX PARA AGREGAR WAV U OGG",muted,false,1.45f);
+        else{
+            fill(112,170,624,1,head);
+            for(int i=0;i<624;++i){
+                float h=audio.peaks[i]*12;
+                if(h>.1f)fill(112+i,170-h,1,2*h,green);
+            }
+            for(auto& event:audio.sounds){
+                float x=112+624*event.start/duration;
+                fill(x,156,2,29,green);fill(x,156,6,4,green);
+            }
+        }
+        if(!studioAudio::message.empty()){
+            fill(114,156,619,29,black);label(117,156,610,29,studioAudio::message,gold,true,1.4f);
+        }
         for(auto& track:motion->tracks)if(int(track.bone)==studio.bone&&track.channel<3){
             float last=-10;
             for(auto& key:track.keys){
                 float x=112+624*std::clamp(key.time/duration,0.f,1.f);
                 if(x-last<3)continue;
                 last=x;
-                float y=88+38*track.channel;
+                float y=81+29*track.channel;
                 fill(x-4,y-2,8,4,inks[track.channel]);fill(x-2,y-4,4,8,inks[track.channel]);
             }
         }

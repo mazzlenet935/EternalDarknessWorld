@@ -1,3 +1,5 @@
+#include "EASAudio.h"
+#include "EASViewport.h"
 #include "AnimationStudio.h"
 #include <sstream>
 using namespace edw;
@@ -25,5 +27,33 @@ int main(){
     auto r=layout.get(dock::Parts);
     a.seek(a.cursor(r.x+424*r.w/756,r),1);
     if(a.playing||std::abs(a.time-.5f)>.001f)return 9;
+    eas::Camera cam;
+    cam.frame(1);
+    if(cam.eye.y<=.92f||cam.forward().z>=0||!cam.grid)return 10;
+    Vec initial=cam.eye;
+    cam.rotate(10,20);
+    if(cam.eye.z!=initial.z||cam.pitch>=-.23f)return 11;
+    cam.move(.1f,1,0,0,false);
+    if(cam.eye.z>=initial.z||cam.eye.y>=initial.y)return 12;
+    cam.selected=true;cam.joint={.3f,1.4f,0};cam.focus(1);
+    if(!cam.orbit||cam.center.x!=.3f)return 13;
+    float radius=cam.radius;
+    cam.rotate(-150,40);
+    auto d=blank::sub(cam.eye,cam.center);
+    if(std::abs(lowpoly::dot(d,d)-radius*radius)>.0001f)return 14;
+    cam.wheel(1);
+    if(std::abs(cam.radius-radius+.5f)>.0001f)return 15;
+    cam.wheel(1000);if(cam.radius!=.15f)return 16;
+    cam.focus(1);if(cam.orbit)return 17;
+    cam.frame(1);initial=cam.eye;cam.move(.1f,0,0,1,true);
+    if(std::abs(cam.eye.y-initial.y-1.8f)>.0001f)return 18;
+    eas::AudioTrack audio;
+    eas::Sound pulse;
+    pulse.start=.5f;pulse.pcm={20000,-20000};
+    audio.sounds={pulse,pulse};audio.rebuild(1);
+    if(audio.mix[eas::hz/2]!=32767||audio.mix[eas::hz/2+1]!=-32768||audio.peaks[312]<.99f)return 19;
+    eas::Sound sample;
+    if(!sample.decode(audio.wave(.5f,1))||sample.pcm[0]!=32767||sample.pcm.size()!=eas::hz/2)return 20;
+    if(sample.decode({1,2,3})||!audio.wave(1,1).empty())return 21;
     return 0;
 }

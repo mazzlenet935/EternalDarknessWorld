@@ -28,6 +28,22 @@ float3 swatch(uint code){
     return col*(m==0?.91:m==1?1.12:m==2?.99:m==3?.82:.71);
 }
 float4 PS(P p):SV_TARGET {
+  // Metric editor grid. Filter each spacing in screen pixels at grazing angles.
+  if(p.mat==-10001){
+    float2 pos=p.world.xz;
+    float2 footprint=max(fwidth(pos),float2(.00001,.00001));
+    float2 minorDist=abs(frac(pos+.5)-.5)/footprint;
+    float2 majorDist=abs(frac(pos*.1+.5)-.5)*10/footprint;
+    float2 minorInk=saturate(1-minorDist)*saturate(1-footprint*2);
+    float2 majorInk=saturate(1.25-majorDist)*saturate(1-footprint*.2);
+    float2 axes=saturate(1.55-abs(pos)/footprint);
+    float3 sky=float3(.065,.085,.13);
+    float3 c=lerp(sky,float3(.19,.25,.30),max(minorInk.x,minorInk.y));
+    c=lerp(c,float3(.33,.42,.49),max(majorInk.x,majorInk.y));
+    c=lerp(c,float3(.58,.23,.25),axes.y);
+    c=lerp(c,float3(.24,.55,.40),axes.x);
+    return float4(lerp(c,sky,smoothstep(65,100,max(abs(pos.x),abs(pos.y)))),1);
+  }
   if(p.mat>=8192){
     uint key=(uint)p.mat-8192u;
     uint a=key&127u,b=(key>>7)&127u;
