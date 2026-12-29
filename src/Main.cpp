@@ -180,6 +180,10 @@ public:
         ComPtr<IWICBitmapScaler> scaler;ck(factory->CreateBitmapScaler(&scaler));ck(scaler->Initialize(frame.Get(),tw,th,WICBitmapInterpolationModeFant));
         ComPtr<IWICFormatConverter> convert;ck(factory->CreateFormatConverter(&convert));ck(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
         std::vector<BYTE> pixels(size_t(tw)*th*4);ck(convert->CopyPixels(nullptr,tw*4,UINT(pixels.size()),pixels.data()));
+        uploadImage(pixels,tw,th);iw=w0;ih=h0;return true;
+      }catch(...){return false;}
+    }
+    void uploadImage(const std::vector<BYTE>& pixels,UINT tw,UINT th){
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=tw;d.Height=th;d.DepthOrArraySize=1;d.MipLevels=1;d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};UINT rows=0;UINT64 rowBytes=0,total=0;device->GetCopyableFootprints(&d,0,1,0,&footprint,&rows,&rowBytes,&total);
         auto upload=heap(D3D12_HEAP_TYPE_UPLOAD);auto bd=buffer(total);ComPtr<ID3D12Resource> staging;ck(device->CreateCommittedResource(&upload,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&staging)));
@@ -188,8 +192,7 @@ public:
         ck(allocator->Reset());ck(list->Reset(allocator.Get(),nullptr));D3D12_TEXTURE_COPY_LOCATION dst{},src{};dst.pResource=tex.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;src.pResource=staging.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=footprint;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
         auto b=barrier(tex.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
         auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();handle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);libraryTexture=tex;iw=w0;ih=h0;return true;
-      }catch(...){return false;}
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);libraryTexture=tex;
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
     void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
@@ -230,7 +233,9 @@ public:
                 list->RSSetScissorRects(1,&area);
             }
             Constants bg{};XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
-            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);bool image=studio&&eas::state.active&&backgroundCount>=6&&v[backgroundCount-1].material==-12;
+            list->DrawInstanced(backgroundCount-(image?6:0),1,0,0);
+            if(image){list->SetPipelineState(uiPso.Get());list->DrawInstanced(6,1,backgroundCount-6,0);list->SetPipelineState(pso.Get());}
             list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,20,&c,0);
         }
         if(studio){
@@ -244,6 +249,7 @@ public:
         b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);ck(swap->Present(1,0));wait();
     }
 };
+#include "EASMedia.inl"
 static void tri(std::vector<Vertex>& v,Vec a,Vec b,Vec c,Color co,float ui=0){for(auto p:{a,b,c})v.push_back({p.x,p.y,p.z,co.r,co.g,co.b,ui});}
 static void quad(std::vector<Vertex>& v,Vec a,Vec b,Vec c,Vec d,Color co,float ui=0){tri(v,a,b,c,co,ui);tri(v,a,c,d,co,ui);}
 static Color shade(Color c,float k){return {c.r*k,c.g*k,c.b*k};}
@@ -538,6 +544,7 @@ struct DirectEdit {
     void clear(){selected=gizmo::none;pendingPick=gizmo::none;pickGesture=false;handles.clear();dragging=false;}
 };
 static DirectEdit direct;
+static std::vector<std::pair<size_t,int>> easSkinFaces;
 static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly::Catalog& catalog,
  const appearance::Appearance& look,const identity::Selection& identityLook,AvatarCache& cache,bool preview=false,
@@ -1165,6 +1172,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(size_t face=0;face<plan.active.size();++face){auto entry=plan.active[face];const auto& t=plan.triangle(entry);
             bool editingSkin=preview&&skinMesh&&eas::state.active&&eas::draft;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
+            if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
             for(size_t i=0;i<3;++i){
                 if(first&&!procedural::armBone(t.bone))continue;
                 if(hiddenLeg(t.bone))continue;
@@ -2835,6 +2843,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     if(mode==Mode::Tailor&&atelier::input(hwnd,msg,wp,lp))return 0;
     switch(msg){
+    case WM_DROPFILES:if(mode==Mode::Creator)easFiles(reinterpret_cast<HDROP>(wp));else DragFinish(reinterpret_cast<HDROP>(wp));return 0;
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
     case WM_SETFOCUS:focused=true;return 0;
@@ -3196,6 +3205,44 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
         break;
     }
 }
+static void easHoverSkin(std::vector<Vertex>& v){
+    auto& e=eas::edit;
+    e.hoverPart=e.hoverBone=-1;
+    if(!eas::draft||easLooking)return;
+    float x=(mouseX+1)*683,y=(1-mouseY)*372;
+    if(dock::layout.at(x,y)==dock::Library){
+        auto r=dock::layout.get(dock::Library);
+        if(r.folded)return;
+        float row=(y-r.y-26)*666/(r.h-26);
+        if(e.left==1&&row>=44&&row<44+38*std::size(eas::parts))e.hoverPart=eas::parts[int((row-44)/38)];
+        if(e.left==0&&row>=40&&row<572){
+            auto& a=eas::state;int index=int((row-40)/28)+a.scroll;
+            if(index>=0&&index<a.count)e.hoverBone=a.order[index];
+        }
+    }else if(inECC(mouseX,mouseY)){
+        auto r=dock::layout.get(dock::Viewport);
+        if(y<=r.y+63||y>=r.y+r.h-39)return;
+        auto inv=XMMatrixInverse(nullptr,XMLoadFloat4x4(&direct.vp));
+        auto unproject=[&](float z){
+            XMFLOAT3 p;XMStoreFloat3(&p,XMVector3TransformCoord(XMVectorSet(mouseX,mouseY,z,1),inv));
+            return Vec{p.x,p.y,p.z};
+        };
+        auto origin=unproject(0),dir=lowpoly::unit(blank::sub(unproject(1),origin));
+        float best=1e9f;
+        auto point=[&](size_t i){return Vec{v[i].x,v[i].y,v[i].z};};
+        for(auto [i,part]:easSkinFaces){
+            if(i+2>=v.size())continue;
+            float d=eas::rayFace(origin,dir,point(i),point(i+1),point(i+2));
+            if(d>0&&d<best){best=d;e.hoverPart=part;}
+        }
+    }
+    if(e.hoverPart<0&&e.hoverBone<0)return;
+    int part=e.hoverPart>=0?e.hoverPart:eas::partOf(e.hoverBone);
+    if(eas::camera.selected&&e.part==part)return;
+    for(auto [i,b]:easSkinFaces)if(b==part&&i+2<v.size()){
+        for(int k=0;k<3;++k){auto& p=v[i+k];p.r+=.06f;p.g+=.18f;p.b+=.19f;}
+    }
+}
 static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
     auto& edit=eas::edit;
     for(auto& h:edit.handles)h.z=-1;
@@ -3213,13 +3260,17 @@ static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
         points[b]={(q.x+1)*683,(1-q.y)*372,q.z};
         if(eas::draft->rig.deleted[b]||!inside(points[b]))points[b].z=-1;
     }
+    float mx=(mouseX+1)*683,my=(1-mouseY)*372;
+    bool onView=inECC(mouseX,mouseY)&&!easLooking;
+    if(onView)edit.hoverBone=easHitBone(mx,my);
     for(int b=0;b<eas::draft->rig.count;++b){
         Vec a=points[b];if(!inside(a))continue;
         bool selected=eas::camera.selected&&b==eas::state.bone;
-        Color c=selected?shade({.36f,1,.96f},.72f+.28f*eas::pulse(identityClock)):Color{1,.69f,.23f};
+        bool hot=b==edit.hoverBone;
+        Color c=selected?shade({.36f,1,.96f},.65f+.55f*eas::pulse(identityClock)):hot?Color{.45f,1,1}:Color{1,.69f,.23f};
         int parent=eas::draft->rig.parent[b];
-        if(parent>=0&&inside(points[parent]))segment(a,points[parent],c,selected?1.8f:.75f);
-        float size=selected?5.f:2.f;
+        if(parent>=0&&inside(points[parent]))segment(a,points[parent],c,(selected||hot)?1.8f:.75f);
+        float size=(selected||hot)?5.f:2.f;
         quad(v,screen(a.x-size,a.y),screen(a.x,a.y-size),screen(a.x+size,a.y),screen(a.x,a.y+size),c,1);
     }
     auto origin=points[eas::state.bone];
@@ -3230,8 +3281,10 @@ static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
         auto x=std::clamp(origin.x+dx,r.x+14,r.x+r.w-14);
         auto y=std::clamp(origin.y+dy,r.y+75,r.y+r.h-48);
         Vec h=edit.handles[k]={x,y,1};
-        segment(origin,h,axes[k],1.4f);
-        rect(v,x/683-1-11.f/683,1-y/372+11.f/372,22.f/683,22.f/372,edit.axis==k?Color{1,.9f,.6f}:axes[k]);
+        bool hot=onView&&std::hypot(x-mx,y-my)<13;
+        Color ink=edit.axis==k?shade({1,.93f,.57f},.7f+.55f*eas::pulse(identityClock)):hot?Color{1,1,.8f}:axes[k];
+        segment(origin,h,ink,hot||edit.axis==k?2.2f:1.4f);
+        rect(v,x/683-1-11.f/683,1-y/372+11.f/372,22.f/683,22.f/372,ink);
         text(v,k==0?"X":k==1?"Y":"Z",(x-5)/683-1,1-(y-6)/372,1.7f/372,float(width)/height,{.03f,.04f,.07f});
     }
 }
@@ -3260,7 +3313,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         if(current>=0){auto dest=dock::layout.get(current);auto src=eas::state.active?eas::canvas(current):workshop::canvas(current);px=src.x+(px-dest.x)*src.w/dest.w;py=src.y+25+(py-dest.y-26)*(src.h-25)/(dest.h-26);}
         bool over=top&&px>=x&&px<x+w&&py>=y&&py<y+h;
         if(workshop::modern){
-            fill(x,y,w,h,active?(eas::state.active?shade(Color{.16f,.31f,.34f},1+.24f*eas::pulse(identityClock)):Color{.16f,.31f,.34f}):over?Color{.17f,.235f,.30f}:Color{.085f,.124f,.171f});
+            fill(x,y,w,h,active?(eas::state.active?shade(Color{.16f,.31f,.34f},1+.52f*eas::pulse(identityClock)):Color{.16f,.31f,.34f}):over?(eas::state.active?Color{.20f,.41f,.44f}:Color{.17f,.235f,.30f}):Color{.085f,.124f,.171f});
             fill(x,y+h-1,w,1,active?gold:over?cyan:head);
             if(active)fill(x,y,3,h,gold);
             label(x+6,y,w-12,h,title,active?gold:over?cyan:white,true,1.75f);
@@ -3388,6 +3441,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         button(214,66,122,30,"HUESOS H",[](HWND){eas::camera.bones=!eas::camera.bones;},eas::camera.bones);
         constexpr const char* tools[]={"SELECCIONAR R","MOVER T","ROTAR Y","ESCALAR U"};
         for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){easTool(i);},eas::edit.tool==i);
+        if(!studioAudio::track.sounds.empty()&&eas::state.playing){
+            fill(228,110,116,50,panel);
+            for(int i=0;i<13;++i){
+                float h=4+39*studioAudio::track.meter(eas::state.time,i);
+                fill(235+8*i,135-h*.5f,5,h,cyan);
+            }
+        }
         if(!easNotice.empty()&&identityClock<easNoticeEnd){fill(225,510,735,30,panel);label(225,510,735,30,easNotice,gold,true);}
         else if(eas::edit.sound>=0&&eas::edit.sound<int(studioAudio::track.sounds.size())){
             auto& event=studioAudio::settings(eas::edit.sound);
@@ -3397,7 +3457,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             label(225,508,735,30,"VEL "+num(event.speed)+"X   VOL "+num(event.gainDb)+" DB   GRAVES "+num(event.bassDb)+" DB",cyan,true);
         }
         else if(eas::edit.axis>=0||eas::edit.dragBone>=0||eas::edit.dragAsset>=0){
-            fill(225,510,735,30,panel);label(225,510,735,30,eas::edit.dragAsset>=0?"SUELTA EN LA PISTA DE SONIDO":eas::edit.dragBone>=0?"SUELTA SOBRE EL PADRE O EN DESEMPARENTAR":"ARRASTRA PARA AJUSTAR / SHIFT PRECISION",cyan,true);
+            fill(225,510,735,30,panel);label(225,510,735,30,eas::edit.dragAsset>=0?(librarySound(assetLibrary.entries[eas::edit.dragAsset])?"SUELTA EN LA PISTA DE SONIDO":"SUELTA EN LA VISTA 3D"):eas::edit.dragBone>=0?"SUELTA SOBRE EL PADRE O EN DESEMPARENTAR":"ARRASTRA PARA AJUSTAR / SHIFT PRECISION",cyan,true);
         }
         return;
     }
@@ -3988,7 +4048,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         label(r.x+6,r.y,r.w-83,25,title,white,false,1.8f);
         for(int k=0;k<3;++k){
             float x=r.x+r.w-72+k*24;
-            fill(x+1,r.y+2,22,21,k==2?Color{.44f,.19f,.22f}:black);
+            bool hot=eas::state.active&&dock::layout.at((mouseX+1)*683,(1-mouseY)*372)==id&&
+                (mouseX+1)*683>=x&&(mouseX+1)*683<x+24&&(1-mouseY)*372<r.y+26;
+            bool active=eas::state.active&&((k==0&&r.folded)||(k==1&&dock::layout.full==id));
+            fill(x+1,r.y+2,22,21,active?shade({.20f,.41f,.44f},.8f+.5f*eas::pulse(identityClock)):
+                k==2?(hot?Color{.8f,.3f,.3f}:Color{.44f,.19f,.22f}):hot?Color{.20f,.41f,.44f}:black);
             label(x,r.y,24,25,k==0?(r.folded?"+":"-"):k==1?(dock::layout.full==id?"<>":"O"):"X",white,true);
         }
     }
@@ -4154,7 +4218,7 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
   if(e->preview==Preview::Material){materialPreview(v,int(e->index),aspect);}
   else if(e->preview==Preview::Item){float w=std::min(.42f,.66f/aspect);itemIcon(v,int(e->index),.70f-w*.5f,.245f+w*aspect*.5f,w,w*aspect);}
   else if(image){
-   if(lastImage!=e->path||imageRevision!=libraryRevision){lastImage=e->path;imageRevision=libraryRevision;loaded=renderer.loadLibraryImage(previewFile,iw,ih);}
+   if(lastImage!=e->path||imageRevision!=libraryRevision){lastImage=e->path;imageRevision=libraryRevision;easBackdrop.displayed=-1;loaded=renderer.loadLibraryImage(previewFile,iw,ih);}
    if(loaded){float h=.71f,w=h*float(iw)/std::max(1u,ih)/aspect;if(w>.49f){h*=.49f/w;w=.49f;}float x=.70f-w*.5f,y=.255f+h*.5f;
     for(int xx=0;xx<10;++xx)for(int yy=0;yy<10;++yy)rect(v,x+xx*w/10,y-yy*h/10,w/10,h/10,(xx+yy)%2?Color{.15f,.16f,.21f}:Color{.085f,.095f,.14f});
     Vertex a{x,y,0,0,0,1,1,-12},b{x+w,y,0,1,0,1,1,-12},c{x+w,y-h,0,1,1,1,1,-12},d{x,y-h,0,0,1,1,1,-12};v.insert(v.end(),{a,b,c,a,c,d});
@@ -4195,7 +4259,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.95 EAS Audio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.96 EAS Media",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4227,7 +4291,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
         atelier::models=&catalog;atelier::file=gameDirectory/L"tailoring.edw";
         {std::ifstream input(atelier::file);if(!sewing.read(input))sewing.start();}
-        ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");World world(true,true);activeWorld=&world;auto& terrain=*world.terrain;
+        DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");World world(true,true);activeWorld=&world;auto& terrain=*world.terrain;
         auto worldFile=gameDirectory/L"world-surface.edw";
         {std::ifstream in(worldFile);
             if(in&&terrain.load(in)){
@@ -4535,10 +4599,19 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 auto bg=gameCamera(world);backgroundEye=bg.eye;
                 float ar=float(width)/std::max(1u,height);
                 if(eas::state.active){
+                    easSkinFaces.clear();
                     auto frame=dock::layout.get(dock::Viewport);
                     if(eas::camera.grid&&!frame.hidden&&!frame.folded){
                         quad(v,{-8,0,-8},{8,0,-8},{8,0,8},{-8,0,8},{1,1,1});
                         for(auto& vertex:v)vertex.material=-10001.f;
+                    }
+                    if(eas::draft&&!eas::draft->background.empty()){
+                        auto path=library::Catalog::utf(eas::draft->background);
+                        if(path!=easBackdrop.path&&!easBackdrop.load(path)){
+                            easBackdrop={};easBackdrop.path=path;easTell("FONDO NO DISPONIBLE");
+                        }
+                        if(easBackdrop.displayed<0)++libraryRevision;
+                        easBackdrop.draw(renderer,v,frame,ar,eas::state.time);
                     }
                 }else terrainScene(v,world,bg.eye,procedural::unit(blank::sub(bg.target,bg.eye)),ar);
                 
@@ -4590,13 +4663,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode==Mode::Tailor){
                 XMStoreFloat4x4(&atelier::matrix,view*projection);atelier::ui(v,aspect);
             }else if(mode==Mode::Library){libraryUI(v,aspect,renderer,catalog);}
-            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);creatorUI(v,aspect,catalog);}
+            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eas::state.active)easHoverSkin(v);creatorUI(v,aspect,catalog);}
             else if(mode==Mode::Build){buildHud(v,aspect);}
             else if(mode==Mode::Paused&&renderPanel){drawRenderPanel(v,aspect);}
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.95  /  EAS AUDIO",.245f,.009f,aspect,violet);
+                centered(v,"0.0.96  /  EAS MEDIA",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

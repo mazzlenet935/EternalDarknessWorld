@@ -80,10 +80,9 @@ static void easSelect(int b,bool part){
         }
     }
 }
-static void easDropSound(int index,float time){
+static void easDropSound(const library::Entry& entry,float time){
     auto& a=eas::state;
-    if(index<0||index>=int(assetLibrary.entries.size())||!easMotion())return;
-    auto& entry=assetLibrary.entries[index];
+    if(!easMotion())return;
     if(studioAudio::clip!=a.clip)studioAudio::load();
     auto& track=studioAudio::track;
     if(track.sounds.size()>=16||easDuration()>120){easTell("LIMITE DE AUDIO");return;}
@@ -102,6 +101,44 @@ static void easDropSound(int index,float time){
     easRecord();track.sounds.push_back(std::move(sound));track.rebuild(easDuration());
     eas::camera.selected=false;eas::edit.clear();eas::edit.sound=int(track.sounds.size())-1;
     studioAudio::message.clear();easTell(studioAudio::save()?"SONIDO AGREGADO":"ERROR AL GUARDAR AUDIO");
+}
+static bool easImage(const std::filesystem::path& path){
+    auto ext=library::lower(library::nameOf(path.extension()));
+    for(auto type:{".png",".jpg",".jpeg",".jfif",".gif",".bmp",".tif",".tiff",".ico",".webp",".heic",".heif",".avif",".wdp",".jxr",".dds",".tga"})
+        if(ext==type)return true;
+    return false;
+}
+static void easChooseBackdrop(const std::filesystem::path& path){
+    if(!eas::draft)return;
+    if(!path.empty()&&!easBackdrop.load(path)){easTell("FORMATO DE IMAGEN NO DISPONIBLE");return;}
+    if(path.empty())easBackdrop={};
+    easRecord();eas::draft->background=library::nameOf(path);eas::draft->dirty=true;
+    easTell(path.empty()?"FONDO RETIRADO":"FONDO DE ANIMACION / CTRL S PARA GUARDAR");
+}
+static void easDropMedia(const library::Entry& entry,float x,float y){
+    int target=dock::layout.at(x,y);
+    if(!eas::draft||target<0)return;
+    auto r=dock::layout.get(target);
+    if(r.folded||y<r.y+26)return;
+    if(librarySound(entry)){
+        if(target==dock::Parts)easDropSound(entry,eas::edit.at(eas::state.cursor(x,r))*easDuration());
+        else easTell("SUELTA EL AUDIO EN LA LINEA DE TIEMPO");
+    }else if(target==dock::Viewport)easChooseBackdrop(entry.path);
+    else easTell("SUELTA LA IMAGEN EN LA VISTA 3D");
+}
+static void easFiles(HDROP files){
+    struct Finish{HDROP files;~Finish(){DragFinish(files);}} finish{files};
+    POINT pt{};
+    if(!eas::state.active||!eas::draft||!DragQueryPoint(files,&pt))return;
+    float x=1366.f*pt.x/std::max(1u,width),y=744.f*pt.y/std::max(1u,height);
+    UINT count=DragQueryFileW(files,0xffffffff,nullptr,0);
+    for(UINT i=0;i<std::min(count,16u);++i){
+        wchar_t path[32768]{};
+        if(!DragQueryFileW(files,i,path,32768))continue;
+        library::Entry entry{};entry.path=path;
+        easDropMedia(entry,x,y);
+        if(dock::layout.at(x,y)==dock::Viewport)break;
+    }
 }
 static void easDelete(){
     if(!eas::draft)return;
@@ -170,20 +207,8 @@ static bool easTimelineDown(HWND hwnd,float x,float y){
     }
     return false;
 }
-static void easViewportDown(HWND hwnd,float x,float y){
-    auto& e=eas::edit;auto& a=eas::state;
-    if(!eas::camera.bones||!eas::draft)return;
-    if(e.tool&&eas::camera.selected){
-        for(int i=0;i<3;++i){
-            auto p=e.handles[i];
-            if(p.z==1&&std::hypot(x-p.x,y-p.y)<13){
-                e.axis=i;e.anchor=i==1?-y:x;a.playing=false;
-                auto pose=eas::draft->joint(a.bone,a.sampleTime(easDuration()));
-                e.initial=eas::component(pose,e.tool==1?1:e.tool==2?0:2);
-                SetCapture(hwnd);return;
-            }
-        }
-    }
+static int easHitBone(float x,float y){
+    auto& e=eas::edit;
     float best=12;int hit=-1;
     for(int b=0;b<eas::draft->rig.count;++b){
         auto q=e.screen[b];if(q.z<0||q.z>1||eas::draft->rig.deleted[b])continue;
@@ -196,6 +221,24 @@ static void easViewportDown(HWND hwnd,float x,float y){
         }
         if(score<best){best=score;hit=b;}
     }
+    return hit;
+}
+static void easViewportDown(HWND hwnd,float x,float y){
+    auto& e=eas::edit;auto& a=eas::state;
+    if(!eas::draft)return;
+    if(eas::camera.bones&&e.tool&&eas::camera.selected){
+        for(int i=0;i<3;++i){
+            auto p=e.handles[i];
+            if(p.z==1&&std::hypot(x-p.x,y-p.y)<13){
+                e.axis=i;e.anchor=i==1?-y:x;a.playing=false;
+                auto pose=eas::draft->joint(a.bone,a.sampleTime(easDuration()));
+                e.initial=eas::component(pose,e.tool==1?1:e.tool==2?0:2);
+                SetCapture(hwnd);return;
+            }
+        }
+    }
+    int hit=eas::camera.bones?easHitBone(x,y):-1;
+    if(hit<0&&e.hoverPart>=0){easSelect(e.hoverPart,true);e.left=1;return;}
     if(hit>=0)easSelect(hit);
     else{e.clear();eas::camera.selected=false;}
 }
@@ -265,10 +308,7 @@ static bool easRelease(float x,float y){
             }
         }
     }else if(e.dragAsset>=0){
-        if(target==dock::Parts){
-            auto r=dock::layout.get(target);
-            if(y>=r.y+26)easDropSound(e.dragAsset,e.at(a.cursor(x,r))*easDuration());
-        }
+        if(e.dragAsset<int(assetLibrary.entries.size()))easDropMedia(assetLibrary.entries[e.dragAsset],x,y);
     }else if(e.axis<0)return false;
     e.release();return true;
 }

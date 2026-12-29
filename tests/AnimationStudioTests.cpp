@@ -121,5 +121,11 @@ int main(){
     if(std::abs(audio.mix[1]-752)>2)return 45;
     fx.speed=1;fx.pcm.assign(2000,1000);fx.bassDb=6;fx.gainDb=0;audio.rebuild(1);
     if(std::abs(audio.mix[1900]-1995)>10)return 46;
+    if(audio.meter(.04f,12)<=0||audio.meter(.5f,12)!=0||audio.meter(0,0)!=0)return 47;
+    work.background="D:\\Media Folder\\scene.gif";
+    std::stringstream media;work.write(media);eas::Draft copyMedia;copyMedia.motion=work.motion;
+    if(!copyMedia.read(media)||copyMedia.background!=work.background)return 48;
+    if(eas::rayFace({0,0,0},{0,0,1},{-1,-1,2},{1,-1,2},{0,1,2})!=2||
+       eas::rayFace({3,0,0},{0,0,1},{-1,-1,2},{1,-1,2},{0,1,2})>=0)return 49;
     return 0;
 }

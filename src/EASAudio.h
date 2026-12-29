@@ -134,6 +134,14 @@ struct AudioTrack {
             p=std::max(p,std::abs(int(mix[i]))/32768.f);
         }
     }
+    float meter(float time,int bar)const{
+        if(mix.empty()||time<0||bar<0||bar>=13)return 0;
+        int end=int(time*hz)-(12-bar)*hz/100;
+        if(end<0||end>=int(mix.size()))return 0;
+        int peak=0;
+        for(int j=std::max(0,end-hz/100);j<=end;++j)peak=std::max(peak,std::abs(int(mix[j])));
+        return std::sqrt(peak/32768.f);
+    }
     Bytes wave(float start,float speed)const{
         Bytes data;
         size_t begin=size_t(std::max(0.f,start)*hz);

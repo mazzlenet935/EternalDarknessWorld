@@ -38,6 +38,7 @@ inline Vec& component(blank::BonePose& p,int c){return c==0?p.rotation:c==1?p.po
 struct Draft {
     identity::Motion motion;
     Rig rig;
+    std::string background;
     std::vector<identity::Track> extra;
     auto& tracks(int b){return b<base?motion.tracks:extra;}
     const auto& tracks(int b)const{return b<base?motion.tracks:extra;}
@@ -126,7 +127,8 @@ struct Draft {
         remove(b,c,index);return put(b,c,t,value);
     }
     void write(std::ostream& f)const{
-        f<<"EDW_EAS_2 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<'\n';
+        f<<"EDW_EAS_3 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<'\n';
+        f<<std::quoted(background)<<'\n';
         f<<rig.count<<'\n';
         for(int b=0;b<rig.count;++b)f<<std::quoted(rig.aliases[b])<<' '<<rig.parent[b]<<' '<<rig.deleted[b]<<' '<<rig.hidden[b]<<'\n';
         for(int i=0;i<bones*3;++i)if(changed[i]){
@@ -138,8 +140,9 @@ struct Draft {
     }
     bool read(std::istream& f){
         std::string tag,name;float length;
-        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
-        bool modern=tag=="EDW_EAS_2";
+        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_3"&&tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
+        bool modern=tag!="EDW_EAS_1";
+        if(tag=="EDW_EAS_3"&&(!(f>>std::quoted(background))||background.size()>32768))return false;
         if(modern&&(!(f>>rig.count)||rig.count<base||rig.count>bones))return false;
         for(int b=0;b<rig.count;++b){
             if(modern&&(!(f>>std::quoted(rig.aliases[b]))||rig.aliases[b].size()>160))return false;
@@ -185,7 +188,7 @@ struct Editor {
     int channel=-1,key=-1,sound=-1,dragBone=-1,dragAsset=-1,axis=-1;
     float zoom=1,offset=0,anchor=0,keyTarget=0;
     bool dragSound=false,moving=false,axisChanged=false,wire=false;
-    int mesh=0;
+    int mesh=0,hoverPart=-1,hoverBone=-1;
     Vec initial{};
     std::array<Vec,bones> screen{};
     std::array<Vec,3> handles{};
@@ -199,6 +202,17 @@ struct Editor {
     }
 };
 inline Editor edit;
+inline float rayFace(Vec origin,Vec dir,Vec a,Vec b,Vec c){
+    auto u=blank::sub(b,a),w=blank::sub(c,a),p=lowpoly::cross(dir,w);
+    float det=lowpoly::dot(u,p);
+    if(std::abs(det)<1e-10f)return -1;
+    auto offset=blank::sub(origin,a);
+    float s=lowpoly::dot(offset,p)/det;
+    if(s<0||s>1)return -1;
+    auto q=lowpoly::cross(offset,u);
+    float t=lowpoly::dot(dir,q)/det;
+    return t>=0&&s+t<=1?lowpoly::dot(w,q)/det:-1;
+}
 inline int partOf(int b){
     if(b>=15&&b<=20)return b<17?15:17;
     if(b>=21&&b<=25)return b<23?21:23;

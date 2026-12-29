@@ -113,6 +113,10 @@ if(id==dock::Inspector){
     tabs(false,101,"AJUSTES","BIBLIOTECA","ANIMACIONES");
     if(editor.right==0){
         button(10,51,292,36,"EN BUCLE",[](HWND){eas::state.loop=!eas::state.loop;},studio.loop);
+        if(eas::draft&&!eas::draft->background.empty()){
+            label(10,104,292,30,library::nameOf(library::Catalog::utf(eas::draft->background).filename()),cyan,true);
+            button(10,140,292,33,"QUITAR FONDO",[](HWND){easChooseBackdrop({});});
+        }
         fill(24,59,19,19,black);if(studio.loop)label(24,59,19,19,"X",cyan,true);
         return;
     }
@@ -141,7 +145,7 @@ if(id==dock::Inspector){
             int index=indices[k];auto& entry=assetLibrary.entries[index];
             button(8,79+34*j,295,31,entry.name,[index](HWND hwnd){
                 auto& asset=assetLibrary.entries[index];
-                if(librarySound(asset)){eas::edit.dragAsset=index;SetCapture(hwnd);}
+                if(librarySound(asset)||easImage(asset.path)){eas::edit.dragAsset=index;SetCapture(hwnd);}
                 else if(asset.preview==library::Preview::Motion)selectEasClip(int(asset.index));
                 else easTell(asset.name);
             },editor.dragAsset==index);
@@ -151,7 +155,7 @@ if(id==dock::Inspector){
     button(9,562,80,29,"<",[libraryMode](HWND){--(libraryMode?eas::edit.libraryPage:eas::state.page);});
     label(90,562,132,29,std::to_string(page+1)+" / "+std::to_string(pagesCount),white,true);
     button(223,562,80,29,">",[libraryMode](HWND){++(libraryMode?eas::edit.libraryPage:eas::state.page);});
-    if(libraryMode)label(10,608,291,35,editor.folder==library::Sounds?"ARRASTRA AL TIMELINE":"BIBLIOTECA ETERNAL",cyan,true);
+    if(libraryMode)label(10,608,291,35,editor.folder==library::Sounds?"ARRASTRA AL TIMELINE":"IMAGEN A VISTA 3D",cyan,true);
     else{
         label(10,604,292,24,eas::draft?eas::draft->rig.name(studio.bone):"",cyan,true);
         if(motion){
@@ -185,11 +189,19 @@ if(id==dock::Parts){
         fill(x,k%5?66:61,1,k%5?115:120,k%5?head:Color{.22f,.30f,.36f});
         if(k%5==0)label(x-26,40,52,21,num(duration*editor.at(k/20.f)),muted,true,1.35f);
     }
-    button(8,156,100,29,"+ FX",[](HWND h){studioAudio::edit(h);});
+    button(8,156,43,29,"+ FX",[](HWND h){studioAudio::edit(h);});
     fill(112,156,624,29,black);
     if(motion&&duration>0){
         auto& audio=studioAudio::track;
-        Color green{.30f,.90f,.63f};
+        Color green{.30f,.90f,.79f};
+        float px=(mouseX+1)*683,py=(1-mouseY)*372;
+        bool overTrack=dock::layout.at(px,py)==dock::Parts;
+        auto box=dock::layout.get(dock::Parts);
+        px=(px-box.x)*756/box.w;py=(py-box.y-26)*193/(box.h-26);
+        for(int bar=0;bar<13;++bar){
+            float h=3+24*audio.meter(studio.time,bar);
+            fill(55+4*bar,170-h*.5f,2.7f,h,studio.playing?green:muted);
+        }
         if(audio.sounds.empty())label(120,156,600,29,"SONIDO   /   + FX PARA AGREGAR WAV U OGG",muted,false,1.45f);
         else{
             fill(112,170,624,1,head);
@@ -201,15 +213,18 @@ if(id==dock::Parts){
                 float left=std::max(112.f,x),right=std::min(736.f,x+widthPx);
                 if(right<left)continue;
                 bool selected=editor.sound==j;
-                Color ink=selected?shade(gold,.8f+.2f*shine):green;
+                bool hot=overTrack&&px>=left-3&&px<=right&&py>=156&&py<=185;
+                Color ink=selected?shade(gold,.72f+.48f*shine):hot?Color{.8f,1,1}:green;
                 fill(left,156+j%5,right-left,1,ink);
                 if(selected)fill(left,183,right-left,2,ink);
                 if(widthPx>0){
                     float gain=std::pow(10.f,(event.gainDb-src.gainDb)/20.f);
-                    for(float i=left;i<right;i+=1){
+                    for(float i=left;i<right;i+=5){
                         int bin=std::clamp(int(624*(i-x)/widthPx),0,623);
-                        float h=std::min(11.f,src.envelope[bin]*gain*11);
-                        if(h>.1f)fill(i,171-h,1,2*h,ink);
+                        int last=std::clamp(int(624*(i+5-x)/widthPx),bin,623);
+                        float peak=*std::max_element(src.envelope.begin()+bin,src.envelope.begin()+last+1);
+                        float h=1+10*std::sqrt(std::min(1.f,peak*gain));
+                        fill(i,171-h,std::min(3.f,right-i),2*h,ink);
                     }
                 }
                 if(x>=112&&x<=736){fill(x-1,156,3,29,ink);fill(x-2,156,7,5,ink);}
@@ -226,7 +241,10 @@ if(id==dock::Parts){
                 if(x-last<3)continue;
                 last=x;
                 float y=81+29*track.channel;
-                fill(x-4,y-2,8,4,inks[track.channel]);fill(x-2,y-4,4,8,inks[track.channel]);
+                bool hot=overTrack&&std::abs(px-x)<8&&std::abs(py-y)<14;
+                auto ink=hot?white:inks[track.channel];
+                float size=hot?6.f:4.f;
+                fill(x-size,y-2,2*size,4,ink);fill(x-2,y-size,4,2*size,ink);
             }
         }
         if(editor.key>=0&&editor.channel>=0){

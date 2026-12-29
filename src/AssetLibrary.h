@@ -29,7 +29,7 @@ inline Category classify(const fs::path& relative){
         auto folder=lower(nameOf(*first));for(size_t i=1;i<Count;++i)if(folder==folders[i])return Category(i);
     }
     auto e=lower(nameOf(relative.extension()));
-    if(e==".png"||e==".jpg"||e==".jpeg"||e==".webp"||e==".dds"||e==".tga"||e==".bmp")return Textures;
+    if(e==".png"||e==".jpg"||e==".jpeg"||e==".webp"||e==".dds"||e==".tga"||e==".bmp"||e==".gif"||e==".tif"||e==".tiff"||e==".ico"||e==".avif"||e==".heic"||e==".jfif")return Textures;
     if(e==".wav"||e==".mp3"||e==".ogg"||e==".flac")return Sounds;
     if(e==".edmodel"||e==".edscene")return Models;
     if(e==".obj"||e==".fbx"||e==".gltf"||e==".glb"||e==".bin"||e==".dae"||e==".eal")return Models;
