@@ -1,10 +1,19 @@
 #include "EASAudio.h"
 #include "EASViewport.h"
-#include "AnimationStudio.h"
+#include "AssetStudio.h"
 #include "EASMaterials.h"
 #include <sstream>
 using namespace edw;
 int main(){
+    auto lab=eal::defaults();
+    if(lab.at(600,250)!=dock::Viewport||lab.at(30,150)!=dock::Library||lab.at(1190,260)!=dock::Inspector)return 101;
+    for(int x:{40,640,1280})if(lab.at(x,620)!=dock::Parts)return 102;
+    std::stringstream labSaved;dock::Layout labRestored;
+    if(!lab.write(labSaved)||!labRestored.read(labSaved)||labRestored.at(1250,640)!=dock::Parts)return 103;
+    eal::Tree hierarchy;hierarchy.scroll=500;hierarchy.update();
+    if(hierarchy.count!=int(blank::boneCount)||hierarchy.scroll!=hierarchy.count-hierarchy.rows)return 104;
+    hierarchy.folded[0]=true;hierarchy.update();
+    if(hierarchy.count!=1||hierarchy.scroll!=0)return 105;
     auto layout=eas::defaults();
     if(layout.at(520,300)!=dock::Viewport||layout.at(520,670)!=dock::Parts||
        layout.at(100,680)!=dock::Library||layout.at(1250,250)!=dock::Inspector)return 1;
