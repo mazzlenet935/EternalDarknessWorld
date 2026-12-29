@@ -76,18 +76,18 @@ struct EasBackdrop {
         if(!next.decode(file))return false;
         *this=std::move(next);return true;
     }
-    void draw(Renderer& renderer,std::vector<Vertex>& v,dock::Box r,float aspect,float time){
+    void draw(Renderer& renderer,std::vector<Vertex>& v,dock::Box r,const eas::Plane& plane,float time){
         if(frames.empty()||r.hidden||r.folded||r.h<95)return;
         int index=int(std::upper_bound(ends.begin(),ends.end(),std::fmod(time,ends.back()))-ends.begin());
         if(index!=displayed){
             try{renderer.uploadImage(frames[index],width,height);displayed=index;}
             catch(...){displayed=-1;return;}
         }
-        float w=r.w/683,h=(r.h-94)/372,ratio=float(width)/height/aspect;
-        w=std::min(w,h*ratio);h=w/ratio;
-        float x=(r.x+r.w*.5f)/683-1-w*.5f,y=1-(r.y+r.h*.5f+15)/372+h*.5f;
-        Vertex a{x,y,0,0,0,1,1,-12},b{x+w,y,0,1,0,1,1,-12},c{x+w,y-h,0,1,1,1,1,-12},d{x,y-h,0,0,1,1,1,-12};
-        v.insert(v.end(),{a,b,c,a,c,d});
+        auto corners=plane.corners(float(width)/height);
+        for(int k:{0,1,2,0,2,3}){
+            Vec p=corners[k];
+            v.push_back({p.x,p.y,p.z,float(k==1||k==2),float(k>=2),1,0,-12});
+        }
     }
 };
 static EasBackdrop easBackdrop;

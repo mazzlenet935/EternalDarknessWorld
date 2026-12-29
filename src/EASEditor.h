@@ -35,7 +35,18 @@ struct Rig {
     }
 };
 inline Vec& component(blank::BonePose& p,int c){return c==0?p.rotation:c==1?p.position:p.scale;}
+struct Plane {
+    Vec center{0,1,-.6f},right{-1,0,0},up{0,1,0};
+    float size=1.6f;
+    std::array<Vec,4> corners(float ratio)const{
+        auto u=blank::mul(right,.5f*size*std::min(1.f,ratio));
+        auto v=blank::mul(up,.5f*size*std::min(1.f,1.f/ratio));
+        auto top=blank::add(center,v),bottom=blank::sub(center,v);
+        return {blank::sub(top,u),blank::add(top,u),blank::add(bottom,u),blank::sub(bottom,u)};
+    }
+};
 struct Draft {
+    Plane plane;
     identity::Motion motion;
     Rig rig;
     std::string background;
@@ -127,8 +138,10 @@ struct Draft {
         remove(b,c,index);return put(b,c,t,value);
     }
     void write(std::ostream& f)const{
-        f<<"EDW_EAS_3 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<'\n';
+        f<<"EDW_EAS_4 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<'\n';
         f<<std::quoted(background)<<'\n';
+        for(Vec v:{plane.center,plane.right,plane.up})f<<v.x<<' '<<v.y<<' '<<v.z<<' ';
+        f<<plane.size<<'\n';
         f<<rig.count<<'\n';
         for(int b=0;b<rig.count;++b)f<<std::quoted(rig.aliases[b])<<' '<<rig.parent[b]<<' '<<rig.deleted[b]<<' '<<rig.hidden[b]<<'\n';
         for(int i=0;i<bones*3;++i)if(changed[i]){
@@ -140,9 +153,14 @@ struct Draft {
     }
     bool read(std::istream& f){
         std::string tag,name;float length;
-        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_3"&&tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
+        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_4"&&tag!="EDW_EAS_3"&&tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
         bool modern=tag!="EDW_EAS_1";
-        if(tag=="EDW_EAS_3"&&(!(f>>std::quoted(background))||background.size()>32768))return false;
+        if((tag=="EDW_EAS_4"||tag=="EDW_EAS_3")&&(!(f>>std::quoted(background))||background.size()>32768))return false;
+        if(tag=="EDW_EAS_4"){
+            for(auto v:{&plane.center,&plane.right,&plane.up})
+                if(!(f>>v->x>>v->y>>v->z)||!(lowpoly::dot(*v,*v)<1e9f))return false;
+            if(!(f>>plane.size)||!(plane.size>=.05f&&plane.size<=32))return false;
+        }
         if(modern&&(!(f>>rig.count)||rig.count<base||rig.count>bones))return false;
         for(int b=0;b<rig.count;++b){
             if(modern&&(!(f>>std::quoted(rig.aliases[b]))||rig.aliases[b].size()>160))return false;

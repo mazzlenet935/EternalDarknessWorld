@@ -211,7 +211,7 @@ public:
         static std::vector<std::pair<float,UINT>> translucent;translucent.clear();UINT opaque=backgroundCount,runBegin=backgroundCount;
         if(backgroundCount)memcpy(mapped,v.data(),backgroundCount*sizeof(Vertex));
         for(UINT j=backgroundCount;j+2<worldCount;j+=3){int id=v[j].material>0?int(v[j].material-1)/8:0;
-            if(v[j].material==991.f||id==voxel::Glass||id==voxel::Water||id==voxel::Acid){
+            if(v[j].material==-12||v[j].material==991.f||id==voxel::Glass||id==voxel::Water||id==voxel::Acid){
                 if(j>runBegin){memcpy(mapped+opaque,v.data()+runBegin,(j-runBegin)*sizeof(Vertex));opaque+=j-runBegin;}runBegin=j+3;
                 float x=(v[j].x+v[j+1].x+v[j+2].x)/3-eye.x,y=(v[j].y+v[j+1].y+v[j+2].y)/3-eye.y,z=(v[j].z+v[j+1].z+v[j+2].z)/3-eye.z;translucent.push_back({x*x+y*y+z*z,j});
             }
@@ -233,10 +233,8 @@ public:
                 list->RSSetScissorRects(1,&area);
             }
             Constants bg{};XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
-            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);bool image=studio&&eas::state.active&&backgroundCount>=6&&v[backgroundCount-1].material==-12;
-            list->DrawInstanced(backgroundCount-(image?6:0),1,0,0);
-            if(image){list->SetPipelineState(uiPso.Get());list->DrawInstanced(6,1,backgroundCount-6,0);list->SetPipelineState(pso.Get());}
-            list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,20,&c,0);
+            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            if(!eas::state.active)list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,20,&c,0);
         }
         if(studio){
             auto r=dock::layout.get(dock::Viewport);
@@ -1130,9 +1128,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             Vec offset=blank::vector(matrices[t.bone],blank::mul(blank::sub(point,anchor),16.f));
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
         };
+        bool showWire=preview&&eas::state.active&&eas::edit.left==2&&eas::edit.wire;
         auto drawGarment=[&](const identity::Part& part,const identity::Triangle& t,
                              const std::array<Vec,3>& points,Vec color,int primary=0,int secondary=0){
             auto n=lowpoly::unit(lowpoly::cross(blank::sub(points[1],points[0]),blank::sub(points[2],points[0])));
+            if(showWire&&eas::wirePart==&part){
+                for(int j=0;j<3;++j){
+                    Vec p0=points[j];
+                    v.push_back({p0.x,p0.y,p0.z,color.x,color.y,color.z,0,-14,float(j==0),float(j==1)});
+                }
+                return;
+            }
             auto kind=original::fabric(part,t,primary,secondary);
             if(kind==original::Plain){float light=.5f+.5f*std::abs(n.x*.32f+n.y*.84f+n.z*.43f);
                 tri(v,points[0],points[1],points[2],material(blank::mul(color,light)));return;}
@@ -1221,7 +1227,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     if((t.bone==4&&(bindY>28.6f||bindY<21.f))||((t.bone==16||t.bone==22)&&bindY<19.1f)||
                        ((t.bone==37||t.bone==40)&&bindY<3.5f))shadeColor=material(creator::rgb(trim));
                 }
-                v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0});
+                bool wire=showWire&&eas::wireMesh==&mesh&&(eas::wireGroup<0||eas::wireGroup==eas::partOf(t.bone));
+                v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0,wire?-14.f:0.f,float(i==0),float(i==1)});
             }
             }
         };
@@ -4259,7 +4266,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.96 EAS Media",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.97 EAS Scene",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4605,18 +4612,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         quad(v,{-8,0,-8},{8,0,-8},{8,0,8},{-8,0,8},{1,1,1});
                         for(auto& vertex:v)vertex.material=-10001.f;
                     }
-                    if(eas::draft&&!eas::draft->background.empty()){
+                }else terrainScene(v,world,bg.eye,procedural::unit(blank::sub(bg.target,bg.eye)),ar);
+                
+                backgroundCount=UINT(v.size());
+                backgroundVP=XMMatrixLookAtLH(XMVectorSet(bg.eye.x,bg.eye.y,bg.eye.z,1),XMVectorSet(bg.target.x,bg.target.y,bg.target.z,1),XMVectorSet(0,1,0,0))*XMMatrixPerspectiveFovLH(XMConvertToRadians(65),ar,.06f,110);
+                    if(eas::state.active&&eas::draft&&!eas::draft->background.empty()){
                         auto path=library::Catalog::utf(eas::draft->background);
                         if(path!=easBackdrop.path&&!easBackdrop.load(path)){
                             easBackdrop={};easBackdrop.path=path;easTell("FONDO NO DISPONIBLE");
                         }
                         if(easBackdrop.displayed<0)++libraryRevision;
-                        easBackdrop.draw(renderer,v,frame,ar,eas::state.time);
+                        easBackdrop.draw(renderer,v,dock::layout.get(dock::Viewport),eas::draft->plane,eas::state.time);
                     }
-                }else terrainScene(v,world,bg.eye,procedural::unit(blank::sub(bg.target,bg.eye)),ar);
-                
-                backgroundCount=UINT(v.size());
-                backgroundVP=XMMatrixLookAtLH(XMVectorSet(bg.eye.x,bg.eye.y,bg.eye.z,1),XMVectorSet(bg.target.x,bg.target.y,bg.target.z,1),XMVectorSet(0,1,0,0))*XMMatrixPerspectiveFovLH(XMConvertToRadians(65),ar,.06f,110);
                 direct.points.clear();direct.ranges.clear();direct.trial=false;
                 static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(animalPreview<0)tryAvatar(v,mannequin,catalog);else voxelAnimals::visit(animalPreview==0?voxelAnimals::Species::Wolf:voxelAnimals::Species::Pig,[&](const voxelAnimals::Part& p){
                     using voxelAnimals::meters;Color c=animalPreview==0?Color{.62f,.64f,.66f}:Color{.91f,.58f,.65f};
@@ -4669,7 +4676,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.96  /  EAS MEDIA",.245f,.009f,aspect,violet);
+                centered(v,"0.0.97  /  EAS SCENE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

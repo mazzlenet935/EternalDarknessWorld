@@ -127,5 +127,21 @@ int main(){
     if(!copyMedia.read(media)||copyMedia.background!=work.background)return 48;
     if(eas::rayFace({0,0,0},{0,0,1},{-1,-1,2},{1,-1,2},{0,1,2})!=2||
        eas::rayFace({3,0,0},{0,0,1},{-1,-1,2},{1,-1,2},{0,1,2})>=0)return 49;
+    auto corners=copyMedia.plane.corners(2);
+    if(std::abs(corners[0].y-corners[2].y-.8f)>.001f||corners[1].z!=-.6f)return 50;
+    lowpoly::Mesh mesh;
+    for(int joint:{15,21}){
+        lowpoly::Triangle t{};t.bone=joint;
+        t.points={Vec{},Vec{1,0,0},Vec{1,1,0}};
+        mesh.push_back(t);
+        t.points={Vec{},Vec{1,1,0},Vec{0,1,0}};
+        mesh.push_back(t);
+    }
+    atlas.build({"arms",&mesh});
+    if(atlas.tiles.size()!=4||atlas.islands!=2)return 51;
+    atlas.build({"left",&mesh,{1,1,1},nullptr,nullptr,15});
+    if(atlas.tiles.size()!=2||atlas.islands!=1)return 52;
+    for(auto& tile:atlas.tiles)for(auto uv:tile.uv)
+        if(!(uv.x>=0&&uv.x<=1&&uv.y>=0&&uv.y<=1))return 53;
     return 0;
 }

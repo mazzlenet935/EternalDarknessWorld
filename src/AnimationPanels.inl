@@ -71,18 +71,29 @@ if(id==dock::Library){
         button(9,186,248,32,map.image?"ALFA":"NORMALES",[](HWND){eas::edit.uv=1;},editor.uv==1);
         if(!map.image)button(9,222,248,32,"VER TRIANGULOS",[](HWND){eas::edit.wire=!eas::edit.wire;},editor.wire);
         static eas::Atlas atlas;atlas.build(map);
+        eas::wireMesh=map.mesh;eas::wirePart=map.part;eas::wireGroup=map.group;
         fill(10,268,246,246,black);
-        for(int y=0;y<150;++y)for(int x=0;x<150;++x){
-            auto& px=atlas.pixels[y*150+x];if(px.depth<=-1e9f)continue;
-            Vec rgb=editor.uv?px.normal:px.color;
-            if(map.image){
+        auto panelBox=dock::layout.get(dock::Library);
+        float ratio=(panelBox.w/266)/((panelBox.h-26)/666)*aspect*(744.f/1366);
+        float imageRatio=map.image&&map.image->rows?float(map.image->cols)/map.image->rows:1.f;
+        float w=240*std::min(1.f,imageRatio/ratio),h=240*std::min(1.f,ratio/imageRatio);
+        float ox=133-w*.5f,oy=391-h*.5f;
+        if(map.image){
+            for(int y=0;y<150;++y)for(int x=0;x<150;++x){
+                auto& px=atlas.pixels[y*150+x];if(px.depth<=-1e9f)continue;
                 float g=((x/10+y/10)%2)?.18f:.1f;
-                rgb=editor.uv?Vec{px.depth,px.depth,px.depth}:blank::mix({g,g,g},px.color,px.depth);
-            }else if(editor.wire&&px.edge)rgb={.15f,.88f,.84f};
-            fill(13+x*1.6f,271+y*1.6f,1.6f,1.6f,{rgb.x,rgb.y,rgb.z});
+                Vec rgb=editor.uv?Vec{px.depth,px.depth,px.depth}:blank::mix({g,g,g},px.color,px.depth);
+                fill(ox+x*w/150,oy+y*h/150,w/150,h/150,{rgb.x,rgb.y,rgb.z});
+            }
+        }else{
+            for(auto& tile:atlas.tiles)for(int j=0;j<3;++j){
+                Vec p=tile.uv[j],rgb=editor.uv?tile.normal[j]:tile.color[j];
+                v.push_back({X(ox+w*p.x),Y(oy+h*p.y),0,rgb.x,rgb.y,rgb.z,1,editor.wire?-14.f:0.f,float(j==0),float(j==1)});
+            }
         }
-        label(8,526,250,28,map.image?"TEXTURA ORIGINAL":"PROYECCION GENERADA",cyan,true);
-        label(8,559,250,26,map.image?std::to_string(map.image->cols)+" X "+std::to_string(map.image->rows):"6 VISTAS / SIN UV NATIVAS",muted,true,1.45f);
+        label(8,526,250,28,map.image?"TEXTURA ORIGINAL":"ATLAS UV GENERADO",cyan,true);
+        label(8,559,250,26,map.image?std::to_string(map.image->cols)+" X "+std::to_string(map.image->rows):
+            std::to_string(atlas.islands)+" ISLAS / "+std::to_string(atlas.tiles.size())+" TRI",muted,true,1.45f);
         label(8,606,250,26,"CLIC EN NOMBRE / ELEGIR",muted,true,1.45f);
         return;
     }
@@ -115,7 +126,22 @@ if(id==dock::Inspector){
         button(10,51,292,36,"EN BUCLE",[](HWND){eas::state.loop=!eas::state.loop;},studio.loop);
         if(eas::draft&&!eas::draft->background.empty()){
             label(10,104,292,30,library::nameOf(library::Catalog::utf(eas::draft->background).filename()),cyan,true);
-            button(10,140,292,33,"QUITAR FONDO",[](HWND){easChooseBackdrop({});});
+            label(10,140,292,26,"IMAGEN EN ESCENA",gold,true);
+            auto& plane=eas::draft->plane;
+            for(int i=0;i<4;++i){
+                const char* names[]={"X","Y","Z","TAMANO"};
+                float y=175+i*38;
+                float value=i==0?plane.center.x:i==1?plane.center.y:i==2?plane.center.z:plane.size;
+                label(56,y,200,32,std::string(names[i])+"  "+num(value)+" M",white,true);
+                for(int sign:{-1,1})button(sign<0?10:258,y,44,32,sign<0?"-":"+",[i,sign](HWND){
+                    easRecord();auto& p=eas::draft->plane;
+                    float& q=i==0?p.center.x:i==1?p.center.y:i==2?p.center.z:p.size;
+                    q+=sign*(keys[VK_SHIFT]?.01f:.1f);
+                    if(i==3)q=std::clamp(q,.05f,32.f);
+                    eas::draft->dirty=true;
+                });
+            }
+            button(10,338,292,33,"QUITAR IMAGEN",[](HWND){easChooseBackdrop({});});
         }
         fill(24,59,19,19,black);if(studio.loop)label(24,59,19,19,"X",cyan,true);
         return;

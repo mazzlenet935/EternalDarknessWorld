@@ -108,12 +108,25 @@ static bool easImage(const std::filesystem::path& path){
         if(ext==type)return true;
     return false;
 }
-static void easChooseBackdrop(const std::filesystem::path& path){
+static void easChooseBackdrop(const std::filesystem::path& path,float x=0,float y=0){
     if(!eas::draft)return;
     if(!path.empty()&&!easBackdrop.load(path)){easTell("FORMATO DE IMAGEN NO DISPONIBLE");return;}
     if(path.empty())easBackdrop={};
     easRecord();eas::draft->background=library::nameOf(path);eas::draft->dirty=true;
-    easTell(path.empty()?"FONDO RETIRADO":"FONDO DE ANIMACION / CTRL S PARA GUARDAR");
+    if(!path.empty()){
+        auto& cam=eas::camera;auto& plane=eas::draft->plane;
+        auto frame=dock::layout.get(dock::Viewport);
+        auto forward=cam.forward();
+        plane.right=cam.right();plane.up=lowpoly::unit(lowpoly::cross(forward,plane.right));
+        float distance=std::clamp(lowpoly::dot(blank::sub(Vec{0,1,0},cam.eye),forward)+.4f,.5f,20.f);
+        float scale=2*distance*std::tan(32.5f*eas::Camera::pi/180)/(frame.h-58);
+        float dx=(x-frame.x-frame.w*.5f)*scale*(float(width)/height)*(744.f/1366);
+        float dy=(frame.y+frame.h*.5f-3-y)*scale;
+        plane.center=blank::add(blank::add(cam.eye,blank::mul(forward,distance)),
+            blank::add(blank::mul(plane.right,dx),blank::mul(plane.up,dy)));
+        plane.size=std::clamp(distance*.65f,.15f,4.f);
+    }
+    easTell(path.empty()?"IMAGEN RETIRADA":"IMAGEN 3D / POSICION Y TAMANO EN AJUSTES");
 }
 static void easDropMedia(const library::Entry& entry,float x,float y){
     int target=dock::layout.at(x,y);
@@ -123,7 +136,7 @@ static void easDropMedia(const library::Entry& entry,float x,float y){
     if(librarySound(entry)){
         if(target==dock::Parts)easDropSound(entry,eas::edit.at(eas::state.cursor(x,r))*easDuration());
         else easTell("SUELTA EL AUDIO EN LA LINEA DE TIEMPO");
-    }else if(target==dock::Viewport)easChooseBackdrop(entry.path);
+    }else if(target==dock::Viewport)easChooseBackdrop(entry.path,x,y);
     else easTell("SUELTA LA IMAGEN EN LA VISTA 3D");
 }
 static void easFiles(HDROP files){
