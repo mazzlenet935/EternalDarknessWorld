@@ -1,6 +1,7 @@
 #include "EASAudio.h"
 #include "EASViewport.h"
 #include "AnimationStudio.h"
+#include "EASMaterials.h"
 #include <sstream>
 using namespace edw;
 int main(){
@@ -79,5 +80,28 @@ int main(){
     clip.write(extended);
     eas::Draft restored;restored.motion=clip.motion;
     if(!restored.read(extended)||restored.motion.tracks[0].keys.back().time!=1.25f)return 30;
+    eas::Draft work;work.motion={"arm",1,{}};
+    int child=work.rig.create(15),tip=work.rig.create(child);
+    if(child!=eas::base||work.rig.attach(15,tip)||work.rig.parent[child]!=15)return 31;
+    work.rig.aliases[child]="Arm helper";work.put(child,1,0,{1,0,0});
+    work.put(child,1,1,{3,0,0});work.put(tip,2,0,{2,1,1});
+    std::stringstream project;work.write(project);
+    eas::Draft opened;opened.motion=work.motion;
+    if(!opened.read(project)||opened.rig.name(child)!="Arm helper"||opened.joint(child,.5f).position.x!=2)return 32;
+    lowpoly::Matrices matrices{};matrices[15].t={5,0,0};
+    std::array<Vec,eas::bones> points{};
+    opened.apply(matrices,.5f,[](int){return Vec{};},points);
+    if(points[child].x!=9||points[tip].x!=11||points[tip].y!=-4)return 33;
+    opened.rig.erase(child);
+    if(opened.rig.parent[tip]!=15)return 34;
+    std::stringstream legacy;
+    legacy<<"EDW_EAS_1 arm 1\n";
+    for(auto& bone:blank::bones)legacy<<bone.parent<<" 0 0\n";
+    legacy<<"-1\n";
+    eas::Draft previous;previous.motion=work.motion;
+    if(!previous.read(legacy)||previous.rig.count!=eas::base)return 35;
+    identity::Layer texture{0,0,1,1,1,1,{255,0,0,128}};
+    eas::Atlas atlas;atlas.build({"layer",nullptr,{},nullptr,&texture});
+    if(atlas.pixels[0].color.x!=1||atlas.pixels[0].depth!=128.f/255)return 36;
     return 0;
 }

@@ -17,7 +17,7 @@ if(id==dock::Library){
             bool hidden=eas::draft&&eas::draft->rig.hidden[b];
             button(10,44+j*38,245,34,std::string(hidden?"+  ":"")+eas::partNames[j],[b](HWND){
                 if(eas::draft&&eas::draft->rig.hidden[b]){
-                    eas::draft->rig.hidden[b]=false;eas::draft->dirty=true;
+                    easRecord();eas::draft->rig.hidden[b]=false;eas::draft->dirty=true;
                 }
                 easSelect(b,true);
             },editor.part==b);
@@ -27,18 +27,63 @@ if(id==dock::Library){
         return;
     }
     if(editor.left==2){
-        label(10,40,245,26,"MAPAS UV / SASTRERIA",cyan,true);
-        for(int k=0;k<tailor::Shapes;++k)
-            button(9,72+34*k,248,30,std::string("UV  /  ")+tailor::labels[k],[k](HWND){eas::edit.uv=k;},editor.uv==k);
-        fill(12,300,240,200,black);
-        std::array<bool,tailor::N> cells{};
-        for(auto& f:tailor::surface(easCatalog.bodies[look.body],editor.uv))
-            if(f.cell>=0&&f.cell<tailor::N)cells[f.cell]=true;
-        for(int j=0;j<tailor::N;++j)if(cells[j]){
-            float x=12+2.5f*(j%tailor::W),y=300+2.5f*(j/tailor::W);
-            fill(x,y,2.5f,2.5f,shade(cyan,((j%tailor::W/6+j/tailor::W/6)%2)?.68f:.46f));
+        std::vector<eas::MaterialView> maps;
+        auto& body=easCatalog.bodies[look.body];
+        auto skin=creator::skinColor(modelExtra,look);
+        maps.push_back({"CUERPO",&body,skin});
+        if(look.hair&&look.hair<=lowpoly::hairCount){
+            auto color=modelExtra.hairRGB>=0?creator::rgb(modelExtra.hairRGB):modelExtra.hairTone>=0?creator::rgb(creator::hairColors[modelExtra.hairTone]):appearance::hairPalette[look.hairColor];
+            maps.push_back({"CABELLO",&easCatalog.hairstyle(look.body,look.hair-1),color});
         }
-        label(10,510,245,26,"96 X 80  /  ISLAS UV",muted,true);
+        if(look.cloth&&look.cloth<=3){
+            auto& meshes=lowpoly::femaleBody(look.body)?easCatalog.femaleClothes:easCatalog.maleClothes;
+            maps.push_back({"ROPA",&meshes[look.cloth-1],modelExtra.clothRGB>=0?creator::rgb(modelExtra.clothRGB):appearance::clothPalette[look.clothColor]});
+        }
+        auto layer=[&](bool face,size_t slot,size_t choice){
+            if(!choice)return;
+            if(face&&slot<identity::faceSlots&&choice<=identityCatalog->faces[slot].size()){
+                auto& f=identityCatalog->faces[slot][choice-1];int i=0;
+                for(auto& image:f.layers)maps.push_back({f.name+" "+std::to_string(++i),nullptr,{},nullptr,&image});
+            }
+            if(!face&&slot<identity::partSlots&&choice<=identityCatalog->parts[slot].size()){
+                auto& item=identityCatalog->parts[slot][choice-1];
+                maps.push_back({item.name,nullptr,{},&item});
+            }
+        };
+        for(auto& l:modelExtra.layers)layer(l.face,l.slot,l.choice);
+        for(size_t i=0;i<identity::faceSlots;++i)layer(true,i,identityLook.face[i]);
+        for(size_t i=0;i<identity::partSlots;++i)layer(false,i,identityLook.part[i]);
+        for(int i=0;i<int(std::size(eas::parts));++i)maps.push_back({eas::partNames[i],&body,skin,nullptr,nullptr,eas::parts[i]});
+        int count=int(maps.size());editor.mesh=std::clamp(editor.mesh,0,count-1);
+        auto& map=maps[editor.mesh];
+        label(10,40,246,27,"MALLA  /  "+std::to_string(editor.mesh+1)+" DE "+std::to_string(count),cyan,true);
+        button(8,72,35,32,"<",[count](HWND){auto& m=eas::edit.mesh;m=(m+count-1)%count;});
+        button(46,72,174,32,map.name,[maps](HWND h){
+            HMENU menu=CreatePopupMenu();if(!menu)return;
+            for(int j=0;j<int(maps.size());++j)AppendMenuW(menu,MF_STRING|(j==eas::edit.mesh?MF_CHECKED:0),j+1,library::Catalog::utf(maps[j].name).c_str());
+            POINT pt;GetCursorPos(&pt);
+            int k=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,h,nullptr);
+            DestroyMenu(menu);if(k)eas::edit.mesh=k-1;
+        });
+        button(223,72,35,32,">",[count](HWND){auto& m=eas::edit.mesh;m=(m+1)%count;});
+        label(10,117,246,25,"CAPAS DEL MATERIAL",gold,true);
+        button(9,150,248,32,"TEXTURA / COLOR",[](HWND){eas::edit.uv=0;},editor.uv==0);
+        button(9,186,248,32,map.image?"ALFA":"NORMALES",[](HWND){eas::edit.uv=1;},editor.uv==1);
+        if(!map.image)button(9,222,248,32,"VER TRIANGULOS",[](HWND){eas::edit.wire=!eas::edit.wire;},editor.wire);
+        static eas::Atlas atlas;atlas.build(map);
+        fill(10,268,246,246,black);
+        for(int y=0;y<150;++y)for(int x=0;x<150;++x){
+            auto& px=atlas.pixels[y*150+x];if(px.depth<=-1e9f)continue;
+            Vec rgb=editor.uv?px.normal:px.color;
+            if(map.image){
+                float g=((x/10+y/10)%2)?.18f:.1f;
+                rgb=editor.uv?Vec{px.depth,px.depth,px.depth}:blank::mix({g,g,g},px.color,px.depth);
+            }else if(editor.wire&&px.edge)rgb={.15f,.88f,.84f};
+            fill(13+x*1.6f,271+y*1.6f,1.6f,1.6f,{rgb.x,rgb.y,rgb.z});
+        }
+        label(8,526,250,28,map.image?"TEXTURA ORIGINAL":"PROYECCION GENERADA",cyan,true);
+        label(8,559,250,26,map.image?std::to_string(map.image->cols)+" X "+std::to_string(map.image->rows):"6 VISTAS / SIN UV NATIVAS",muted,true,1.45f);
+        label(8,606,250,26,"CLIC EN NOMBRE / ELEGIR",muted,true,1.45f);
         return;
     }
     studio.tree();
@@ -46,14 +91,14 @@ if(id==dock::Library){
         int b=studio.order[row+studio.scroll];
         float y=40.f+28*row,x=8.f+8*std::min(10,studio.depth[b]);
         bool branch=false;
-        if(eas::draft)for(int j=0;j<eas::bones;++j)
+        if(eas::draft)for(int j=0;j<eas::draft->rig.count;++j)
             if(!eas::draft->rig.deleted[j]&&eas::draft->rig.parent[j]==b)branch=true;
         if(x>8){fill(x-6,y-2,1,16,head);fill(x-6,y+13,6,1,head);}
         if(branch)button(x,y,24,25,studio.folded[b]?"+":"-",[b](HWND){
             auto& s=eas::state;s.folded[b]=!s.folded[b];s.tree();
         });
         else fill(x+9,y+10,5,5,muted);
-        button(x+26,y,230-x,25,blank::bones[b].name,[b](HWND hwnd){
+        button(x+26,y,230-x,25,eas::draft?eas::draft->rig.name(b):"",[b](HWND hwnd){
             easSelect(b);if(b){eas::edit.dragBone=b;SetCapture(hwnd);}
         },studio.bone==b&&eas::camera.selected);
     }
@@ -108,11 +153,11 @@ if(id==dock::Inspector){
     button(223,562,80,29,">",[libraryMode](HWND){++(libraryMode?eas::edit.libraryPage:eas::state.page);});
     if(libraryMode)label(10,608,291,35,editor.folder==library::Sounds?"ARRASTRA AL TIMELINE":"BIBLIOTECA ETERNAL",cyan,true);
     else{
-        label(10,604,292,24,blank::bones[studio.bone].name,cyan,true);
+        label(10,604,292,24,eas::draft?eas::draft->rig.name(studio.bone):"",cyan,true);
         if(motion){
-            auto pose=eas::draft->sample(studio.sampleTime(duration));
+            auto pose=eas::draft->joint(studio.bone,studio.sampleTime(duration));
             int c=editor.tool==1?1:editor.tool==3?2:0;
-            Vec q=eas::component(pose[studio.bone],c);
+            Vec q=eas::component(pose,c);
             label(8,634,295,24,"X "+num(q.x)+"  Y "+num(q.y)+"  Z "+num(q.z),muted,true,1.4f);
         }
     }
@@ -163,7 +208,7 @@ if(id==dock::Parts){
         if(!studioAudio::message.empty()){
             fill(114,156,619,29,black);label(117,156,610,29,studioAudio::message,gold,true,1.4f);
         }
-        for(auto& track:motion->tracks)if(int(track.bone)==studio.bone&&track.channel<3){
+        for(auto& track:eas::draft->tracks(studio.bone))if(int(track.bone)==studio.bone&&track.channel<3){
             float last=-10;
             for(auto& key:track.keys){
                 float x=112+624*editor.position(key.time/duration);
@@ -176,8 +221,8 @@ if(id==dock::Parts){
         }
         if(editor.key>=0&&editor.channel>=0){
             int k=eas::draft->track(studio.bone,editor.channel);
-            if(k>=0&&editor.key<int(motion->tracks[k].keys.size())){
-                float t=editor.moving?editor.keyTarget:motion->tracks[k].keys[editor.key].time;
+            if(k>=0&&editor.key<int(eas::draft->tracks(studio.bone)[k].keys.size())){
+                float t=editor.moving?editor.keyTarget:eas::draft->tracks(studio.bone)[k].keys[editor.key].time;
                 float u=editor.position(t/duration);
                 if(u>=0&&u<=1)fill(106+624*u,75+29*editor.channel,12,12,shade(gold,.65f+.35f*shine));
             }

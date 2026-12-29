@@ -20,17 +20,17 @@ struct Studio {
     static constexpr int rows=19,fps=30;
     static constexpr float speeds[]={.25f,.5f,1.f,1.5f,2.f};
     float time=0;
-    std::array<bool,blank::boneCount> folded{};
-    std::array<int,blank::boneCount> order{},depth{};
+    std::array<bool,bones> folded{};
+    std::array<int,bones> order{},depth{};
     int count=0;
     void visit(int id,int level){
         order[count++]=id;depth[id]=level;
-        if(!folded[id])for(int j=0;j<bones;++j)
+        if(!folded[id])for(int j=0;j<(draft?draft->rig.count:base);++j)
             if((draft?draft->rig.parent[j]:blank::bones[j].parent)==id&&(!draft||!draft->rig.deleted[j]))visit(j,level+1);
     }
     void tree(){
         count=0;visit(0,0);
-        if(draft)for(int b=1;b<bones;++b)if(draft->rig.parent[b]<0&&!draft->rig.deleted[b])visit(b,0);
+        if(draft)for(int b=1;b<draft->rig.count;++b)if(draft->rig.parent[b]<0&&!draft->rig.deleted[b])visit(b,0);
         scroll=std::clamp(scroll,0,std::max(0,count-rows));
     }
     void choose(int index,int total){

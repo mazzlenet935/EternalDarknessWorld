@@ -53,6 +53,7 @@
 #include "CharacterStates.h"
 #include "CharacterWorkshop.h"
 #include "AnimationStudio.h"
+#include "EASMaterials.h"
 #include "EASViewport.h"
 #define EDW_EAS_VORBIS
 #include "EASAudio.h"
@@ -434,7 +435,7 @@ static void selectEasClip(int index){
         std::ifstream f(easPath());
         if(f){eas::Draft loaded;loaded.motion=original;if(loaded.read(f))*eas::draft=std::move(loaded);}
     }
-    if(eas::draft->rig.deleted[a.bone])a.bone=0;
+    if(a.bone>=eas::draft->rig.count||eas::draft->rig.deleted[a.bone])a.bone=0;
     a.tree();
 }
 static const identity::Motion* easMotion(){
@@ -551,6 +552,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         if(!preview&&!w.terrain&&!terrain)for(int i=0;i<24;i++){float a=i*XM_2PI/24,b=(i+1)*XM_2PI/24;Vec c{p.x,ground(p.x,p.z)+.018f,p.z};Vec q{p.x+.48f*cosf(a),0,p.z+.37f*sinf(a)},r{p.x+.48f*cosf(b),0,p.z+.37f*sinf(b)};q.y=ground(q.x,q.z)+.018f;r.y=ground(r.x,r.z)+.018f;tri(v,c,q,r,{.045f,.06f,.07f});}
         const auto& body=catalog.bodies[bodyChoice];if(cache.footBody!=bodyChoice||cache.footMorph!=look.morph){cache.footBody=bodyChoice;cache.footMorph=look.morph;cache.restFoot=-appearance::footHeight(body,appearance::transforms(blank::Pose{},look),look);}
         lowpoly::Matrices matrices;
+        std::array<Vec,eas::bones> extendedPoints{};
         float footCorrection=0;
         if(!preview&&extra&&identityCatalog){
             if(auto assigned=cache.actions.sample(w,identityClock,*extra,*identityCatalog))authoredPose=assigned;
@@ -577,7 +579,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
         }
         if(preview&&eas::state.active&&eas::draft){
-            eas::draft->rig.apply(matrices);
+            eas::draft->apply(matrices,eas::state.sampleTime(easDuration()),[&](int b){return appearance::jointCenter(b,look);},extendedPoints);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }
         auto& dynamics=cache.dynamics;
@@ -654,6 +656,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(int j=0;j<int(blank::boneCount);++j){
                 auto pivot=anatomy::local(j,appearance::bindPivot(j,look));
                 eas::camera.joints[j]=worldPoint(appearance::point(matrices,j,pivot,look));
+            }
+            if(eas::draft)for(int j=eas::base;j<eas::draft->rig.count;++j){
+                auto q=extendedPoints[j];
+                eas::camera.joints[j]=worldPoint(blank::mul({-q.x,q.y+.2f,-q.z},blank::modelScale));
             }
             eas::camera.joint=eas::camera.joints[eas::state.bone];
         }
@@ -2022,6 +2028,7 @@ static bool faceFocus=false,previewDrag=false;
 static int dragX=0,dragY=0,dragSlider=-1;
 static std::filesystem::path appearanceFile;
 static std::string saveError;
+static void easRecord();
 #include "EASAudio.inl"
 static bool easLooking=false;
 static POINT easRestore{},easAnchor{};
@@ -2870,7 +2877,9 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(wp==VK_F4&&mode==Mode::Playing&&!(lp&(1LL<<29)))return 0;
             if(mode==Mode::Creator&&eas::state.active&&wp!=VK_F11){
                 auto& a=eas::state;
-                if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
+                if(keys[VK_CONTROL]&&(wp=='Z'||wp=='X'))easUndo(wp=='X');
+                else if(wp==VK_F2&&eas::camera.selected&&eas::edit.left==0)easRename(hwnd,a.bone);
+                else if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
                 else if(wp==VK_SPACE)a.toggle(easDuration());
                 else if(wp==VK_HOME)a.seek(0,easDuration());
                 else if(wp==VK_LEFT||wp==VK_RIGHT)a.seek(a.time+(wp==VK_LEFT?-1.f:1.f)/a.fps,easDuration());
@@ -3004,6 +3013,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         return 0;}return DefWindowProcW(hwnd,msg,wp,lp);
     case WM_RBUTTONDOWN:if(mode==Mode::Playing&&selectedPlan>=0&&!inventoryOpen&&!radialPage){selectedPlan=-1;planPreview.reset();return 0;}if(mode==Mode::Creator){
         dragX=GET_X_LPARAM(lp);dragY=GET_Y_LPARAM(lp);
+        if(eas::state.active&&easContext(hwnd,dragX,dragY))return 0;
         if(inECC(2.f*dragX/std::max(1u,width)-1.f,1.f-2.f*dragY/std::max(1u,height))){if(eas::state.active)beginEasLook(hwnd);else{rotatingECC=previewDrag=true;SetCapture(hwnd);}}return 0;}
     if(mode==Mode::Library){libraryContext(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&!inventoryOpen&&worldEdit.wand){wandPick=2;return 0;}if(mode==Mode::Playing&&inventoryOpen){rpgRight(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Build){buildRotating=true;buildMouseX=GET_X_LPARAM(lp);buildMouseY=GET_Y_LPARAM(lp);SetCapture(hwnd);return 0;}if(mode==Mode::Playing&&!inventoryOpen){if(!captured)capture(hwnd,true);rightAimHeld=true;rightAimPulse=.24f;mouseDownRight=true;}return 0;
     case WM_RBUTTONUP:if(mode==Mode::Creator){previewDrag=rotatingECC=false;ReleaseCapture();return 0;}if(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen)return 0;if(mode==Mode::Build){buildRotating=false;ReleaseCapture();return 0;}rightAimHeld=placeHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpRight=true;return 0;
@@ -3193,13 +3203,13 @@ static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
         float dx=a.x-b.x,dy=a.y-b.y,k=thickness/std::max(.01f,std::hypot(dx,dy));
         quad(v,screen(b.x-dy*k,b.y+dx*k),screen(b.x+dy*k,b.y-dx*k),screen(a.x+dy*k,a.y-dx*k),screen(a.x-dy*k,a.y+dx*k),color,1);
     };
-    for(int b=0;b<eas::bones;++b){
+    for(int b=0;b<eas::draft->rig.count;++b){
         Vec p=eas::camera.joints[b];XMFLOAT3 q;
         XMStoreFloat3(&q,XMVector3TransformCoord(XMVectorSet(p.x,p.y,p.z,1),XMLoadFloat4x4(&direct.vp)));
         points[b]={(q.x+1)*683,(1-q.y)*372,q.z};
         if(eas::draft->rig.deleted[b]||!inside(points[b]))points[b].z=-1;
     }
-    for(int b=0;b<eas::bones;++b){
+    for(int b=0;b<eas::draft->rig.count;++b){
         Vec a=points[b];if(!inside(a))continue;
         bool selected=eas::camera.selected&&b==eas::state.bone;
         Color c=selected?shade({.36f,1,.96f},.72f+.28f*eas::pulse(identityClock)):Color{1,.69f,.23f};
@@ -4174,7 +4184,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.93 EAS Editor",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.94 EAS Rig Studio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4575,7 +4585,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.93  /  EAS EDITOR",.245f,.009f,aspect,violet);
+                centered(v,"0.0.94  /  EAS RIG STUDIO",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

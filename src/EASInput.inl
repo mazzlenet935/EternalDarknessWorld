@@ -1,6 +1,53 @@
 static std::string easNotice;
 static float easNoticeEnd=0;
 static void easTell(std::string s){easNotice=std::move(s);easNoticeEnd=identityClock+3;}
+static void easSelect(int b,bool part=false);
+struct EasSnapshot {
+    eas::Draft clip;
+    int bone;
+    std::vector<std::pair<float,std::filesystem::path>> events;
+};
+struct EasHistory {std::vector<EasSnapshot> past,future;};
+static std::map<int,EasHistory> easHistory;
+static EasSnapshot easCapture(){
+    if(studioAudio::clip!=eas::state.clip)studioAudio::load();
+    EasSnapshot snap{*eas::draft,eas::state.bone,{}};
+    for(auto& sound:studioAudio::track.sounds)snap.events.emplace_back(sound.start,sound.path);
+    return snap;
+}
+static void easRecord(){
+    if(!eas::draft)return;
+    auto& h=easHistory[eas::state.clip];
+    if(h.past.size()>=32)h.past.erase(h.past.begin());
+    h.past.push_back(easCapture());h.future.clear();
+}
+static void easUndo(bool redo){
+    auto& a=eas::state;auto& e=eas::edit;
+    if(!eas::draft||e.axis>=0||e.moving||e.dragBone>=0||e.dragAsset>=0)return;
+    auto& h=easHistory[a.clip];
+    auto& from=redo?h.future:h.past;
+    auto& to=redo?h.past:h.future;
+    if(from.empty()){easTell(redo?"NADA QUE REHACER":"NADA QUE DESHACER");return;}
+    auto current=easCapture();
+    auto& next=from.back();
+    a.playing=false;studioAudio::stop();
+    if(next.events!=current.events){
+        eas::AudioTrack audio;
+        for(auto& [t,path]:next.events){
+            eas::Sound s;s.path=path;s.start=t;
+            if(!s.load()){easTell("AUDIO NO DISPONIBLE");return;}
+            audio.sounds.push_back(std::move(s));
+        }
+        audio.rebuild(easDuration());std::swap(studioAudio::track,audio);
+        if(!studioAudio::save()){std::swap(studioAudio::track,audio);easTell("ERROR DE AUDIO");return;}
+    }
+    to.push_back(std::move(current));
+    *eas::draft=std::move(next.clip);a.bone=next.bone;from.pop_back();
+    eas::draft->dirty=true;e.clear();e.release();a.tree();
+    eas::camera.selected=false;
+    if(e.left==0)easSelect(a.bone);
+    easTell(redo?"REHECHO":"DESHECHO");
+}
 static void saveEasClip(){
     if(!eas::draft)return;
     auto path=easPath(),tmp=path;tmp+=L".tmp";
@@ -13,15 +60,15 @@ static void saveEasClip(){
 static void restoreEasClip(HWND hwnd){
     if(!eas::draft||MessageBoxW(hwnd,L"Restaurar las claves y la jerarquia originales de este clip? Guarda para confirmar el cambio en disco.",L"EAS",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
     auto& a=eas::state;
-    *eas::draft={};eas::draft->motion=identityCatalog->motions[a.clip];eas::draft->dirty=true;
+    easRecord();if(a.bone>=eas::base)a.bone=0;*eas::draft={};eas::draft->motion=identityCatalog->motions[a.clip];eas::draft->dirty=true;
     a.choose(a.clip,int(identityCatalog->motions.size()));a.folded.fill(false);a.tree();eas::camera.selected=false;
 }
 static void easTool(int index){
     eas::edit.tool=index;if(index)eas::camera.bones=true;
 }
-static void easSelect(int b,bool part=false){
+static void easSelect(int b,bool part){
     auto& a=eas::state;auto& e=eas::edit;
-    if(!eas::draft||b<0||b>=eas::bones||eas::draft->rig.deleted[b])return;
+    if(!eas::draft||b<0||b>=eas::draft->rig.count||eas::draft->rig.deleted[b])return;
     a.bone=b;e.clear();e.part=part?b:-1;eas::camera.selected=true;
     if(!part){
         e.left=0;
@@ -52,7 +99,7 @@ static void easDropSound(int index,float time){
         out.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size()));out.close();
         if(!out){easTell("ERROR AL GUARDAR VOZ");return;}
     }else if(!sound.load()){easTell("AUDIO NO COMPATIBLE");return;}
-    track.sounds.push_back(std::move(sound));track.rebuild(easDuration());
+    easRecord();track.sounds.push_back(std::move(sound));track.rebuild(easDuration());
     eas::edit.clear();eas::edit.sound=int(track.sounds.size())-1;
     studioAudio::message.clear();easTell(studioAudio::save()?"SONIDO AGREGADO":"ERROR AL GUARDAR AUDIO");
 }
@@ -64,14 +111,14 @@ static void easDelete(){
     if(e.sound>=0){
         auto& track=studioAudio::track;
         if(e.sound<int(track.sounds.size())){
-            track.sounds.erase(track.sounds.begin()+e.sound);track.rebuild(easDuration());
+            easRecord();track.sounds.erase(track.sounds.begin()+e.sound);track.rebuild(easDuration());
             if(!studioAudio::save())easTell("ERROR AL GUARDAR AUDIO");
         }
-    }else if(e.key>=0)d.remove(a.bone,e.channel,e.key);
-    else if(e.part>=0){d.rig.hidden[e.part]=true;d.dirty=true;eas::camera.selected=false;}
+    }else if(e.key>=0){easRecord();d.remove(a.bone,e.channel,e.key);}
+    else if(e.part>=0){easRecord();d.rig.hidden[e.part]=true;d.dirty=true;eas::camera.selected=false;}
     else if(eas::camera.selected&&e.left==0){
         if(!a.bone){easTell("LA RAIZ ESTA PROTEGIDA");return;}
-        d.rig.erase(a.bone);d.dirty=true;a.bone=0;eas::camera.selected=false;a.tree();
+        easRecord();d.rig.erase(a.bone);d.dirty=true;a.bone=0;eas::camera.selected=false;a.tree();
     }
     e.clear();
 }
@@ -84,7 +131,7 @@ static bool easTimelineDown(HWND hwnd,float x,float y){
     if(y>=68&&y<155){
         auto& d=*eas::draft;int k=d.track(a.bone,c);
         if(k>=0){
-            auto& keys=d.motion.tracks[k].keys;
+            auto& keys=d.tracks(a.bone)[k].keys;
             float best=8;
             for(int i=0;i<int(keys.size());++i){
                 float u=e.position(keys[i].time/duration),delta=std::abs(x-112-624*u);
@@ -113,14 +160,14 @@ static void easViewportDown(HWND hwnd,float x,float y){
             auto p=e.handles[i];
             if(p.z==1&&std::hypot(x-p.x,y-p.y)<13){
                 e.axis=i;e.anchor=i==1?-y:x;a.playing=false;
-                auto pose=eas::draft->sample(a.sampleTime(easDuration()));
-                e.initial=eas::component(pose[a.bone],e.tool==1?1:e.tool==2?0:2);
+                auto pose=eas::draft->joint(a.bone,a.sampleTime(easDuration()));
+                e.initial=eas::component(pose,e.tool==1?1:e.tool==2?0:2);
                 SetCapture(hwnd);return;
             }
         }
     }
     float best=12;int hit=-1;
-    for(int b=0;b<eas::bones;++b){
+    for(int b=0;b<eas::draft->rig.count;++b){
         auto q=e.screen[b];if(q.z<0||q.z>1||eas::draft->rig.deleted[b])continue;
         int parent=eas::draft->rig.parent[b];
         float score=std::hypot(x-q.x,y-q.y);
@@ -152,6 +199,7 @@ static bool easDrag(float x,float y){
         v+=delta*(e.tool==1?.025f:e.tool==2?.65f:.007f);
         v=e.tool==3?std::clamp(v,.05f,5.f):std::clamp(v,-720.f,720.f);
         e.channel=e.tool==1?1:e.tool==2?0:2;
+        if(!e.axisChanged){if(delta==0)return true;easRecord();e.axisChanged=true;}
         e.key=eas::draft->put(a.bone,e.channel,a.time,value);return true;
     }
     return e.dragBone>=0||e.dragAsset>=0;
@@ -163,8 +211,8 @@ static bool easRelease(float x,float y){
     if(e.moving){
         auto& d=*eas::draft;
         int k=d.track(a.bone,e.channel);
-        if(k>=0&&e.key>=0&&e.key<int(d.motion.tracks[k].keys.size())&&d.motion.tracks[k].keys[e.key].time!=e.keyTarget)
-            e.key=d.retime(a.bone,e.channel,e.key,e.keyTarget);
+        if(k>=0&&e.key>=0&&e.key<int(d.tracks(a.bone)[k].keys.size())&&d.tracks(a.bone)[k].keys[e.key].time!=e.keyTarget)
+            {easRecord();e.key=d.retime(a.bone,e.channel,e.key,e.keyTarget);}
     }else if(e.dragBone>=0){
         if(target==dock::Library){
             auto r=dock::layout.get(target);
@@ -172,7 +220,9 @@ static bool easRelease(float x,float y){
             int row=int((local-40)/28)+a.scroll;
             int p=local>=578&&local<616?-1:local>=40&&local<572&&row>=0&&row<a.count?a.order[row]:-2;
             if(p>=-1&&p!=e.dragBone){
-                if(eas::draft->rig.attach(e.dragBone,p)){
+                auto trial=eas::draft->rig;
+                if(trial.attach(e.dragBone,p)){
+                    if(eas::draft->rig.parent[e.dragBone]!=p){easRecord();eas::draft->rig=std::move(trial);}
                     eas::draft->dirty=true;easSelect(e.dragBone);easTell(p<0?"DESEMPARENTADO":"VINCULO ACTUALIZADO");
                 }else easTell("VINCULO NO VALIDO");
             }
@@ -184,4 +234,74 @@ static bool easRelease(float x,float y){
         }
     }else if(e.axis<0)return false;
     e.release();return true;
+}
+
+static void easRename(HWND hwnd,int b){
+    if(!eas::draft)return;
+    auto& rig=eas::draft->rig;
+    auto name=rig.name(b);
+    if(!libraryPrompt(hwnd,L"Renombrar hueso",name)||name==rig.name(b))return;
+    if(name.size()>64||name.find_first_not_of(" \t")==std::string::npos){easTell("NOMBRE NO VALIDO");return;}
+    easRecord();rig.aliases[b]=name;eas::draft->dirty=true;
+}
+static bool easContext(HWND hwnd,int mx,int my){
+    if(!eas::draft)return false;
+    auto& a=eas::state;auto& e=eas::edit;auto& rig=eas::draft->rig;
+    float x=1366.f*mx/std::max(1u,width),y=744.f*my/std::max(1u,height);
+    int panel=dock::layout.at(x,y);
+    if(panel<0)return false;
+    auto r=dock::layout.get(panel);
+    if(r.folded||y<r.y+26)return false;
+    float v=(y-r.y-26)/(r.h-26);
+    if(panel==dock::Library){
+        float local=v*666;
+        if(e.left==0){
+            a.tree();int row=int((local-40)/28);
+            if(local<40||row>=a.rows||row+a.scroll>=a.count)return false;
+            easSelect(a.order[row+a.scroll]);
+        }else if(e.left==1){
+            int j=int((local-44)/38);
+            if(local<44||j>=int(std::size(eas::parts))||rig.deleted[eas::parts[j]])return false;
+            easSelect(eas::parts[j],true);
+        }else return false;
+    }else if(panel==dock::Viewport&&eas::camera.bones){
+        int hit=-1;float best=10;
+        for(int i=0;i<rig.count;++i){
+            auto q=e.screen[i];float d=std::hypot(q.x-x,q.y-y);
+            if(!rig.deleted[i]&&q.z>=0&&q.z<=1&&d<best){best=d;hit=i;}
+        }
+        if(hit<0)return false;
+        easSelect(hit);
+    }else if(panel==dock::Parts){
+        if(v*193<68||!easTimelineDown(hwnd,(x-r.x)*756/r.w,v*193))return false;
+        e.release();if(GetCapture()==hwnd)ReleaseCapture();
+    }else return false;
+    int b=a.bone;
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return true;
+    if(panel!=dock::Parts&&e.part<0){
+        auto title=library::Catalog::utf(rig.name(b)).wstring();
+        AppendMenuW(menu,MF_STRING|MF_GRAYED,0,title.c_str());
+        AppendMenuW(menu,MF_STRING,1,L"Crear hueso hijo");
+        AppendMenuW(menu,MF_STRING,2,L"Renombrar\tF2");
+        AppendMenuW(menu,MF_STRING|(rig.parent[b]<0?MF_GRAYED:0),3,L"Desemparentar");
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+    }
+    bool protect=panel!=dock::Parts&&e.part<0&&!b;
+    AppendMenuW(menu,MF_STRING|(protect?MF_GRAYED:0),4,L"Eliminar\tDel");
+    AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+    AppendMenuW(menu,MF_STRING,5,L"Deshacer\tCtrl+Z");
+    AppendMenuW(menu,MF_STRING,6,L"Rehacer\tCtrl+X");
+    POINT pt{mx,my};ClientToScreen(hwnd,&pt);
+    UINT op=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);
+    DestroyMenu(menu);
+    if(op==1){
+        if(rig.count>=eas::bones){easTell("LIMITE DE HUESOS");return true;}
+        easRecord();int child=rig.create(b);eas::draft->dirty=true;
+        easSelect(child);easTool(1);a.playing=false;
+    }else if(op==2)easRename(hwnd,b);
+    else if(op==3){easRecord();rig.attach(b,-1);eas::draft->dirty=true;easSelect(b);}
+    else if(op==4)easDelete();
+    else if(op==5||op==6)easUndo(op==6);
+    return true;
 }

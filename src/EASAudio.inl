@@ -46,7 +46,7 @@ static void edit(HWND hwnd,bool remove){
             return std::abs(x.start-a.time)<std::abs(y.start-a.time);
         });
         if(std::abs(it->start-a.time)>std::max(.04f,easDuration()*.012f)){message="ACERCA EL CURSOR AL INICIO DEL SONIDO";return;}
-        sounds.erase(it);
+        easRecord();eas::edit.clear();sounds.erase(it);
     }else{
         if(sounds.size()>=16||easDuration()>120||a.time>=easDuration()){
             message="MAX 16 SONIDOS / 120 S / ELIGE UN INICIO ANTES DEL FIN";return;
@@ -58,7 +58,7 @@ static void edit(HWND hwnd,bool remove){
         if(!GetOpenFileNameW(&of))return;
         eas::Sound sound;sound.start=a.time;sound.path=path;
         if(!sound.load()){message="USA WAV PCM 8/16 U OGG VORBIS / MAX 32 MB Y 120 S";return;}
-        sounds.push_back(std::move(sound));
+        easRecord();eas::edit.clear();sounds.push_back(std::move(sound));
     }
     track.rebuild(easDuration());
     if(!save())message="NO SE PUDO GUARDAR LA PISTA";

@@ -1,12 +1,12 @@
 #pragma once
-#include "BaseBlank.h"
+#include "EASEditor.h"
 #include <algorithm>
 #include <cmath>
 namespace edw::eas {
 struct Camera {
     Vec eye{},center{},joint{};
     bool bones=false;
-    std::array<Vec,blank::boneCount> joints{};
+    std::array<Vec,edw::eas::bones> joints{};
     float yaw=0,pitch=0,radius=2;
     bool orbit=false,grid=true,keyboard=true,selected=false;
     static constexpr float pi=3.14159265f;
