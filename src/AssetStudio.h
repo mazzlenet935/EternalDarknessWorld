@@ -33,6 +33,9 @@ inline dock::Box canvas(int id){
 inline bool capturing=false,rigged=true;
 inline bool editing(){return eas::state.active||(active&&rigged&&!capturing);}
 inline size_t layerStart=0;
+inline void applyPose(const eas::Draft& rig,blank::Pose& pose){
+    for(int b=0;b<eas::base;++b)pose[b]=rig.value(b,0,pose[b]);
+}
 inline int selected=-1,hot=-1;
 inline int card(float x,float y){
     x-=10;y-=47;

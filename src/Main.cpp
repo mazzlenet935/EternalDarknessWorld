@@ -570,6 +570,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(eas::state.active&&easMotion())pose=eas::draft->sample(eas::state.sampleTime(easDuration()));
             else if(identityCatalog&&identityLook.motion)pose=identityCatalog->motions[identityLook.motion-1].sample(identityClock);
             else anatomy::relax(pose,lowpoly::femaleBody(bodyChoice));
+            if(eal::active&&eal::editing()&&eas::draft)eal::applyPose(*eas::draft,pose);
             matrices=zora::fittedPose(pose,look);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }else{
@@ -1129,9 +1130,19 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
         };
         bool showWire=preview&&eal::editing()&&eas::edit.left==2&&eas::edit.wire;
+        auto labSurface=[&](int bone){
+            if(!preview||!eal::active||!eal::editing())return 0.f;
+            int part=eas::partOf(bone);
+            easSkinFaces.emplace_back(v.size(),part);
+            if(!eas::camera.selected)return 0.f;
+            bool selected=eas::edit.part>=0?part==eas::edit.part:bone==eas::state.bone;
+            return selected?.10f+.21f*eas::pulse(identityClock):0.f;
+        };
         auto drawGarment=[&](const identity::Part& part,const identity::Triangle& t,
                              const std::array<Vec,3>& points,Vec color,int primary=0,int secondary=0){
             auto n=lowpoly::unit(lowpoly::cross(blank::sub(points[1],points[0]),blank::sub(points[2],points[0])));
+            float glow=labSurface(t.bone);
+            if(glow>0)color=blank::add(color,{glow*.4f,glow,glow});
             if(showWire&&eas::wirePart==&part){
                 for(int j=0;j<3;++j){
                     Vec p0=points[j];
@@ -1179,6 +1190,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
             if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
+            float layerGlow=skinMesh?0.f:labSurface(hair?10:t.bone);
             for(size_t i=0;i<3;++i){
                 if(first&&!procedural::armBone(t.bone))continue;
                 if(hiddenLeg(t.bone))continue;
@@ -1214,7 +1226,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     light=.41f+.47f*std::max(0.f,.67f*facing+.59f*n.y-.45f*lateral)
                           +.16f*std::max(0.f,lateral)+.09f*std::max(0.f,n.y);
                 }
-                light*=t.shade;
+                light=light*t.shade+layerGlow;
                 if(editingSkin&&eas::camera.selected){
                     int id=lowpoly::vertexBone(t.bone,t.joints[i]);
                     if(eas::edit.part>=0?eas::partOf(t.bone)==eas::edit.part:id==eas::state.bone)
@@ -1269,6 +1281,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             std::array<Vec,3> skinPoints;
             for(size_t j=0;j<3;++j)skinPoints[j]={v[index+j].x,v[index+j].y,v[index+j].z};
             auto q=surface::posed(patch,skinPoints,offset);
+            float glow=labSurface(10);
+            if(glow>0)color=blank::add(color,{glow*.4f,glow,glow});
             tri(v,q[0],q[1],q[2],material(color));
         };
         float blinkPhase=std::fmod(clock,4.7f);

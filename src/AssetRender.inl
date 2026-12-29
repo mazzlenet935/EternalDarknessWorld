@@ -1,5 +1,7 @@
 static void labBuild(LabObject& obj,const lowpoly::Catalog& catalog){
-    auto& mesh=obj.mesh;if(!mesh.empty())return;
+    auto& mesh=obj.mesh;
+    if(obj.asset.preview==library::Preview::Motion)mesh.clear();
+    if(!mesh.empty())return;
     const auto& e=obj.asset;
     using library::Preview;
     auto path=e.previewPath.empty()?e.path:e.previewPath;
@@ -13,6 +15,10 @@ static void labBuild(LabObject& obj,const lowpoly::Catalog& catalog){
         if(e.preview==Preview::Hair||e.preview==Preview::Cloth||e.preview==Preview::Part||e.preview==Preview::Face)
             mesh.erase(mesh.begin(),mesh.begin()+std::min(mesh.size(),eal::layerStart));
         else size=1.45f;
+        if(e.preview==Preview::Motion&&!mesh.empty()){
+            for(auto& p:mesh){p.x*=.77f;p.y=p.y*.77f-.68f;p.z*=.77f;p.ui=0;}
+            return;
+        }
     }else if(e.path.extension()==".edscene"){
         architecture::Piece piece;
         if(loadScenePiece(e.path,piece))for(auto& q:piece.boxes)

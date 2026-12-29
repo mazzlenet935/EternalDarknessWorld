@@ -22,6 +22,12 @@ int main(){
     if(timeline.step(true,value)||value!=4||!timeline.step(false,value)||value!=2)return 108;
     for(int i=0;i<60;++i)timeline.record(i);
     if(timeline.past.size()!=48||timeline.past.front()!=12)return 109;
+    {
+        eas::Draft rig{};rig.motion.length=1;
+        blank::Pose pose{};pose[15].position={1,2,3};
+        rig.put(15,0,0,{12,0,4});eal::applyPose(rig,pose);
+        if(pose[15].rotation.x!=12||pose[15].position.y!=2)return 110;
+    }
     auto layout=eas::defaults();
     if(layout.at(520,300)!=dock::Viewport||layout.at(520,670)!=dock::Parts||
        layout.at(100,680)!=dock::Library||layout.at(1250,250)!=dock::Inspector)return 1;
