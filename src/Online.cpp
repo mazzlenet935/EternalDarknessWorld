@@ -7,6 +7,7 @@
 #include "ene/network.hpp"
 #include <chrono>
 #include <exception>
+#include <sstream>
 
 namespace edw::net {
 namespace {
@@ -15,8 +16,8 @@ uint64_t millis(){
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 constexpr uint16_t Port=27015;
-constexpr uint32_t Version=0x45445701;
-// EDW/1, little-endian Windows, ten IEEE-754 floats. No struct padding on wire.
+constexpr uint32_t Version=0x45445702;
+// EDW/2, little-endian Windows, ten IEEE-754 floats. No struct padding on wire.
 using Frame=std::array<uint8_t,54>;
 Frame frame(uint64_t id,const Pose& p){
     Frame data{};
@@ -71,7 +72,7 @@ Game::Game()=default;
 Game::~Game()=default;
 std::string Game::command(const std::string& action,const std::string& address){
     if(action=="leave"&&address.empty()){
-        link.reset();actors.clear();state.clear();return "MODO INDIVIDUAL";
+        link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
     }
     if(action=="status")return state.empty()?"MODO INDIVIDUAL":state;
     if(action!="join"||address.empty())
@@ -91,11 +92,17 @@ std::string Game::command(const std::string& action,const std::string& address){
         return state="CONECTANDO...";
     }catch(const std::exception&){return "ERROR AL INICIAR ENE";}
 }
+bool Game::carve(float x,float y,float z,float radius){
+    if(!synced||edits.size()>=128||radius<.5f||radius>3.f)return false;
+    float brush[]={x,y,z,radius};
+    ene::send(link->server,"DIG "+std::string(reinterpret_cast<char*>(brush),16));
+    return true;
+}
 void Game::tick(Pose local,float elapsed){
     if(!link)return;
     auto& l=*link;
     auto now=millis();
-    auto fail=[&](){link.reset();actors.clear();state="SIN CONEXION / REVISA SERVIDOR ENE";};
+    auto fail=[&](){link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
     ENetEvent e{};
     for(int n=0;n<128;++n){
         int result=enet_host_service(l.host,&e,0);
@@ -116,7 +123,20 @@ void Game::tick(Pose local,float elapsed){
             auto r=std::from_chars(msg.data()+14,end,l.self);
             if(r.ec!=std::errc{}||r.ptr!=end||!l.self)return fail();
         }
-        if(l.self&&msg=="EDW/1 READY"){l.ready=true;l.last=millis();}
+        if(l.self&&!l.ready&&msg.starts_with("WORLD ")){
+            std::istringstream in(msg.substr(6));
+            if(!(in>>worldSeed>>limit)||!limit||limit>128)return fail();
+            std::getline(in>>std::ws,serverName);
+        }
+        if(limit&&msg=="DIG REJECTED")denied=true;
+        if(limit&&msg.size()==20&&msg.starts_with("DIG ")){
+            if(edits.size()>=128)return fail();
+            std::array<float,4> b;
+            std::memcpy(b.data(),msg.data()+4,16);
+            if(!(b[0]>=-48&&b[0]<48&&b[2]>=-48&&b[2]<48&&b[1]>=-97&&b[1]<=6&&b[3]>=.5f&&b[3]<=3))return fail();
+            edits.push_back(b);
+        }
+        if(l.self&&limit&&msg=="EDW/2 READY"){synced=l.ready=true;l.last=millis();}
         if(l.ready&&msg=="ENE/2 PONG")l.last=millis();
         if(!l.ready||!update||!id||id==l.self)continue;
         if(!actors.contains(id)&&actors.size()>=127)continue;
@@ -143,6 +163,6 @@ void Game::tick(Pose local,float elapsed){
         if(l.ready)transmit(l.server,frame(l.self,local));
     }
     enet_host_flush(l.host);
-    if(l.ready)state="ONLINE / JUGADORES "+std::to_string(actors.size()+1);
+    if(l.ready)state="ONLINE / "+serverName+" / "+std::to_string(actors.size()+1)+" DE "+std::to_string(limit);
 }
 }

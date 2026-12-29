@@ -25,6 +25,7 @@
 #include "World.h"
 #include "Online.h"
 #include "GameTag.h"
+#include "Saves.h"
 #include "RpgFoundation.h"
 #include "SpiritualCore.h"
 #include "RpgWindow.h"
@@ -2952,12 +2953,13 @@ static void capture(HWND hwnd,bool on){
 static void closeOnline(HWND hwnd,bool confirm){
     if(confirm){
         if(!onlineGame.active()&&serverAddress.empty())return;
-        if(mode==Mode::Menu)mode=Mode::Playing;
-        commandPending=onlineGame.active()?"/online leave":"/online join "+serverAddress;
+        if(mode==Mode::Menu){
+            titleScreen::endpoint=serverAddress;titleScreen::chosen.clear();mode=Mode::Playing;
+        }else commandPending=onlineGame.active()?"/online leave":"/online join "+serverAddress;
     }
     onlinePanel=commandOpen=false;
     std::fill(std::begin(keys),std::end(keys),false);
-    capture(hwnd,mode==Mode::Playing);
+    capture(hwnd,mode==Mode::Playing&&activeWorld);
 }
 #include "TailorStudio.inl"
 namespace atelier {static void resetUndo(){undo.clear();}}
@@ -3179,6 +3181,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
       if(hitBox(x,y,-.36f,.19f,.72f,.12f)){mode=Mode::Playing;capture(hwnd,true);}
       else if(hitBox(x,y,-.36f,.03f,.72f,.12f)){renderPanel=true;}
       else if(hitBox(x,y,-.36f,-.13f,.72f,.12f)){
+        if(onlineGame.active()){MessageBoxW(hwnd,L"El mundo pertenece al servidor.",L"Online",MB_ICONINFORMATION);return 0;}
         if(MessageBoxW(hwnd,L"Se borraran el mundo, personaje, inventario, progreso y C.A.M.P. de esta partida. No se pueden recuperar.\n\nQuieres reiniciar todo?",L"Reiniciar partida",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)resetWorldRequest=true;
       }return 0;}
     if(mode==Mode::Build){buildEvents.push_back({0,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});SetCapture(hwnd);return 0;}if(mode==Mode::Library){libraryClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(selectedPlan>=0&&!inventoryOpen){if(captured)planPlace=true;else capture(hwnd,true);return 0;}if(inventoryOpen){rpgDown(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));SetCapture(hwnd);}else{if(!captured)capture(hwnd,true);leftAimHeld=true;leftAimPulse=.24f;mouseDownLeft=true;}}return 0;
@@ -4515,14 +4518,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.104 Menu",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.105 Worlds",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
         if(!pathLength||pathLength>=32768)throw std::runtime_error("Could not locate game executable");
         auto gameDirectory=std::filesystem::path(exePath).parent_path();
         appearanceFile=gameDirectory/L"character.edw";renderOptionsFile=gameDirectory/L"render.edw";{std::ifstream in(renderOptionsFile);renderOptions.load(in);}
-        auto chatFile=gameDirectory/L"chat.edw";{std::ifstream in(chatFile);if(in)chatHistory.load(in);}
+
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
         assetLibrary.rememberBank(*identityCatalog);
         original::append(*identityCatalog);
@@ -4545,10 +4548,92 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         }
         loadRaces();
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
-        atelier::models=&catalog;atelier::file=gameDirectory/L"tailoring.edw";
-        {std::ifstream input(atelier::file);if(!sewing.read(input))sewing.start();}
-        DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");World world(true,true);activeWorld=&world;auto& terrain=*world.terrain;
-        auto worldFile=gameDirectory/L"world-surface.edw";
+        atelier::models=&catalog;
+        DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);
+        bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");
+        titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);
+        std::vector<Vertex> v;v.reserve(200000);
+        using Clock=std::chrono::steady_clock;
+        bool running=true;MSG msg{};
+        auto pump=[&](){
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                if(msg.message==WM_QUIT){running=false;break;}
+                TranslateMessage(&msg);DispatchMessageW(&msg);
+            }
+        };
+        std::string pendingServer;
+        while(running){
+            activeWorld=nullptr;capture(hwnd,false);
+            mode=Mode::Menu;titleScreen::reset();
+            titleScreen::chosen.clear();titleScreen::endpoint.clear();
+            if(!pendingServer.empty()){
+                titleScreen::endpoint=std::move(pendingServer);pendingServer.clear();mode=Mode::Playing;
+            }
+            auto menuTime=Clock::now();
+            while(running&&mode==Mode::Menu){
+                pump();if(!running||mode!=Mode::Menu)break;
+                if(minimized||!width||!height){Sleep(20);continue;}
+                auto now=Clock::now();identityClock+=std::min(.1f,std::chrono::duration<float>(now-menuTime).count());menuTime=now;
+                renderer.resize(width,height);v.clear();adaptiveFrame={};
+                titleScreen::draw(v,float(width)/height,catalog);
+                renderer.draw(v,0,XMMatrixIdentity(),{},false);
+            }
+            if(!running)break;
+            bool network=!titleScreen::endpoint.empty();
+            auto dir=network?gameDirectory/L"Online":titleScreen::chosen;
+            if(dir.empty())continue;
+            auto loading=[&](float progress,const char* task){titleScreen::loading(renderer,v,progress,task);};
+            loading(.06f,network?"CONECTANDO CON ENE":"ABRIENDO MUNDO");
+            std::error_code dirError;
+            std::filesystem::create_directories(dir,dirError);
+            struct WorldLock {
+                HANDLE handle=INVALID_HANDLE_VALUE;
+                ~WorldLock(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
+            } lock;
+            if(!network)lock.handle=CreateFileW((dir/L"world.lock").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if(dirError||(!network&&lock.handle==INVALID_HANDLE_VALUE)){
+                MessageBoxW(hwnd,L"Mundo en uso o carpeta no disponible.",L"EDW",MB_ICONERROR);continue;
+            }
+            if(network){
+                onlineGame.command("join",titleScreen::endpoint);
+                while(running&&onlineGame.active()&&!onlineGame.ready()){
+                    pump();if(!running||mode!=Mode::Playing)break;
+                    onlineGame.tick({.5f,5,.5f},.01f);
+                    loading(.14f,"RECIBIENDO MUNDO DEL SERVIDOR");Sleep(5);
+                }
+                if(!running||!onlineGame.ready()||mode!=Mode::Playing){
+                    onlineGame.command("leave");
+                    if(running&&mode==Mode::Playing)MessageBoxW(hwnd,L"No se pudo cargar el mundo. Comprueba la direccion y ENE 0.0.5.",L"EDW",MB_ICONWARNING);
+                    continue;
+                }
+            }
+            loading(.25f,"PREPARANDO TERRENO");
+            ++worldEpoch;stamp.reset();customNPCs.clear();buildingSite={};selectedPlan=aimedPlan=-1;planPreview.reset();planPlace=false;
+            architect=architecture::Editor{};playerCamp=camp::Camp{};bag=adventure::Bag{};playerRpg=rpg::Progression{};
+            spiritual={};playerStatus.clear();playerGuard={};combatRandom={};guarding=meditateRequest=false;
+            npcVisuals.clear();magicBolts.clear();cancelHands();worldEdit={};wandPick=0;previewParticles.clear();
+            combatMode=spectator=inventoryOpen=mapOpen=onlinePanel=commandOpen=false;campMenu=radialPage=campAction=0;
+            commandPending.clear();commandLine.clear();brushAnchor.reset();buildAnchor.reset();buildEvents.clear();
+            buildSelected=-1;buildAction=0;enterBuildRequest=false;buildInit=false;
+            mineHeld=placeHeld=placeRequest=jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=interactRequest=eatRequest=dropRequest=false;
+            hotSelect=-1;hotDelta=microDelta=0;placeCooldown=0;std::fill(std::begin(keys),std::end(keys),false);
+            yaw=0;pitch=.24f;cameraZoom={};cameraMode=fluid::CameraMode::Behind;cameraRig.ready=false;resetRpg();rpgDirty=false;
+            atelier::placed=false;atelier::relocate=true;atelier::resetUndo();
+            atelier::file=dir/L"tailoring.edw";sewing=tailor::Inventory{};
+            {std::ifstream input(atelier::file);if(!sewing.read(input))sewing.start();}
+            chatHistory={};auto chatFile=dir/L"chat.edw";{std::ifstream in(chatFile);if(in)chatHistory.load(in);}
+            World world(true,true);auto& terrain=*world.terrain;
+            auto worldFile=dir/L"world-surface.edw";
+            size_t applied=0;
+            auto syncTerrain=[&](){
+                auto& edits=onlineGame.terrainEdits();
+                while(applied<edits.size()){
+                    auto& b=edits[applied++];
+                    terrain.surfaceField.carve({b[0],b[1],b[2]},b[3]);
+                }
+            };
+            if(network){terrain.seed=onlineGame.seed();syncTerrain();}
+            else
         {std::ifstream in(worldFile);
             if(in&&terrain.load(in)){
                 Vec pos;std::string tag;int gm;float speed;
@@ -4567,19 +4652,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }else if(!std::filesystem::exists(worldFile)){
                 // Migrate player progression only, never legacy blocks,
                 // construction, camps or non-race actor data.
-                std::ifstream old(gameDirectory/L"world.edw");std::string line,tag;
+                std::ifstream old(dir/L"world.edw");std::string line,tag;
                 if(std::getline(old,line)){std::istringstream row(line);uint32_t seed;float time,hp,hn,xp;bool creative;int food;size_t count;
                     if(row>>tag>>seed>>time>>creative>>hp>>hn>>xp>>food>>count&&tag.starts_with("EDW_FLAT_")&&std::isfinite(xp)&&std::isfinite(hp)&&std::isfinite(hn)){
                         terrain.seed=seed;terrain.xp=std::max(0.f,xp);terrain.health=std::clamp(hp,0.f,10000.f);terrain.hunger=std::clamp(hn,0.f,20.f);terrain.food=std::max(0,food);
                     }
                     while(std::getline(old,line))if(line.starts_with("EDW_RPG_1 ")){std::istringstream r(line);playerRpg.load(r);spiritual.load(old);break;}
                 }
+            }else{
+                MessageBoxW(hwnd,L"Archivo de mundo no valido. Se conserva sin cambios.",L"EDW",MB_ICONERROR);
+                continue;
             }
         }
+        activeWorld=&world;loading(.46f,"CARGANDO PERSONAJE E INVENTARIO");
         playerRpg.sync(terrain.xp);
         auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen,st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
         applyRpg();
-        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=gameDirectory/L"inventory.edw";{std::ifstream in(bagFile);bag.load(in);bag.rpgItems.init();for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
+        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
         auto defeatMob=[&](size_t id){auto& m=terrain.mobs[id];
                     if(m.hp<=0){m.statuses.clear();terrain.xp+=2;drops.push_back({items::Yen,m.kind==3?12:4,{m.x+.15f,m.y+.3f,m.z},0,1.2f});if(m.kind==3){int loot[]={210,207,206,202,230,229,218,225};int pick=int(combatRandom.next()*8);drops.push_back({loot[std::clamp(pick,0,7)],1,{m.x-.25f,m.y+.35f,m.z},0,1.2f});}drops.push_back({adventure::Berries,1,{m.x,m.y+.3f,m.z},0,1.2f});
                         auto it=customNPCs.find(id);if(it==customNPCs.end())return;const auto& profile=it->second.second;auto dropGear=[&](int item,int offset){float a=offset*2.39996f;drops.push_back({item,1,{m.x+.45f*std::cos(a),m.y+.35f,m.z+.45f*std::sin(a)},0,1.2f});};
@@ -4588,7 +4677,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         if(!outfit&&profile.look.cloth)dropGear(adventure::gearId(16,int(profile.look.cloth),int(profile.look.clothColor)),0);
                         if(drops.size()>512)drops.erase(drops.begin(),drops.begin()+int(drops.size()-512));}
         };
-        auto saveWorld=[&]()->bool{playerRpg.sync(terrain.xp);applyRpg();
+        auto saveWorld=[&]()->bool{if(network)return true;playerRpg.sync(terrain.xp);applyRpg();
             auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(!b)return false;}
             auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return false;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';world.vitals.save(out);out<<"EDW_MODE_1 "<<(spectator?3:terrain.creative?2:1)<<' '<<world.flySpeed<<'\n';playerRpg.save(out);spiritual.save(out);if(!adventure::saveActors(out,terrain,playerStatus))return false;
             out<<"EDW_TEMPLATES_1 "<<customNPCs.size()<<'\n';
@@ -4598,18 +4687,48 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             bool b=MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
             bool w=MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;return b&&w;
         };
-        std::vector<Vertex> v;v.reserve(200000);float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
+        loading(.66f,"PREPARANDO MALLAS CERCANAS");
+        updateGameCamera(world,.016f);
+        // Keep generated meshes in the terrain's existing tile cache.
+        auto& field=terrain.surfaceField;
+        std::vector<std::pair<int,int>> nearTiles;
+        for(auto& [key,tile]:field.changed){
+            float dx=(key.first+.5f)*field.tileSize-world.player.x,dz=(key.second+.5f)*field.tileSize-world.player.z;
+            if(dx*dx+dz*dz<24*24)nearTiles.push_back(key);
+        }
+        for(size_t i=0;i<nearTiles.size();++i){
+            field.mesh(nearTiles[i].first,nearTiles[i].second);
+            if(i%8==7){
+                loading(.66f+.24f*float(i+1)/nearTiles.size(),"PREPARANDO MALLAS CERCANAS");
+                if(network)onlineGame.tick({world.player.x,world.player.y,world.player.z},.01f);
+            }
+        }
+        loading(.94f,"PREPARANDO ESCENA");
+        v.clear();auto initialCam=gameCamera(world);
+        terrainScene(v,world,initialCam.eye,procedural::unit(blank::sub(initialCam.target,initialCam.eye)),float(width)/std::max(1u,height));
+        loading(1.f,"MUNDO LISTO");
+        float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
         struct PendingPlacement{voxel::Hit hit;voxel::Block type;bool micro;int size;float remaining;};
         std::optional<PendingPlacement> pendingPlacement;
-        int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Menu;titleScreen::load(gameDirectory);capture(hwnd,false);
-        using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
-        bool running=true;while(running){
-            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
+        int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Playing;capture(hwnd,focused);
+        auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;
+        while(running){
+            pump();if(!running||mode==Mode::Menu)break;
             auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;chatHistory.tick(elapsed);
             const auto& netLook=(mode==Mode::Creator||(mode==Mode::Library&&libraryReturn==Mode::Creator))?previousLook:look;
             onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing,world.gaitPhase,
                 world.motionBlend,world.runBlend,world.airBlend,world.crouchBlend,world.vy,
                 uint8_t(netLook.body),uint8_t(netLook.skin)},elapsed);
+            if(network){
+                if(!onlineGame.ready()){
+                    if(mode==Mode::Creator){look=previousLook;identityLook=previousIdentity;}
+                    studioAudio::stop();libraryAudio.stop();capture(hwnd,false);
+                    MessageBoxW(hwnd,L"Conexion con el servidor interrumpida.",L"EDW",MB_ICONINFORMATION);
+                    break;
+                }
+                syncTerrain();
+                if(onlineGame.rejected()){chatHistory.add("SERVIDOR / EDICION RECHAZADA",true);}
+            }
             if(resetWorldRequest){
                 onlineGame.command("leave");
                 resetWorldRequest=false;
@@ -4630,12 +4749,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(rpgDirty){rpgDirty=false;applyRpg();if(!saveWorld())rpgNotice="ERROR AL GUARDAR";}
             if(minimized||!width||!height){Sleep(20);accumulator=0;continue;}
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);
-            if(mode==Mode::Menu){
-                accumulator=0;v.clear();adaptiveFrame={};
-                titleScreen::draw(v,float(width)/height,catalog);
-                renderer.draw(v,0,XMMatrixIdentity(),{},false);
-                continue;
-            }
             if(mode==Mode::Creator&&eal::studio()){
                 float dt=std::min(elapsed,.1f);
                 if(!eal::active)studioAudio::update(dt);
@@ -4654,7 +4767,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(cmd=="/online"){
                     std::string action,address;
                     in>>action>>address;
-                    worldNotice=(in>>extra)?"USO /ONLINE JOIN IP:PUERTO":onlineGame.command(commands::lower(action),address);
+                    action=commands::lower(action);
+                    if(in>>extra)worldNotice="USO /ONLINE JOIN IP:PUERTO";
+                    else if(action=="join"&&!network&&saves::validAddress(address)){pendingServer=address;break;}
+                    else if(action=="leave"&&network)break;
+                    else if(action=="join"&&!network)worldNotice="DIRECCION NO VALIDA";
+                    else worldNotice=onlineGame.command(action,address);
                 }
                 else if(cmd=="/gamemode"||cmd=="/gm"){int gm;if(in>>gm&&gm>=1&&gm<=3&&!(in>>extra)){spectator=gm==3;terrain.creative=gm!=1;if(gm!=2)worldEdit.wand=false;world.flying=spectator;world.resetJump();magicBolts.clear();worldNotice=gm==1?"SUPERVIVENCIA":gm==2?"CREATIVO":"ESPECTADOR";if(spectator){cameraZoom.remainder=0;cameraMode=fluid::CameraMode::First;cameraRig.ready=false;}else if(world.collides(world.player.x,world.player.y,world.player.z)){world.player.y=terrain.floorBelow(world.player.x,float(voxel::Top),world.player.z);cameraRig.ready=false;}if(spectator&&mode==Mode::Build){mode=Mode::Playing;capture(hwnd,true);}}}
                 else if(cmd=="/help"||cmd=="/list"){
@@ -4691,7 +4809,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     else if(op=="dig"&&in>>radius&&std::isfinite(radius)&&!(in>>extra)){
                         Vec o=aimOrigin(world),d=fluid::lookDirection(yaw,pitch);
                         auto hit=terrain.surfaceField.ray({o.x,o.y,o.z},{d.x,d.y,d.z},12.f);
-                        if(hit.hit&&terrain.surfaceField.carve(hit.p,radius)){worldNotice="TERRENO ESCULPIDO";rpgDirty=true;}
+                        if(network&&hit.hit)worldNotice=onlineGame.carve(hit.p.x,hit.p.y,hit.p.z,radius)?"ENVIADO AL SERVIDOR":"RADIO O LIMITE NO VALIDO";
+                        else if(hit.hit&&terrain.surfaceField.carve(hit.p,radius)){worldNotice="TERRENO ESCULPIDO";rpgDirty=true;}
                         else worldNotice="APUNTA AL TERRENO / RADIO .5 A 3 / LIMITE 128";
                     }else worldNotice="USO: /TERRAIN DIG 1";
                 }
@@ -5038,7 +5157,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
             renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
         }
-        atelier::save();saveWorld();PlaySoundA(nullptr,nullptr,0);return 0;
+        onlineGame.command("leave");atelier::save();
+        if(!saveWorld()){
+            pendingServer.clear();
+            MessageBoxW(running?hwnd:nullptr,L"No se pudo guardar el mundo.",L"EDW",MB_ICONERROR);
+        }
+        activeWorld=nullptr;onlinePanel=commandOpen=inventoryOpen=mapOpen=renderPanel=false;
+        radialPage=campMenu=0;PlaySoundA(nullptr,nullptr,0);
+        }
+        return 0;
     }catch(const std::exception& e){ClipCursor(nullptr);MessageBoxA(nullptr,e.what(),"Eternal Darkness World - Error",MB_OK|MB_ICONERROR);return 1;}
 }
 

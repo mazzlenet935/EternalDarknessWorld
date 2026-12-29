@@ -1,5 +1,5 @@
 namespace titleScreen {
-enum Page {Home,Account};
+enum Page {Home,Account,StoryList,ServerList};
 static Page page=Home;
 static std::wstring tag=L"Jugador",draft;
 static std::filesystem::path file;
@@ -16,7 +16,9 @@ constexpr Button account[]={
     {.01f,-.04f,.64f,""},{.01f,-.32f,.31f,"GUARDAR"},{.34f,-.32f,.31f,"VOLVER"}
 };
 static auto buttons(){return page==Home?home:account;}
+static int listHit(float,float);
 static int hit(float x,float y){
+    if(page==StoryList||page==ServerList)return listHit(x,y);
     for(int i=0;i<5;++i){auto b=buttons()[i];if(hitBox(x,y,b.x,b.y,b.w,.135f))return i;}
     return -1;
 }
@@ -50,10 +52,11 @@ static void edit(HWND hwnd){
 // Rasterize only after a name changes. The game's pixel alphabet is ASCII-only.
 static void name(std::vector<Vertex>& v,const std::wstring& value,float x,float y,float w,float aspect){
     struct Run{int x,y,n;};
-    static std::wstring cached;
-    static std::vector<Run> runs;
-    static int length=1;
-    if(value!=cached){
+    struct Cached{std::vector<Run> runs;int length=1;};
+    static std::map<std::wstring,Cached> cache;
+    if(cache.size()>32)cache.clear();
+    auto& [runs,length]=cache[value];
+    if(runs.empty()){
         constexpr int W=2048,H=60;
         HDC dc=CreateCompatibleDC(nullptr);if(!dc)return;
         BITMAPINFO info{};auto& h=info.bmiHeader;
@@ -74,7 +77,7 @@ static void name(std::vector<Vertex>& v,const std::wstring& value,float x,float 
                 if(col>start){runs.push_back({start,row,col-start});length=std::max(length,col);}
                 else ++col;
             }
-            cached=value;SelectObject(dc,oldFont);SelectObject(dc,prior);
+            SelectObject(dc,oldFont);SelectObject(dc,prior);
         }
         if(font)DeleteObject(font);if(bmp)DeleteObject(bmp);DeleteDC(dc);
     }
@@ -118,17 +121,20 @@ static void landscape(std::vector<Vertex>& v,float aspect){
         for(int side:{-1,1})beam(side*r-.012f,top-.064f,.024f,.04f,ink);
     }
 }
+static void reset();
+#include "Lists.inl"
 static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& catalog){
     landscape(v,aspect);
     if(onlinePanel){overlayHud(v,aspect);return;}
     if(renderPanel){drawRenderPanel(v,aspect);return;}
+    if(browsing()){drawList(v,aspect);return;}
     if(page==Home){
         float size=std::min(.025f,aspect*.012f);
         centered(v,"E T E R N A L",.77f,.014f,aspect,gold);
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.0.104",-.88f,.007f,aspect,jade);
+        centered(v,"0.0.105",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.36f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
@@ -153,6 +159,7 @@ static void reset(){page=Home;selected=0;hover=-1;renderPanel=false;}
 static void activate(HWND hwnd,int i){
     if(i<0)return;
     hover=-1;
+    if(browsing()){listAction(hwnd,i);return;}
     if(page==Account){
         if(i<2)body=size_t(i);
         else if(i==2)edit(hwnd);
@@ -160,19 +167,22 @@ static void activate(HWND hwnd,int i){
         else reset();
         return;
     }
-    if(i==0){mode=Mode::Playing;capture(hwnd,true);}
-    if(i==1){onlinePanel=commandOpen=replaceAddress=true;capture(hwnd,false);}
+    if(i==0)browse(hwnd,StoryList);
+    if(i==1)browse(hwnd,ServerList);
     if(i==2)renderPanel=true;
     if(i==3){page=Account;draft=tag;body=look.body;selected=int(lowpoly::femaleBody(body));}
     if(i==4)DestroyWindow(hwnd);
 }
 static void key(HWND hwnd,WPARAM wp){
     if(renderPanel){if(wp==VK_ESCAPE||wp==VK_RETURN)reset();return;}
-    if(wp==VK_ESCAPE){if(page==Account)reset();else DestroyWindow(hwnd);}
-    else if(wp==VK_RETURN)activate(hwnd,selected);
-    else if(wp==VK_F2&&page==Home)activate(hwnd,1);
+    if(wp==VK_ESCAPE){if(page!=Home)reset();else DestroyWindow(hwnd);}
+    else if(wp==VK_RETURN)activate(hwnd,browsing()&&selected<4?7:selected);
+    else if(wp==VK_F2&&(page==Home||page==ServerList))onlinePanel=commandOpen=replaceAddress=true;
     else if(wp==VK_UP||wp==VK_LEFT||wp==VK_DOWN||wp==VK_RIGHT||wp==VK_TAB){
-        hover=-1;selected=(selected+((wp==VK_UP||wp==VK_LEFT)?4:1))%5;
+        hover=-1;int count=browsing()?11:5;
+        do{selected=(selected+((wp==VK_UP||wp==VK_LEFT)?count-1:1))%count;}
+        while(browsing()&&((selected<4&&first+selected>=int(entries.size()))||(page==StoryList&&selected==6)));
+        if(browsing()&&selected<4)current=first+selected;
     }
 }
 }

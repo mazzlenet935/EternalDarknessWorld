@@ -1,14 +1,15 @@
 #pragma once
 #include "stability.hpp"
+#include "ServerWorld.hpp"
 #include <array>
 #include <cmath>
 #include <cstring>
 
 namespace ene {
-// Only clients advertising EDW/1 on connect enter the presence room.
+// Only clients advertising EDW/2 on connect enter the presence room.
 // Legacy ENE/2 clients keep their normal handshake and heartbeat.
 class EDWRelay : public Stability {
-    static constexpr uint32_t Version=0x45445701;
+    static constexpr uint32_t Version=0x45445702;
     using Frame=std::array<uint8_t,54>;
     struct Player {
         bool enabled=false;
@@ -26,6 +27,7 @@ class EDWRelay : public Stability {
         return std::abs(v[9])<=500&&packet.data[53]<8;
     }
 public:
+    ServerWorld world;
     void reset(size_t count){
         Stability::reset(count);players.assign(count,{});sent=0;
     }
@@ -39,13 +41,22 @@ public:
         bool update=p.enabled&&at(i).ready&&e.type==ENET_EVENT_TYPE_RECEIVE
             &&e.channelID==1&&valid(*e.packet);
         if(update)std::memcpy(frame.data(),e.packet->data,frame.size());
+        std::string request;
+        if(p.session&&p.seen&&e.type==ENET_EVENT_TYPE_RECEIVE&&e.channelID==0&&e.packet->dataLength==20)
+            request.assign(reinterpret_cast<char*>(e.packet->data),20);
         Stability::event(host,e,log);
         auto& s=at(i);
         if(!s.id){p={};return;}
         if(!p.enabled||!s.ready)return;
         if(!p.session){
             p.session=s.id;
-            send(e.peer,"EDW/1 READY");
+            world.snapshot(players.size(),[&](const std::string& msg){send(e.peer,msg);});
+        }
+        if(!request.empty()){
+            if(world.carve(request,p.pose.data())){
+                for(size_t j=0;j<players.size();++j)
+                    if(players[j].session&&players[j].session==at(j).id)send(host->peers+j,request);
+            }else send(e.peer,"DIG REJECTED");
         }
         if(update){
             std::memcpy(frame.data()+4,&s.id,8);
