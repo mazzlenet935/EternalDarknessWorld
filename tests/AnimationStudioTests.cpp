@@ -74,5 +74,10 @@ int main(){
     if(editor.at(.25f)!=.25f||editor.position(.25f)!=.25f)return 28;
     editor.magnify(.1f,.5f);
     if(editor.zoom!=1||editor.offset!=0)return 29;
+    clip.motion.tracks[0].keys.push_back({1.25f,{5,0,0}});
+    std::stringstream extended;
+    clip.write(extended);
+    eas::Draft restored;restored.motion=clip.motion;
+    if(!restored.read(extended)||restored.motion.tracks[0].keys.back().time!=1.25f)return 30;
     return 0;
 }

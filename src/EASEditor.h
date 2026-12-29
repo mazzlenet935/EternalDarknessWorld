@@ -124,13 +124,20 @@ struct Draft {
             if(i==-1){dirty=false;return true;}
             if(i<0||i>=bones*3||changed[i]||!(f>>n)||n<0||n>20000||(total+=n)>500000)return false;
             int b=i/3,c=i%3,k=track(b,c);
-            if(k>=0)motion.tracks.erase(motion.tracks.begin()+k);
+            // Imported clips can use keys beyond playback end for interpolation.
+            float limit=length;
+            if(k>=0){
+                auto& keys=motion.tracks[k].keys;
+                if(!keys.empty())limit=std::max(limit,keys.back().time);
+                motion.tracks.erase(motion.tracks.begin()+k);
+            }
+            if(n)motion.tracks.push_back({unsigned(b),unsigned(c),{}});
             changed[i]=true;
             float prev=-1;
             while(n--){
                 float t;Vec v;
-                if(!(f>>t>>v.x>>v.y>>v.z)||!(t>=0&&t<=length&&t>prev)||!(std::abs(v.x)<=10000&&std::abs(v.y)<=10000&&std::abs(v.z)<=10000))return false;
-                put(b,c,t,v);prev=t;
+                if(!(f>>t>>v.x>>v.y>>v.z)||!(t>=0&&t<=limit&&t>prev)||!(std::abs(v.x)<=10000&&std::abs(v.y)<=10000&&std::abs(v.z)<=10000))return false;
+                motion.tracks.back().keys.push_back({t,v});prev=t;
             }
         }
         return false;
