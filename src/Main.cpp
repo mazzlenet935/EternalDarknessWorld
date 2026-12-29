@@ -24,6 +24,7 @@
 #include <climits>
 #include "World.h"
 #include "Online.h"
+#include "GameTag.h"
 #include "RpgFoundation.h"
 #include "SpiritualCore.h"
 #include "RpgWindow.h"
@@ -2193,7 +2194,7 @@ static bool librarySound(const library::Entry& e){auto ext=library::lower(librar
 static void playLibrarySound(const library::Entry* e){if(e&&librarySound(*e)){if(e->preview==library::Preview::Voice)libraryAudio.wave(identityCatalog->voices[e->index].sounds[e->slot]);else libraryAudio.play(e->path);}}
 static void playLibraryEntry(){playLibrarySound(selectedLibraryEntry());}
 static void refreshLibrary(){++libraryRevision;libraryAudio.stop();assetLibrary.refresh(libraryGameDirectory,*identityCatalog);libraryView.update(assetLibrary);libraryHits.clear();}
-struct LibraryPrompt{std::wstring caption,value;};
+struct LibraryPrompt{std::wstring caption,value;bool account=false;};
 static INT_PTR CALLBACK libraryPromptProc(HWND dialog,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_INITDIALOG){
         auto data=reinterpret_cast<LibraryPrompt*>(lp);
@@ -2205,27 +2206,35 @@ static INT_PTR CALLBACK libraryPromptProc(HWND dialog,UINT msg,WPARAM wp,LPARAM 
             SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);return h;
         };
         auto edit=control(L"EDIT",data->value.c_str(),ES_AUTOHSCROLL,12,13,w-24,29,101);
-        control(L"BUTTON",L"Guardar",BS_DEFPUSHBUTTON,w-210,54,94,27,IDOK);
+        control(L"BUTTON",data->account?L"Aceptar":L"Guardar",BS_DEFPUSHBUTTON,w-210,54,94,27,IDOK);
         control(L"BUTTON",L"Cancelar",BS_PUSHBUTTON,w-106,54,94,27,IDCANCEL);
         SendMessageW(edit,EM_SETLIMITTEXT,160,0);SetFocus(edit);SendMessageW(edit,EM_SETSEL,0,-1);return FALSE;
     }
     if(msg==WM_COMMAND&&LOWORD(wp)==IDOK){
         wchar_t value[512]{};GetDlgItemTextW(dialog,101,value,512);
         if(!value[0]){MessageBeep(MB_ICONWARNING);return TRUE;}
-        reinterpret_cast<LibraryPrompt*>(GetWindowLongPtrW(dialog,DWLP_USER))->value=value;
+        auto data=reinterpret_cast<LibraryPrompt*>(GetWindowLongPtrW(dialog,DWLP_USER));
+        if(data->account&&!profile::validTag(std::wstring_view(value))){
+            MessageBoxW(dialog,L"Usa de 1 a 25 caracteres en una sola linea.",L"Gamertag",MB_ICONWARNING);
+            SetFocus(GetDlgItem(dialog,101));return TRUE;
+        }
+        data->value=value;
         EndDialog(dialog,IDOK);return TRUE;
     }
     if(msg==WM_CLOSE||(msg==WM_COMMAND&&LOWORD(wp)==IDCANCEL)){EndDialog(dialog,IDCANCEL);return TRUE;}
     return FALSE;
 }
-static bool libraryPrompt(HWND owner,std::wstring caption,std::string& name){
-    LibraryPrompt data{caption,library::Catalog::utf(name).wstring()};
+static bool promptDialog(HWND owner,LibraryPrompt& data){
     struct alignas(4) Template{DLGTEMPLATE dlg;WORD menu,klass,title;} layout{};
     layout.dlg.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;
     layout.dlg.cx=260;layout.dlg.cy=66;
     auto result=DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&layout.dlg,owner,libraryPromptProc,reinterpret_cast<LPARAM>(&data));
     if(result<0)assetLibrary.status="ERROR AL ABRIR EL EDITOR";
-    if(result!=IDOK)return false;
+    return result==IDOK;
+}
+static bool libraryPrompt(HWND owner,std::wstring caption,std::string& name){
+    LibraryPrompt data{caption,library::Catalog::utf(name).wstring()};
+    if(!promptDialog(owner,data))return false;
     name=library::nameOf(std::filesystem::path(data.value));return true;
 }
 static void revealResource(std::filesystem::path path,std::string id={}){
@@ -2623,13 +2632,18 @@ static void statusList(std::vector<Vertex>& v,const status::State& st,float x,fl
       statusIcon(v,status::Id(i),sx,sy,w,h);
       if(st.effects[i].stacks>1){char stack[8];std::snprintf(stack,sizeof stack,"%d",st.effects[i].stacks);text(v,stack,sx+w*.70f,sy-h*.70f,.006f,aspect,{1,1,1});}++n;}
 }
-static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog){
+static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog,bool account=false,size_t body=0,float aspect=1){
     static World portrait;static AvatarCache cache;portrait.player={0,0,0};portrait.facing=3.14159265f;
-    static std::vector<Vertex> mesh;mesh.clear();renderAvatar(mesh,portrait,false,catalog,look,identityLook,cache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&playerExtra);
+    static std::vector<Vertex> mesh;mesh.clear();
+    auto appearanceCopy=look;if(account)appearanceCopy.body=body;
+    renderAvatar(mesh,portrait,false,catalog,appearanceCopy,identityLook,cache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&playerExtra);
     if(mesh.empty())return;float minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;for(auto& p:mesh){minX=std::min(minX,p.x);maxX=std::max(maxX,p.x);minY=std::min(minY,p.y);maxY=std::max(maxY,p.y);}
     float scale=std::min(142.f/std::max(.01f,maxX-minX),115.f/std::max(.01f,maxY-minY));static std::vector<size_t> order;order.clear();for(size_t i=0;i+2<mesh.size();i+=3)order.push_back(i);
     std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
-    for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=rpgX(125+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(258-(p.y-minY)*scale);p.z=0;p.ui=1;p.material=0;v.push_back(p);}
+    if(account)scale=std::min(.52f*aspect/std::max(.01f,maxX-minX),.80f/std::max(.01f,maxY-minY));
+    for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];
+        if(account){p.x=-.37f+(p.x-(minX+maxX)*.5f)*scale/aspect;p.y=-.46f+(p.y-minY)*scale;}
+        else{p.x=rpgX(125+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(258-(p.y-minY)*scale);}p.z=0;p.ui=1;p.material=0;v.push_back(p);}
 }
 static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,float aspect,bool art){
     const size_t firstVertex=v.size();
@@ -2934,9 +2948,11 @@ static void capture(HWND hwnd,bool on){
     if(on){RECT r;GetClientRect(hwnd,&r);POINT a{r.left,r.top},b{r.right,r.bottom};ClientToScreen(hwnd,&a);ClientToScreen(hwnd,&b);RECT clip{a.x,a.y,b.x,b.y};ClipCursor(&clip);SetCapture(hwnd);ShowCursor(FALSE);SetCursorPos((a.x+b.x)/2,(a.y+b.y)/2);}
     else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
 }
+#include "MainMenu.inl"
 static void closeOnline(HWND hwnd,bool confirm){
     if(confirm){
         if(!onlineGame.active()&&serverAddress.empty())return;
+        if(mode==Mode::Menu)mode=Mode::Playing;
         commandPending=onlineGame.active()?"/online leave":"/online join "+serverAddress;
     }
     onlinePanel=commandOpen=false;
@@ -2973,8 +2989,13 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             else if(wp=='A'&&(GetKeyState(VK_CONTROL)&0x8000))replaceAddress=true;
             return 0;
         }
+        if(mode==Mode::Menu){
+            if(msg==WM_SYSKEYDOWN)return DefWindowProcW(hwnd,msg,wp,lp);
+            if(fresh)titleScreen::key(hwnd,wp);
+            return 0;
+        }
         // Handle before radial menus consume function keys. Preserve editor rename shortcuts.
-        if(fresh&&wp==VK_F2&&!commandOpen&&(mode==Mode::Menu||mode==Mode::Playing||
+        if(fresh&&wp==VK_F2&&!commandOpen&&(mode==Mode::Playing||
             mode==Mode::Build||(mode==Mode::Paused&&!renderPanel))){
             if(inventoryOpen)rpgClose(hwnd,true);
             if(mode!=Mode::Build)mode=Mode::Playing;
@@ -3060,7 +3081,6 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp==VK_TAB){libraryAudio.stop();libraryView.category=library::Category((libraryView.category+(keys[VK_SHIFT]?library::Count-1:1))%library::Count);libraryView.update(assetLibrary);libraryHits.clear();}
                 else if(wp==VK_LEFT||wp==VK_RIGHT){libraryAudio.stop();libraryView.move(wp==VK_LEFT?-1:1);libraryHits.clear();}
             }
-            else if(wp==VK_RETURN&&mode==Mode::Menu){mode=Mode::Playing;capture(hwnd,true);}
             else if(mode==Mode::Creator&&direct.dragging){
                 if(wp==VK_ESCAPE&&direct.selected<modelExtra.layers.size()){
                     modelExtra.layers[direct.selected]=direct.initial;direct.dragging=false;ReleaseCapture();
@@ -3148,9 +3168,14 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
           else if(j==1){selectedPlan=-1;planPreview.reset();}
           radialPage=0;capture(hwnd,mode==Mode::Playing);break;}}return 0;}
 
-    if(mode==Mode::Paused){float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);
+    if(mode==Mode::Menu||mode==Mode::Paused){float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);
       if(renderPanel){if(hitBox(x,y,-.36f,-.68f,.72f,.10f)){renderPanel=false;return 0;}
       for(int i=0;i<7;++i){float top=.55f-i*.165f;if(hitBox(x,y,.12f,top-.012f,.085f,.106f)||hitBox(x,y,.535f,top-.012f,.085f,.106f)){renderOptions.change(i,x>.4f?1:-1);persistRenderOptions();break;}}return 0;}
+      if(mode==Mode::Menu){titleScreen::activate(hwnd,titleScreen::hit(x,y));return 0;}
+      if(hitBox(x,y,-.36f,-.29f,.72f,.12f)){
+          onlineGame.command("leave");mode=Mode::Menu;titleScreen::reset();capture(hwnd,false);
+          std::fill(std::begin(keys),std::end(keys),false);return 0;
+      }
       if(hitBox(x,y,-.36f,.19f,.72f,.12f)){mode=Mode::Playing;capture(hwnd,true);}
       else if(hitBox(x,y,-.36f,.03f,.72f,.12f)){renderPanel=true;}
       else if(hitBox(x,y,-.36f,-.13f,.72f,.12f)){
@@ -3205,7 +3230,12 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(inECC(2.f*dragX/std::max(1u,width)-1.f,1.f-2.f*dragY/std::max(1u,height))){if(eal::studio())beginEasLook(hwnd);else{rotatingECC=previewDrag=true;SetCapture(hwnd);}}return 0;}
     if(mode==Mode::Library){libraryContext(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&!inventoryOpen&&worldEdit.wand){wandPick=2;return 0;}if(mode==Mode::Playing&&inventoryOpen){rpgRight(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Build){buildRotating=true;buildMouseX=GET_X_LPARAM(lp);buildMouseY=GET_Y_LPARAM(lp);SetCapture(hwnd);return 0;}if(mode==Mode::Playing&&!inventoryOpen){if(!captured)capture(hwnd,true);rightAimHeld=true;rightAimPulse=.24f;mouseDownRight=true;}return 0;
     case WM_RBUTTONUP:if(mode==Mode::Creator){previewDrag=rotatingECC=false;ReleaseCapture();return 0;}if(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen)return 0;if(mode==Mode::Build){buildRotating=false;ReleaseCapture();return 0;}rightAimHeld=placeHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpRight=true;return 0;
-    case WM_MOUSEMOVE:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
+    case WM_MOUSEMOVE:
+    if(mode==Mode::Menu){
+        titleScreen::hover=titleScreen::hit(2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height));
+        return 0;
+    }
+    if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
         mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
         if(eal::active&&labMove((mouseX+1)*683,(1-mouseY)*372))return 0;
@@ -4485,7 +4515,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.103 Online",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.104 Menu",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4571,7 +4601,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         std::vector<Vertex> v;v.reserve(200000);float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
         struct PendingPlacement{voxel::Hit hit;voxel::Block type;bool micro;int size;float remaining;};
         std::optional<PendingPlacement> pendingPlacement;
-        int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Playing;capture(hwnd,focused);
+        int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Menu;titleScreen::load(gameDirectory);capture(hwnd,false);
         using Clock=std::chrono::steady_clock;auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;MSG msg{};
         bool running=true;while(running){
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
@@ -4600,6 +4630,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(rpgDirty){rpgDirty=false;applyRpg();if(!saveWorld())rpgNotice="ERROR AL GUARDAR";}
             if(minimized||!width||!height){Sleep(20);accumulator=0;continue;}
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);
+            if(mode==Mode::Menu){
+                accumulator=0;v.clear();adaptiveFrame={};
+                titleScreen::draw(v,float(width)/height,catalog);
+                renderer.draw(v,0,XMMatrixIdentity(),{},false);
+                continue;
+            }
             if(mode==Mode::Creator&&eal::studio()){
                 float dt=std::min(elapsed,.1f);
                 if(!eal::active)studioAudio::update(dt);
@@ -4908,21 +4944,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eal::editing())easHoverSkin(v);creatorUI(v,aspect,catalog);}
             else if(mode==Mode::Build){buildHud(v,aspect);}
             else if(mode==Mode::Paused&&renderPanel){drawRenderPanel(v,aspect);}
-            else if(mode!=Mode::Playing){
-                rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
-                centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.103  /  ONLINE",.245f,.009f,aspect,violet);
-                if(mode==Mode::Paused){
-                    rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
-                    rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);
-                    rect(v,-.36f,-.13f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.162f,.012f,aspect,white);
-                }else{
-                    centered(v,"ENTER - INDIVIDUAL",.035f,.012f,aspect,white);
-                    centered(v,"F2 - ONLINE",-.07f,.014f,aspect,{.38f,.91f,.81f});
-                    centered(v,"SERVIDOR ENE / IP:PUERTO",-.155f,.008f,aspect,muted);
+            else if(mode==Mode::Paused){
+                rect(v,-.46f,.46f,.92f,.97f,{.045f,.05f,.09f});
+                centered(v,"PAUSA",.37f,.019f,aspect,white);
+                const char* labels[]={"CONTINUAR","AJUSTES","REINICIAR","MENU PRINCIPAL"};
+                for(int i=0;i<4;++i){
+                    float y=.19f-i*.16f;
+                    rect(v,-.36f,y,.72f,.12f,i==2?Color{.40f,.12f,.20f}:Color{.16f,.28f,.31f});
+                    centered(v,labels[i],y-.032f,.011f,aspect,white);
                 }
-                centered(v,"INSERT MODELOS / F11 BIBLIOTECA / J SASTRERIA",-.28f,.009f,aspect,muted);
-                centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
             }else{
                 const Color panel{.038f,.09f,.095f},edge{.24f,.40f,.36f},mint{.63f,.90f,.76f};
                 auto slot=[&](int id,float x,float y,float w,float h,bool selected,const char* key){
