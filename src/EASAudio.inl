@@ -1,5 +1,11 @@
 namespace studioAudio {
 static eas::AudioTrack track;
+static eas::Cue pending;
+static float originX=0,originY=0,secondsPerPixel=0;
+static bool moveCue=false;
+static const eas::Cue& settings(int i){
+    return eas::edit.dragSound&&eas::edit.sound==i?pending:static_cast<const eas::Cue&>(track.sounds[i]);
+}
 static eas::Bytes buffer;
 static int clip=-1,rate=-1;
 static bool running=false;
@@ -15,7 +21,7 @@ static bool save(){
     auto tmp=file();tmp+=L".tmp";
     std::ofstream f(tmp);
     f<<std::quoted(easMotion()->name)<<'\n'<<std::setprecision(9);
-    for(auto& event:track.sounds)f<<event.start<<' '<<std::quoted(library::nameOf(event.path))<<'\n';
+    for(auto& event:track.sounds)event.write(f,library::nameOf(event.path));
     f.close();
     return f&&MoveFileExW(tmp.c_str(),file().c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
 }
@@ -23,10 +29,12 @@ static void load(){
     stop();track={};message.clear();clip=eas::state.clip;
     std::ifstream f(file());std::string name;
     if(!easMotion()||!(f>>std::quoted(name))||name!=easMotion()->name)return;
-    float t;std::string path;
-    while(track.sounds.size()<16&&f>>t>>std::quoted(path)){
-        if(!std::isfinite(t)||t<0||t>=easDuration()||path.size()>32768)continue;
-        eas::Sound sound; sound.start=t;sound.path=library::Catalog::utf(path);
+    std::string line,path;
+    std::getline(f,line);
+    while(track.sounds.size()<16&&std::getline(f,line)){
+        eas::Sound sound;
+        if(!sound.read(line,path,easDuration()))continue;
+        sound.path=library::Catalog::utf(path);
         auto ext=library::lower(library::nameOf(sound.path.extension()));
         if((ext!=".wav"&&ext!=".ogg")||!sound.path.is_absolute()||sound.path.root_name().native().size()!=2)continue;
         if(!sound.load())message="AUDIO NO DISPONIBLE";
@@ -34,20 +42,13 @@ static void load(){
     }
     track.rebuild(easDuration());
 }
-static void edit(HWND hwnd,bool remove){
+static void edit(HWND hwnd){
     auto& a=eas::state;
     if(!easMotion())return;
     a.playing=false;stop();message.clear();
     if(clip!=a.clip)load();
     auto& sounds=track.sounds;
-    if(remove){
-        if(sounds.empty())return;
-        auto it=std::min_element(sounds.begin(),sounds.end(),[&](auto& x,auto& y){
-            return std::abs(x.start-a.time)<std::abs(y.start-a.time);
-        });
-        if(std::abs(it->start-a.time)>std::max(.04f,easDuration()*.012f)){message="ACERCA EL CURSOR AL INICIO DEL SONIDO";return;}
-        easRecord();eas::edit.clear();sounds.erase(it);
-    }else{
+    {
         if(sounds.size()>=16||easDuration()>120||a.time>=easDuration()){
             message="MAX 16 SONIDOS / 120 S / ELIGE UN INICIO ANTES DEL FIN";return;
         }
@@ -58,7 +59,7 @@ static void edit(HWND hwnd,bool remove){
         if(!GetOpenFileNameW(&of))return;
         eas::Sound sound;sound.start=a.time;sound.path=path;
         if(!sound.load()){message="USA WAV PCM 8/16 U OGG VORBIS / MAX 32 MB Y 120 S";return;}
-        easRecord();eas::edit.clear();sounds.push_back(std::move(sound));
+        easRecord();eas::camera.selected=false;eas::edit.clear();sounds.push_back(std::move(sound));eas::edit.sound=int(sounds.size())-1;
     }
     track.rebuild(easDuration());
     if(!save())message="NO SE PUDO GUARDAR LA PISTA";

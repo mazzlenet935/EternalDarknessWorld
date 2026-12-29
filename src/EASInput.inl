@@ -5,14 +5,14 @@ static void easSelect(int b,bool part=false);
 struct EasSnapshot {
     eas::Draft clip;
     int bone;
-    std::vector<std::pair<float,std::filesystem::path>> events;
+    std::vector<eas::Cue> events;
 };
 struct EasHistory {std::vector<EasSnapshot> past,future;};
 static std::map<int,EasHistory> easHistory;
 static EasSnapshot easCapture(){
     if(studioAudio::clip!=eas::state.clip)studioAudio::load();
     EasSnapshot snap{*eas::draft,eas::state.bone,{}};
-    for(auto& sound:studioAudio::track.sounds)snap.events.emplace_back(sound.start,sound.path);
+    for(auto& sound:studioAudio::track.sounds)snap.events.push_back(sound);
     return snap;
 }
 static void easRecord(){
@@ -23,7 +23,7 @@ static void easRecord(){
 }
 static void easUndo(bool redo){
     auto& a=eas::state;auto& e=eas::edit;
-    if(!eas::draft||e.axis>=0||e.moving||e.dragBone>=0||e.dragAsset>=0)return;
+    if(!eas::draft||e.dragSound||e.axis>=0||e.moving||e.dragBone>=0||e.dragAsset>=0)return;
     auto& h=easHistory[a.clip];
     auto& from=redo?h.future:h.past;
     auto& to=redo?h.past:h.future;
@@ -33,8 +33,8 @@ static void easUndo(bool redo){
     a.playing=false;studioAudio::stop();
     if(next.events!=current.events){
         eas::AudioTrack audio;
-        for(auto& [t,path]:next.events){
-            eas::Sound s;s.path=path;s.start=t;
+        for(auto& cue:next.events){
+            eas::Sound s;static_cast<eas::Cue&>(s)=cue;
             if(!s.load()){easTell("AUDIO NO DISPONIBLE");return;}
             audio.sounds.push_back(std::move(s));
         }
@@ -100,13 +100,13 @@ static void easDropSound(int index,float time){
         if(!out){easTell("ERROR AL GUARDAR VOZ");return;}
     }else if(!sound.load()){easTell("AUDIO NO COMPATIBLE");return;}
     easRecord();track.sounds.push_back(std::move(sound));track.rebuild(easDuration());
-    eas::edit.clear();eas::edit.sound=int(track.sounds.size())-1;
+    eas::camera.selected=false;eas::edit.clear();eas::edit.sound=int(track.sounds.size())-1;
     studioAudio::message.clear();easTell(studioAudio::save()?"SONIDO AGREGADO":"ERROR AL GUARDAR AUDIO");
 }
 static void easDelete(){
     if(!eas::draft)return;
     auto& a=eas::state;auto& e=eas::edit;auto& d=*eas::draft;
-    if(e.axis>=0||e.dragBone>=0||e.moving)return;
+    if(e.dragSound||e.axis>=0||e.dragBone>=0||e.moving)return;
     a.playing=false;
     if(e.sound>=0){
         auto& track=studioAudio::track;
@@ -126,6 +126,7 @@ static bool easTimelineDown(HWND hwnd,float x,float y){
     auto& a=eas::state;auto& e=eas::edit;
     float duration=easDuration();
     if(!eas::draft||duration<=0)return false;
+    int previous=e.sound;
     e.clear();eas::camera.selected=false;
     int c=int((y-68)/29);
     if(y>=68&&y<155){
@@ -143,12 +144,29 @@ static bool easTimelineDown(HWND hwnd,float x,float y){
             }
         }
     }else if(y>=156){
-        auto& sounds=studioAudio::track.sounds;float best=9;
+        if(studioAudio::clip!=a.clip)studioAudio::load();
+        auto& sounds=studioAudio::track.sounds;
+        std::vector<int> starts,interiors;
         for(int j=0;j<int(sounds.size());++j){
-            float delta=std::abs(112+624*e.position(sounds[j].start/duration)-x);
-            if(delta<best){best=delta;e.sound=j;}
+            auto& sound=sounds[j];
+            float begin=112+624*e.position(sound.start/duration);
+            float end=begin+624*e.zoom*sound.pcm.size()/(eas::hz*sound.speed*duration);
+            if(std::abs(x-begin)<=5)starts.push_back(j);
+            else if(x>begin&&x<=end)interiors.push_back(j);
         }
-        if(e.sound>=0){a.seek(sounds[e.sound].start,duration);return true;}
+        auto& hits=starts.empty()?interiors:starts;
+        if(!hits.empty()){
+            auto it=std::find(hits.begin(),hits.end(),previous);
+            e.sound=it==hits.end()?hits.back():*it;
+            if(it!=hits.end()&&hits.size()>1&&y<162)e.sound=it==hits.begin()?hits.back():*(it-1);
+            studioAudio::pending=sounds[e.sound];
+            studioAudio::originX=x;studioAudio::originY=y;
+            studioAudio::secondsPerPixel=duration/(624*e.zoom);
+            studioAudio::moveCue=!starts.empty();
+            studioAudio::stop();studioAudio::message.clear();easNotice.clear();
+            a.seek(sounds[e.sound].start,duration);
+            e.dragSound=true;SetCapture(hwnd);return true;
+        }
     }
     return false;
 }
@@ -184,6 +202,16 @@ static void easViewportDown(HWND hwnd,float x,float y){
 static bool easDrag(float x,float y){
     auto& e=eas::edit;auto& a=eas::state;
     if(!eas::draft)return false;
+    if(e.dragSound){
+        auto r=dock::layout.get(dock::Parts);
+        float dx=(x-r.x)*756/r.w-studioAudio::originX;
+        float dy=(y-r.y-26)*193/(r.h-26)-studioAudio::originY;
+        auto& sound=studioAudio::track.sounds.at(e.sound);
+        studioAudio::pending=std::hypot(dx,dy)<2?static_cast<const eas::Cue&>(sound):
+            sound.drag(studioAudio::moveCue,dx,dy,studioAudio::secondsPerPixel,easDuration());
+        a.seek(studioAudio::pending.start,easDuration());
+        return true;
+    }
     if(e.moving){
         auto r=dock::layout.get(dock::Parts);
         float local=(x-r.x)*756/r.w;
@@ -208,7 +236,16 @@ static bool easRelease(float x,float y){
     auto& e=eas::edit;auto& a=eas::state;
     int target=dock::layout.at(x,y);
     if(!eas::draft)return false;
-    if(e.moving){
+    if(e.dragSound){
+        easDrag(x,y);
+        auto& track=studioAudio::track;
+        auto& cue=static_cast<eas::Cue&>(track.sounds.at(e.sound));
+        if(cue!=studioAudio::pending){
+            easRecord();cue=studioAudio::pending;
+            track.rebuild(easDuration());
+            if(!studioAudio::save())easTell("ERROR AL GUARDAR AUDIO");
+        }
+    }else if(e.moving){
         auto& d=*eas::draft;
         int k=d.track(a.bone,e.channel);
         if(k>=0&&e.key>=0&&e.key<int(d.tracks(a.bone)[k].keys.size())&&d.tracks(a.bone)[k].keys[e.key].time!=e.keyTarget)
@@ -288,7 +325,7 @@ static bool easContext(HWND hwnd,int mx,int my){
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     }
     bool protect=panel!=dock::Parts&&e.part<0&&!b;
-    AppendMenuW(menu,MF_STRING|(protect?MF_GRAYED:0),4,L"Eliminar\tDel");
+    if(panel!=dock::Parts||e.sound<0)AppendMenuW(menu,MF_STRING|(protect?MF_GRAYED:0),4,L"Eliminar\tDel");
     AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     AppendMenuW(menu,MF_STRING,5,L"Deshacer\tCtrl+Z");
     AppendMenuW(menu,MF_STRING,6,L"Rehacer\tCtrl+X");

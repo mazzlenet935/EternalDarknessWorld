@@ -2877,6 +2877,10 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(wp==VK_F4&&mode==Mode::Playing&&!(lp&(1LL<<29)))return 0;
             if(mode==Mode::Creator&&eas::state.active&&wp!=VK_F11){
                 auto& a=eas::state;
+                if(eas::edit.dragSound){
+                    if(wp==VK_ESCAPE){eas::edit.release();ReleaseCapture();}
+                    return 0;
+                }
                 if(keys[VK_CONTROL]&&(wp=='Z'||wp=='X'))easUndo(wp=='X');
                 else if(wp==VK_F2&&eas::camera.selected&&eas::edit.left==0)easRename(hwnd,a.bone);
                 else if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
@@ -3013,7 +3017,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         return 0;}return DefWindowProcW(hwnd,msg,wp,lp);
     case WM_RBUTTONDOWN:if(mode==Mode::Playing&&selectedPlan>=0&&!inventoryOpen&&!radialPage){selectedPlan=-1;planPreview.reset();return 0;}if(mode==Mode::Creator){
         dragX=GET_X_LPARAM(lp);dragY=GET_Y_LPARAM(lp);
-        if(eas::state.active&&easContext(hwnd,dragX,dragY))return 0;
+        if(eas::state.active&&(eas::edit.dragSound||easContext(hwnd,dragX,dragY)))return 0;
         if(inECC(2.f*dragX/std::max(1u,width)-1.f,1.f-2.f*dragY/std::max(1u,height))){if(eas::state.active)beginEasLook(hwnd);else{rotatingECC=previewDrag=true;SetCapture(hwnd);}}return 0;}
     if(mode==Mode::Library){libraryContext(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&!inventoryOpen&&worldEdit.wand){wandPick=2;return 0;}if(mode==Mode::Playing&&inventoryOpen){rpgRight(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Build){buildRotating=true;buildMouseX=GET_X_LPARAM(lp);buildMouseY=GET_Y_LPARAM(lp);SetCapture(hwnd);return 0;}if(mode==Mode::Playing&&!inventoryOpen){if(!captured)capture(hwnd,true);rightAimHeld=true;rightAimPulse=.24f;mouseDownRight=true;}return 0;
     case WM_RBUTTONUP:if(mode==Mode::Creator){previewDrag=rotatingECC=false;ReleaseCapture();return 0;}if(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen)return 0;if(mode==Mode::Build){buildRotating=false;ReleaseCapture();return 0;}rightAimHeld=placeHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpRight=true;return 0;
@@ -3385,6 +3389,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         constexpr const char* tools[]={"SELECCIONAR R","MOVER T","ROTAR Y","ESCALAR U"};
         for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){easTool(i);},eas::edit.tool==i);
         if(!easNotice.empty()&&identityClock<easNoticeEnd){fill(225,510,735,30,panel);label(225,510,735,30,easNotice,gold,true);}
+        else if(eas::edit.sound>=0&&eas::edit.sound<int(studioAudio::track.sounds.size())){
+            auto& event=studioAudio::settings(eas::edit.sound);
+            fill(225,480,735,60,panel);
+            auto title=library::nameOf(event.path.stem()).substr(0,32);
+            label(225,480,735,28,"FX "+std::to_string(eas::edit.sound+1)+"  /  "+title+"  /  "+num(event.start)+" S",gold,true);
+            label(225,508,735,30,"VEL "+num(event.speed)+"X   VOL "+num(event.gainDb)+" DB   GRAVES "+num(event.bassDb)+" DB",cyan,true);
+        }
         else if(eas::edit.axis>=0||eas::edit.dragBone>=0||eas::edit.dragAsset>=0){
             fill(225,510,735,30,panel);label(225,510,735,30,eas::edit.dragAsset>=0?"SUELTA EN LA PISTA DE SONIDO":eas::edit.dragBone>=0?"SUELTA SOBRE EL PADRE O EN DESEMPARENTAR":"ARRASTRA PARA AJUSTAR / SHIFT PRECISION",cyan,true);
         }
@@ -4184,7 +4195,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.94 EAS Rig Studio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.95 EAS Audio",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4585,7 +4596,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.94  /  EAS RIG STUDIO",.245f,.009f,aspect,violet);
+                centered(v,"0.0.95  /  EAS AUDIO",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

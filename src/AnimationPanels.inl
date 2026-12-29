@@ -185,8 +185,7 @@ if(id==dock::Parts){
         fill(x,k%5?66:61,1,k%5?115:120,k%5?head:Color{.22f,.30f,.36f});
         if(k%5==0)label(x-26,40,52,21,num(duration*editor.at(k/20.f)),muted,true,1.35f);
     }
-    button(8,156,75,29,"+ FX",[](HWND h){studioAudio::edit(h,false);});
-    button(85,156,25,29,"-",[](HWND h){studioAudio::edit(h,true);});
+    button(8,156,100,29,"+ FX",[](HWND h){studioAudio::edit(h);});
     fill(112,156,624,29,black);
     if(motion&&duration>0){
         auto& audio=studioAudio::track;
@@ -194,15 +193,26 @@ if(id==dock::Parts){
         if(audio.sounds.empty())label(120,156,600,29,"SONIDO   /   + FX PARA AGREGAR WAV U OGG",muted,false,1.45f);
         else{
             fill(112,170,624,1,head);
-            for(int i=0;i<624;++i){
-                float h=audio.peaks[std::clamp(int(editor.at(i/624.f)*624),0,623)]*12;
-                if(h>.1f)fill(112+i,170-h,1,2*h,green);
-            }
-            for(auto& event:audio.sounds){
+            for(int j=0;j<int(audio.sounds.size());++j){
+                auto& event=studioAudio::settings(j);
+                auto& src=audio.sounds[j];
                 float x=112+624*editor.position(event.start/duration);
-                if(x<112||x>736)continue;
-                if(editor.sound==int(&event-audio.sounds.data()))fill(x-2,156,6,29,shade(gold,.68f+.32f*shine));
-                fill(x,156,2,29,green);fill(x,156,6,4,green);
+                float widthPx=624*editor.zoom*src.pcm.size()/(eas::hz*event.speed*duration);
+                float left=std::max(112.f,x),right=std::min(736.f,x+widthPx);
+                if(right<left)continue;
+                bool selected=editor.sound==j;
+                Color ink=selected?shade(gold,.8f+.2f*shine):green;
+                fill(left,156+j%5,right-left,1,ink);
+                if(selected)fill(left,183,right-left,2,ink);
+                if(widthPx>0){
+                    float gain=std::pow(10.f,(event.gainDb-src.gainDb)/20.f);
+                    for(float i=left;i<right;i+=1){
+                        int bin=std::clamp(int(624*(i-x)/widthPx),0,623);
+                        float h=std::min(11.f,src.envelope[bin]*gain*11);
+                        if(h>.1f)fill(i,171-h,1,2*h,ink);
+                    }
+                }
+                if(x>=112&&x<=736){fill(x-1,156,3,29,ink);fill(x-2,156,7,5,ink);}
             }
         }
         if(!studioAudio::message.empty()){

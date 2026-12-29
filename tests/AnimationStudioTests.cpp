@@ -103,5 +103,23 @@ int main(){
     identity::Layer texture{0,0,1,1,1,1,{255,0,0,128}};
     eas::Atlas atlas;atlas.build({"layer",nullptr,{},nullptr,&texture});
     if(atlas.pixels[0].color.x!=1||atlas.pixels[0].depth!=128.f/255)return 36;
+    eas::Cue cue;cue.start=.25f;
+    if(cue.drag(true,25,0,.01f,1).start!=.5f||cue.drag(true,-100,0,.01f,1).start!=0)return 37;
+    if(cue.drag(false,200,0,0,1).speed!=.25f||cue.drag(false,-200,0,0,1).speed!=4)return 38;
+    if(cue.drag(false,0,300,0,1).gainDb!=-60||cue.drag(false,0,-100,0,1).gainDb!=18)return 39;
+    if(cue.drag(false,100,100,0,1).bassDb!=18||cue.drag(false,-100,-100,0,1).bassDb!=-18)return 40;
+    std::stringstream savedAudio;std::string file;
+    cue.speed=2;cue.gainDb=-6;cue.bassDb=3;cue.write(savedAudio,"FX demo.wav");
+    eas::Cue loaded;
+    if(!loaded.read(savedAudio.str(),file,1)||loaded!=cue||file!="FX demo.wav")return 41;
+    if(!loaded.read("0.2 \"old.wav\"",file,1)||loaded.speed!=1||loaded.gainDb||loaded.bassDb)return 42;
+    if(loaded.read("0.2 \"bad.wav\" 0 0 0",file,1))return 43;
+    audio.sounds={pulse};auto& fx=audio.sounds.front();fx.start=0;fx.speed=2;
+    fx.pcm={1000,2000,3000,4000};audio.rebuild(1);
+    if(audio.mix[0]!=1000||audio.mix[1]!=3000||audio.mix[2])return 44;
+    fx.speed=.5f;fx.gainDb=-6;audio.rebuild(1);
+    if(std::abs(audio.mix[1]-752)>2)return 45;
+    fx.speed=1;fx.pcm.assign(2000,1000);fx.bassDb=6;fx.gainDb=0;audio.rebuild(1);
+    if(std::abs(audio.mix[1900]-1995)>10)return 46;
     return 0;
 }

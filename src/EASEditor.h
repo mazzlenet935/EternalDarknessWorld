@@ -184,13 +184,13 @@ struct Editor {
     int left=0,right=2,tool=0,folder=-1,libraryPage=0,uv=0,part=-1;
     int channel=-1,key=-1,sound=-1,dragBone=-1,dragAsset=-1,axis=-1;
     float zoom=1,offset=0,anchor=0,keyTarget=0;
-    bool moving=false,axisChanged=false,wire=false;
+    bool dragSound=false,moving=false,axisChanged=false,wire=false;
     int mesh=0;
     Vec initial{};
     std::array<Vec,bones> screen{};
     std::array<Vec,3> handles{};
-    void clear(){channel=key=sound=part=-1;}
-    void release(){moving=axisChanged=false;dragBone=dragAsset=axis=-1;}
+    void clear(){dragSound=false;channel=key=sound=part=-1;}
+    void release(){dragSound=moving=axisChanged=false;dragBone=dragAsset=axis=-1;}
     float at(float fraction)const{return std::clamp(offset+fraction/zoom,0.f,1.f);}
     float position(float fraction)const{return (fraction-offset)*zoom;}
     void magnify(float factor,float pivot){
