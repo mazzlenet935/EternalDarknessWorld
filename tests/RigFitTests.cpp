@@ -29,6 +29,30 @@ int main(int argc,char** argv){
         rig.solve(zora::fittedPose(pose,a),a,5);
         auto delta=blank::sub(before,rig.apply(4,back));
         if(lowpoly::dot(delta,delta)>1.e-9f)return 7;
+        // Unilateral elevation must carry the wrist without dragging the
+        // opposite shoulder. A mid-shaft vertex stays on the humerus.
+        {
+            blank::Pose raised{};
+            raised[15].rotation.z=-148;
+            raised[16].rotation.x=-100;
+            raised[37].rotation.x=116;
+            raised[38].rotation.x=47;
+            auto raw=appearance::transforms(raised,a);
+            auto fitted=zora::fittedPose(raised,a);
+            if(fitted[15].t.y-raw[15].t.y<.6f||std::abs(fitted[21].t.y-raw[21].t.y)>.0001f)return 12;
+            auto offset=blank::sub(fitted[15].t,raw[15].t);
+            auto error=blank::sub(blank::sub(fitted[17].t,raw[17].t),offset);
+            if(lowpoly::dot(error,error)>1.e-8f)return 13;
+            auto locked=[&](int b,Vec q){
+                auto v=anatomy::local(b,q);
+                auto e=blank::sub(appearance::surfacePoint(fitted,b,v,a),appearance::point(fitted,b,v,a));
+                return lowpoly::dot(e,e)<1.e-9f;
+            };
+            if(!locked(15,blank::mix(s.shoulder,s.elbow,.58f)))return 14;
+            if(!locked(37,{s.ankle.x,s.ankle.y+1.3f,s.ankle.z}))return 15;
+            if(!locked(38,{s.ankle.x,s.ankle.y-.5f,s.ankle.z-2.f}))return 16;
+            if(!locked(36,{s.knee.x,s.knee.y+2.5f,s.knee.z+1.2f}))return 17;
+        }
 
         for(auto name:{"Studio2 boat","base_blank boat","Studio2 sit","Studio2 ride","Studio2 ride_pig",
                        "Default Boy sneak","Default Boy sneaking","Studio2 sneak","default_girl sneak","Default Girl sneaking"}){

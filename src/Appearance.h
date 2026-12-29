@@ -105,7 +105,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(t<=0)return point(m,upper,anatomy::local(upper,rest),a);
         if(t>=1)return point(m,lower,anatomy::local(lower,rest),a);
         float smooth=t*t*(3-2*t);
-        t=(upper==33&&(lower==36||lower==39)) ? .85f*t+.15f*smooth:smooth;
+        t=(upper==33&&(lower==36||lower==39)) ? .68f*t+.32f*smooth:smooth;
         auto p=deform(rest,a);
         // Preserve the radius of the joint instead of collapsing it under
         // linear matrix blending. Interpolate the pivot separately so authored
@@ -140,11 +140,15 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     if(bone==4||bone==7||bone==15||bone==21){
         int arm=rest.x>=0?15:21;
         float dy=s.shoulder.y-y;
-        if(y>25.6f&&x>1.7f){
-            float w=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
-            float start=a.body==0?1.54f:1.1f;
-            float end=(a.body==0||a.body==lowpoly::age16)?25.6f:26.85f;
-            float u=std::clamp((dy-start)/(s.shoulder.y-end-start),0.f,1.f);
+        // Let the socket share the clavicle, then lock the shaft to the
+        // humerus before reaching the elbow. Keep axillary seams shared.
+        float length=s.shoulder.y-s.elbow.y;
+        float start=a.body==0?.28f:.19f;
+        float end=(a.body==0||a.body==lowpoly::age16)?.55f:.39f;
+        if(dy<end*length&&x>1.7f){
+            float lateral=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
+            float w=std::clamp(lateral,0.f,1.f);
+            float u=std::clamp((dy/length-start)/(end-start),0.f,1.f);
             float shaft=.4f*u+.6f*anatomy::ease(u);
             w+=((bone==arm?1.f:0.f)-w)*shaft;
             return blend(4,arm,w);
@@ -158,7 +162,9 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
             float medial=std::clamp(x/1.92f,0.f,1.f);
             medial+=(1-medial)*anatomy::ease((dy-.3f)/3.0f);
             float rear=anatomy::ease((rest.z-s.hip.z)/1.8f);
-            float weight=(dy+1.55f)/(5.55f+.65f*rear);
+            // The anterior thigh travels with the femur earlier than the seat.
+            float front=anatomy::ease((s.hip.z-rest.z)/1.45f);
+            float weight=(dy+1.55f)/(5.55f+.65f*rear-.88f*front);
             return blend(33,rest.x>=0?36:39,medial*std::clamp(weight,0.f,1.f));
         }
         if(dy< -1.55f)return blend(33,4,(-dy-1.55f)/(25.6f-s.hip.y-1.55f));
@@ -166,13 +172,21 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     }
     if(bone>=36&&bone<=41){
         int thigh=bone<39?36:39;
-        if(y<4.3f)return blend(thigh+1,thigh+2,(s.ankle.y+1.75f-y)/3.45f);
-        return blend(thigh,thigh+1,(s.knee.y+3.35f-y)/6.7f);
+        if(y<s.ankle.y+1.25f){
+            // The instep and heel follow the foot, never drag the shin.
+            float sole=anatomy::ease((std::abs(rest.z-s.ankle.z)-.48f)/1.18f);
+            float foot=std::clamp((s.ankle.y+1.25f-y)/2.25f,0.f,1.f);
+            return blend(thigh+1,thigh+2,foot+(1-foot)*sole*anatomy::ease(foot*2));
+        }
+        // A narrower transition behind the knee retains the inner crease.
+        float rear=anatomy::ease((rest.z-s.knee.z)/1.15f);
+        float span=3.13f-.71f*rear;
+        return blend(thigh,thigh+1,.5f+(s.knee.y-y)/(2*span));
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
         int arm=bone<21?15:21;
         if(y<20.1f)return blend(arm+1,arm+2,(s.wrist.y+1.45f-y)/2.85f);
-        return blend(arm,arm+1,(s.elbow.y+2.4f-y)/4.8f);
+        return blend(arm,arm+1,(s.elbow.y+1.96f-y)/3.92f);
     }
     return point(m,bone,local,a);
 }

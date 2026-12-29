@@ -159,12 +159,19 @@ inline void crouch(lowpoly::Matrices& m,const appearance::Appearance& a,float fl
 }
 // Use the same flexion correction for preview, assigned actions and locomotion.
 inline lowpoly::Matrices fittedPose(const blank::Pose& pose,const appearance::Appearance& look){
-    // The arm carrier follows the clavicles on bilateral overhead strokes.
-    // Keep the shoulder, elbow and wrist chain together throughout the lift.
-    auto adjusted=pose;
-    float raise=std::min(-pose[15].rotation.z,pose[21].rotation.z);
-    adjusted[14].position.y+=.44f*anatomy::ease((raise-25.f)/70.f);
-    auto m=appearance::transforms(adjusted,look);
+    // Follow each humerus independently, including forward raises. Move
+    // the whole chain in thorax space so the grip remains attached.
+    auto m=appearance::transforms(pose,look);
+    auto up=lowpoly::unit(m[4].y);
+    for(int arm:{15,21}){
+        float cosine=lowpoly::dot(up,lowpoly::unit(m[arm].y));
+        float lift=anatomy::ease((.64f-cosine)/1.54f);
+        Vec offset=blank::mul(m[4].y,lift*(look.body==0?.68f:.92f));
+        for(int i=arm;i<=25;++i){
+            if(i!=arm&&blank::bones[i].parent<arm)break;
+            m[i].t=blank::add(m[i].t,offset);
+        }
+    }
     float bend=std::max(pose[37].rotation.x,pose[40].rotation.x);
     float flex=std::clamp(pose[3].rotation.x+pose[4].rotation.x,-32.f,32.f);
     crouch(m,look,anatomy::ease((bend-52.f)/58.f)*flex);

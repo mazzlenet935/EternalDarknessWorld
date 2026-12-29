@@ -11,10 +11,11 @@ struct Side {
 struct Rig {
     Side sides[2]{};
     appearance::Landmarks rest{};
-    float gain=1;
+    float gain=1,shoulderGain=1;
     void solve(const lowpoly::Matrices& m,const appearance::Appearance& look,int muscle){
         rest=appearance::shapes[look.body];
-        gain=1.f+.055f*std::clamp(muscle,0,10);
+        shoulderGain=look.body==0?.78f:1.f;
+        gain=(look.body==0?.72f:.94f)+.035f*std::clamp(muscle,0,10);
         auto right=lowpoly::unit(m[4].x),up=lowpoly::unit(m[4].y),back=lowpoly::unit(m[4].z);
         for(int i=0;i<2;++i){
             int arm=i?21:15;
@@ -50,6 +51,7 @@ struct Rig {
             float cap=appearance::region(x,rest.shoulder.x,1.32f)*appearance::region(dy,.43f,2.35f);
             d=blank::add(d,blank::mul(s.deltoid,cap));
         }
+        d=blank::mul(d,shoulderGain);
         if(s.flex>0&&x>1.9f){
             // Contract the upper arm along its centerline, expand the
             // anterior belly and retain a smaller counter-volume behind it.

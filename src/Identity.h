@@ -63,9 +63,10 @@ inline void retargetContacts(blank::Pose& p,std::string_view name,float phase,co
     }
     if(action=="jump"||action=="fly"){
         for(int b:{36,39}){
-            float excess=std::max(0.f,p[b+1].rotation.x-100.f);
-            p[b+1].rotation.x-=excess*.65f;
-            p[b+2].rotation.x+=excess*.32f;
+            float excess=std::max(0.f,p[b+1].rotation.x-111.f);
+            p[b+1].rotation.x-=excess*.48f;
+            auto& ankle=p[b+2].rotation.x;
+            ankle=std::clamp(ankle+excess*.18f,-42.f,49.f);
         }
         return;
     }
