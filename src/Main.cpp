@@ -1667,6 +1667,8 @@ static void reconcileRaceActors(voxel::Terrain& t){
 }
 
 static net::Game onlineGame;
+static bool onlinePanel=false,replaceAddress=false;
+static std::string serverAddress="127.0.0.1:27015";
 static void remoteAvatars(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,Vec eye,Vec forward,float aspect){
     static std::map<uint64_t,AvatarCache> caches;
     std::erase_if(caches,[](const auto& entry){return !onlineGame.players().contains(entry.first);});
@@ -1986,6 +1988,25 @@ static void radialPosition(int i,int n,float aspect,float& x,float& y){float a=6
 static int radialCount(){return radialPage==1?3:building::Count;}
 static void overlayHud(std::vector<Vertex>& v,float aspect){
  Color bg{.035f,.075f,.09f},edge{.20f,.37f,.37f},mint{.61f,.95f,.78f},white{.92f,.94f,.95f};
+ if(onlinePanel){
+    bool active=onlineGame.active();
+    rect(v,-.54f,.34f,1.08f,.68f,bg);
+    rect(v,-.54f,.34f,1.08f,.008f,mint);
+    centered(v,"ONLINE  /  SERVIDOR ENE",.275f,.012f,aspect,mint);
+    centered(v,active?onlineGame.status().c_str():"DIRECCION Y PUERTO UDP",.15f,.008f,aspect,white);
+    rect(v,-.49f,.075f,.98f,.12f,!active&&replaceAddress?edge:Color{.017f,.03f,.05f});
+    size_t limit=std::max<size_t>(1,size_t(.91f*aspect/.054f));
+    auto label=serverAddress.substr(serverAddress.size()>limit?serverAddress.size()-limit:0);
+    if(!active&&!replaceAddress)label+="_";
+    centered(v,label.c_str(),.047f,.009f,aspect,white);
+    rect(v,-.49f,-.092f,.58f,.11f,edge);
+    rect(v,.11f,-.092f,.38f,.11f,{.12f,.16f,.21f});
+    const char* action=active?"DESCONECTAR":"CONECTAR";
+    text(v,action,-.20f-float(strlen(action))*3*.009f/aspect,-.116f,.009f,aspect,mint);
+    text(v,"CERRAR",.30f-18*.009f/aspect,-.116f,.009f,aspect,white);
+    centered(v,"ENTER CONFIRMAR  /  ESC VOLVER",-.247f,.007f,aspect,mint);
+    return;
+ }
  // EDW chat stays over the game; its command selector never consumes history arrows.
  if(commandOpen||(!chatHistory.messages.empty()&&chatHistory.messages.back().age<9.f)){
   auto panel=[&](float x,float y,float w,float h,Color c,float mat){size_t start=v.size();rect(v,x,y,w,h,c);for(size_t i=start;i<v.size();++i)v[i].material=mat;};
@@ -2016,7 +2037,7 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
 
  if(campMenu){rect(v,-.42f,.45f,.84f,.90f,bg);centered(v,"C.A.M.P.",.36f,.019f,aspect,mint);const char* rows[]={ "COLOCAR HOGUERA", "RETIRAR Y GUARDAR",playerCamp.visible?"OCULTAR RADIO":"MOSTRAR RADIO"};for(int i=0;i<3;++i){float y=.14f-i*.18f;rect(v,-.36f,y,.72f,.14f,edge);centered(v,rows[i],y-.045f,.010f,aspect,white);}centered(v,playerCamp.active?"RADIO 16 M / ACTIVO":"RADIO 16 M / RETIRADO",-.39f,.009f,aspect,mint);}
  if(radialPage){int n=radialCount();const char* labels1[]={"CONSTRUCCION","CANCELAR PLANO","CERRAR"};
- centered(v,radialPage==1?"HERRAMIENTAS":"PLANOS DE CONSTRUCCION",.07f,.014f,aspect,mint);centered(v,"ALT IZQ / ESC CERRAR",-.05f,.007f,aspect,white);
+ centered(v,radialPage==1?"HERRAMIENTAS":"PLANOS DE CONSTRUCCION",.07f,.014f,aspect,mint);centered(v,"ALT IZQ / ESC CERRAR / F2 ONLINE",-.05f,.007f,aspect,white);
  for(int i=0;i<n;++i){float x,y;radialPosition(i,n,aspect,x,y);float w=.44f/aspect;rect(v,x-w*.5f,y+.08f,w,.16f,edge);const char* label=radialPage==1?labels1[i]:building::recipes[i].name;float scale=.0075f;text(v,label,x-float(strlen(label))*3*scale/aspect,y+.023f,scale,aspect,white);
  if(radialPage==2){auto r=building::recipes[i];auto cost=std::to_string(r.wood)+" T / "+std::to_string(r.stone)+" P / "+std::to_string(r.fiber)+" F";text(v,cost.c_str(),x-float(cost.size())*3*.0055f/aspect,y-.028f,.0055f,aspect,mint);}}
  }
@@ -2913,6 +2934,15 @@ static void capture(HWND hwnd,bool on){
     if(on){RECT r;GetClientRect(hwnd,&r);POINT a{r.left,r.top},b{r.right,r.bottom};ClientToScreen(hwnd,&a);ClientToScreen(hwnd,&b);RECT clip{a.x,a.y,b.x,b.y};ClipCursor(&clip);SetCapture(hwnd);ShowCursor(FALSE);SetCursorPos((a.x+b.x)/2,(a.y+b.y)/2);}
     else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
 }
+static void closeOnline(HWND hwnd,bool confirm){
+    if(confirm){
+        if(!onlineGame.active()&&serverAddress.empty())return;
+        commandPending=onlineGame.active()?"/online leave":"/online join "+serverAddress;
+    }
+    onlinePanel=commandOpen=false;
+    std::fill(std::begin(keys),std::end(keys),false);
+    capture(hwnd,mode==Mode::Playing);
+}
 #include "TailorStudio.inl"
 namespace atelier {static void resetUndo(){undo.clear();}}
 static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
@@ -2935,9 +2965,24 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
     case WM_SETFOCUS:focused=true;return 0;
-    case WM_KILLFOCUS:rightAltHeld=false;commandOpen=false;radialPage=campMenu=0;if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=mineHeld=placeRequest=false;if(mode==Mode::Playing||mode==Mode::Build){inventoryOpen=false;resetRpg();mode=Mode::Paused;buildRotating=false;buildAnchor.reset();buildEvents.clear();ReleaseCapture();}capture(hwnd,false);return 0;
+    case WM_KILLFOCUS:rightAltHeld=false;onlinePanel=commandOpen=false;radialPage=campMenu=0;if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}focused=false;std::fill(std::begin(keys),std::end(keys),false);jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=mineHeld=placeRequest=false;if(mode==Mode::Playing||mode==Mode::Build){inventoryOpen=false;resetRpg();mode=Mode::Paused;buildRotating=false;buildAnchor.reset();buildEvents.clear();ReleaseCapture();}capture(hwnd,false);return 0;
     case WM_KEYDOWN:case WM_SYSKEYDOWN:{
         bool fresh=(lp&(1LL<<30))==0;
+        if(onlinePanel){
+            if(fresh&&(wp==VK_RETURN||wp==VK_ESCAPE||wp==VK_F2))closeOnline(hwnd,wp==VK_RETURN);
+            else if(wp=='A'&&(GetKeyState(VK_CONTROL)&0x8000))replaceAddress=true;
+            return 0;
+        }
+        // Handle before radial menus consume function keys. Preserve editor rename shortcuts.
+        if(fresh&&wp==VK_F2&&!commandOpen&&(mode==Mode::Menu||mode==Mode::Playing||
+            mode==Mode::Build||(mode==Mode::Paused&&!renderPanel))){
+            if(inventoryOpen)rpgClose(hwnd,true);
+            if(mode!=Mode::Build)mode=Mode::Playing;
+            radialPage=campMenu=0;mapOpen=false;buildRotating=false;
+            onlinePanel=commandOpen=replaceAddress=true;
+            std::fill(std::begin(keys),std::end(keys),false);
+            capture(hwnd,false);return 0;
+        }
         bool extended=(lp&(1LL<<24))!=0;
         if(graphics::rightAlt(unsigned(wp),extended)){rightAltHeld=true;keys[VK_CONTROL]=keys[VK_LCONTROL]=keys[VK_RCONTROL]=false;
             if(fresh&&mode==Mode::Playing&&!inventoryOpen&&!commandOpen&&!radialPage&&!campMenu){cancelHands();capture(hwnd,!captured);}return 0;}
@@ -3015,10 +3060,6 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp==VK_TAB){libraryAudio.stop();libraryView.category=library::Category((libraryView.category+(keys[VK_SHIFT]?library::Count-1:1))%library::Count);libraryView.update(assetLibrary);libraryHits.clear();}
                 else if(wp==VK_LEFT||wp==VK_RIGHT){libraryAudio.stop();libraryView.move(wp==VK_LEFT?-1:1);libraryHits.clear();}
             }
-            else if(wp==VK_F2&&mode==Mode::Menu){
-                mode=Mode::Playing;commandOpen=true;chatHistory.begin();commandChoice=0;
-                commandLine="/online join ";commandCaret=commandLine.size();capture(hwnd,false);return 0;
-            }
             else if(wp==VK_RETURN&&mode==Mode::Menu){mode=Mode::Playing;capture(hwnd,true);}
             else if(mode==Mode::Creator&&direct.dragging){
                 if(wp==VK_ESCAPE&&direct.selected<modelExtra.layers.size()){
@@ -3066,6 +3107,19 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         }
         if(msg==WM_SYSKEYDOWN&&wp==VK_F4)return DefWindowProcW(hwnd,msg,wp,lp);return 0;}
     case WM_CHAR:
+    if(onlinePanel){
+        if(onlineGame.active())return 0;
+        if(wp==8){
+            if(replaceAddress)serverAddress.clear();
+            else if(!serverAddress.empty())serverAddress.pop_back();
+            replaceAddress=false;
+        }else if((wp>='0'&&wp<='9')||(wp>='a'&&wp<='z')||(wp>='A'&&wp<='Z')||wp=='.'||wp=='-'||wp==':'){
+            if(replaceAddress)serverAddress.clear();
+            replaceAddress=false;
+            if(serverAddress.size()<164)serverAddress+=char(wp);
+        }
+        return 0;
+    }
     if(commandOpen){commandCaret=std::min(commandCaret,commandLine.size());if(wp==8&&commandCaret){commandLine.erase(--commandCaret,1);}else if(wp==32){if(!commands::completeAt(commandLine,commandCaret,commandChoice,chat::History::MaxInput)&&commandLine.size()<chat::History::MaxInput){commandLine.insert(commandCaret++,1,' ');}}else if(wp>=33&&wp<127&&commandLine.size()<chat::History::MaxInput){commandLine.insert(commandCaret++,1,char(wp));}else return 0;chatHistory.edit();commandChoice=0;return 0;}
     if(wp=='/'&&(mode==Mode::Playing||mode==Mode::Build)&&!inventoryOpen&&!radialPage&&!campMenu){commandOpen=true;chatHistory.begin();commandChoice=0;commandLine="/";commandCaret=1;std::fill(std::begin(keys),std::end(keys),false);capture(hwnd,false);return 0;}
     if(mode==Mode::Library){
@@ -3077,6 +3131,13 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }return DefWindowProcW(hwnd,msg,wp,lp);
     case WM_KEYUP:case WM_SYSKEYUP:if(graphics::rightAlt(unsigned(wp),(lp&(1LL<<24))!=0)){rightAltHeld=false;keys[VK_CONTROL]=keys[VK_LCONTROL]=keys[VK_RCONTROL]=false;}if(wp<256)keys[wp]=false;return 0;
     case WM_LBUTTONDOWN:
+    if(onlinePanel){
+        float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);
+        if(hitBox(x,y,-.49f,-.092f,.58f,.11f))closeOnline(hwnd,true);
+        else if(hitBox(x,y,.11f,-.092f,.38f,.11f))closeOnline(hwnd,false);
+        else if(hitBox(x,y,-.49f,.075f,.98f,.12f))replaceAddress=true;
+        return 0;
+    }
     if(commandOpen)return 0;
     if(mode==Mode::Playing&&!inventoryOpen&&!campMenu&&!radialPage&&worldEdit.wand){wandPick=1;return 0;}
     if(campMenu||radialPage){float x=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f,y=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height),aspect=float(width)/std::max(1u,height);
@@ -4424,7 +4485,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.102 Online",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.103 Online",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4850,7 +4911,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.102  /  ONLINE",.245f,.009f,aspect,violet);
+                centered(v,"0.0.103  /  ONLINE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

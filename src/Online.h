@@ -23,6 +23,7 @@ public:
     ~Game();
     std::string command(const std::string& action,const std::string& address="");
     void tick(Pose local,float elapsed);
+    bool active() const {return bool(link);}
     const auto& players() const {return actors;}
     const auto& status() const {return state;}
 };
