@@ -1,7 +1,8 @@
 // Instances own their library metadata. Refreshing or filtering cannot retarget them.
 struct LabObject {
     library::Entry asset;
-    Vec center{};
+    eal::Placement pose;
+    blank::Affine world;
     std::vector<Vertex> mesh;
     std::vector<BYTE> picture;
     float ratio=1;
@@ -18,6 +19,10 @@ static eas::Draft* labPreviousRig=nullptr;
 static int labSuppress=-1,labHover=-1,labDrag=-1,labScroll=0,labAnimal=-1;
 static std::string labName;
 static bool labAtlasDirty=true;
+static int labRow=-1,labFirst=0,labAxis=-1;
+static float labStartX=0,labStartY=0;
+static bool labChanged=false;
+static blank::Affine labStart;
 static int labCell=0,labCols=0;
 static void labClearGhost(){
     if(labGhost&&!labGhost->picture.empty())labAtlasDirty=true;
@@ -34,21 +39,21 @@ struct LabState {
     bool rigged;
     int animal,selected,scroll;
     std::optional<library::Entry> primary;
-    std::vector<std::pair<library::Entry,Vec>> objects;
+    std::vector<std::pair<library::Entry,eal::Placement>> objects;
 };
 static eal::History<LabState> labHistory;
 static LabState labCapture(){
     LabState state{labSample,labRig,eas::state,eas::edit,eas::camera,labName,eal::rigged,animalPreview,eal::selected,labScroll,{},{}};
     state.editor.release();state.editor.hoverPart=state.editor.hoverBone=-1;
     if(labPrimary)state.primary=labPrimary->asset;
-    for(auto& o:labObjects)state.objects.emplace_back(o.asset,o.center);
+    for(auto& o:labObjects)state.objects.emplace_back(o.asset,o.pose);
     return state;
 }
 static void labRecord(){
     if(eal::active)labHistory.record(labCapture());
 }
 static void labUndo(bool redo){
-    if(labDrag>=0||eas::edit.axis>=0||eas::edit.dragBone>=0||easLooking)return;
+    if(labDrag>=0||labAxis>=0||labRow>=0||eas::edit.axis>=0||eas::edit.dragBone>=0||easLooking)return;
     auto state=labCapture();
     if(!labHistory.step(redo,state)){easTell(redo?"NADA QUE REHACER":"NADA QUE DESHACER");return;}
     labClearGhost();libraryAudio.stop();labSuppress=-1;
@@ -58,9 +63,9 @@ static void labUndo(bool redo){
     labName=std::move(state.name);animalPreview=state.animal;
     eal::selected=state.selected;eal::hot=-1;labScroll=state.scroll;
     labPrimary.reset();labAtlasDirty=true;labObjects.clear();
-    if(state.primary){labPrimary.emplace();labPrimary->asset=std::move(*state.primary);labPrimary->center={0,.9f,0};}
+    if(state.primary){labPrimary.emplace();labPrimary->asset=std::move(*state.primary);labPrimary->pose.local.t={0,.9f,0};}
     for(auto& [asset,pos]:state.objects){
-        labObjects.emplace_back();labObjects.back().asset=std::move(asset);labObjects.back().center=pos;
+        labObjects.emplace_back();labObjects.back().asset=std::move(asset);labObjects.back().pose=pos;
     }
     labView.selected=size_t(-1);
     if(eal::selected>=0)for(auto k:labView.filtered)
@@ -83,13 +88,14 @@ static void labPage(int step){
 }
 static void labResetRig(){
     easHistory.erase(-1);labRig={};labRig.motion.length=1.f;eas::draft=eal::rigged?&labRig:nullptr;
+    if(eal::rigged)character::install(labRig,labSample.look,!labSample.identity.motion);
     eas::state={};eas::state.clip=-1;eas::edit={};eas::camera.selected=false;
     eas::state.tree();eal::selected=eal::hot=-1;labView.selected=size_t(-1);
 }
 static void prepareLab(){
-    labPrevious=eas::state;labPreviousEdit=eas::edit;labPreviousRig=eas::draft;
+    labFirst=0;labPrevious=eas::state;labPreviousEdit=eas::edit;labPreviousRig=eas::draft;
     labAnimal=animalPreview;labScroll=0;labAtlasDirty=true;
-    labSample={look,identityLook,modelExtra};
+    labSample={look,identityLook,modelExtra};labSample.identity.motion=0;
     labName=animalPreview<0?(modelPath.empty()?"PERSONAJE":library::nameOf(modelPath.stem())):animalPreview==0?"LOBO":"CERDO";
     eal::rigged=animalPreview<0;refreshLibrary();filterLab();labResetRig();
 }
@@ -131,14 +137,16 @@ static void labChoose(HWND hwnd){
     POINT pt{};GetCursorPos(&pt);
     size_t op=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,hwnd,nullptr);
     DestroyMenu(menu);if(!op)return;
-    labRecord();libraryAudio.stop();labPrimary.reset();labAtlasDirty=true;
+    labRecord();
+    for(auto& o:labObjects)if(o.pose.parent<-1)o.pose={-1,o.world};
+    libraryAudio.stop();labPrimary.reset();labAtlasDirty=true;
     animalPreview=op==1?labAnimal:-1;
     if(op==1){
-        labSample={look,identityLook,modelExtra};labName="MODELO DE ECC";eal::rigged=animalPreview<0;
+        labSample={look,identityLook,modelExtra};labSample.identity.motion=0;labName="MODELO DE ECC";eal::rigged=animalPreview<0;
     }else{
         auto& e=assetLibrary.entries[op-2];labName=e.name;
         eal::rigged=labCharacter(e,labSample);
-        if(!eal::rigged){labPrimary.emplace();labPrimary->asset=e;labPrimary->center={0,.9f,0};}
+        if(!eal::rigged){labPrimary.emplace();labPrimary->asset=e;labPrimary->pose.local.t={0,.9f,0};}
     }
     labResetRig();eas::camera.frame(eal::rigged?appearance::stature(labSample.look):1.f);
 }
@@ -146,12 +154,19 @@ static void labPick(int i){
     libraryAudio.stop();eal::selected=i;eas::camera.selected=false;eas::edit.clear();
     labView.selected=size_t(-1);
     if(i<0)return;
+    if(!eas::edit.tool)eas::edit.tool=1;
+    labFirst=std::clamp(labFirst,std::max(0,i-6),i);
     labScroll=std::clamp(labScroll,std::max(0,i-5),i);
     for(auto k:labView.filtered)if(assetLibrary.entries[k].id==labObjects[i].asset.id){labView.selected=k;break;}
 }
 static void labRemove(){
     if(eal::selected<0)return;
-    labRecord();labObjects.erase(labObjects.begin()+eal::selected);labPick(-1);eal::hot=-1;
+    labRecord();
+    for(auto& o:labObjects){
+        if(o.pose.parent==eal::selected)o.pose={-1,o.world};
+        else if(o.pose.parent>eal::selected)--o.pose.parent;
+    }
+    labObjects.erase(labObjects.begin()+eal::selected);labPick(-1);eal::hot=-1;
     labScroll=std::min(labScroll,std::max(0,int(labObjects.size())-6));labAtlasDirty=true;
 }
 static int labCard(float x,float y){
@@ -174,15 +189,82 @@ static Vec labDefault(){
     auto r=dock::layout.get(dock::Viewport);
     return labPosition(r.x+r.w*(.73f-.115f*float(labObjects.size()%5)),r.y+r.h*.5f);
 }
+static Vec labPanelPoint(float x,float y){
+    auto r=dock::layout.get(dock::Library);
+    if(r.folded||dock::layout.at(x,y)!=dock::Library)return {-1,-1,0};
+    return {(x-r.x)*266/r.w,(y-r.y-26)*666/(r.h-26),0};
+}
+static int labBodyRow(float x,float y){
+    auto p=labPanelPoint(x,y);
+    if(!eal::rigged||p.y<42||p.y>=282||p.x<6||p.x>=260)return -1;
+    return eas::parts[2*int((p.y-42)/40)+(p.x>=133)];
+}
+static int labObjectRow(float x,float y){
+    auto p=labPanelPoint(x,y);
+    if(p.y<324||p.y>=576)return -1;
+    int i=labFirst+int((p.y-324)/36);
+    return i<int(labObjects.size())?i:-1;
+}
+static bool labHandleDown(HWND hwnd,float x,float y){
+    if(eal::selected<0||!eas::edit.tool)return false;
+    for(int i=0;i<3;++i){
+        auto h=eas::edit.handles[i];if(h.z!=1||std::hypot(x-h.x,y-h.y)>14)continue;
+        labStart=labObjects[eal::selected].world;labAxis=i;labStartX=x;labStartY=y;labChanged=false;
+        SetCapture(hwnd);return true;
+    }
+    return false;
+}
+static bool labMove(float x,float y){
+    if(labRow>=0)return true;
+    if(labAxis<0||eal::selected<0)return false;
+    float dx=x-labStartX,dy=y-labStartY;
+    float delta=(labAxis==0?dx:labAxis==1?-dy:(dy-dx)*.7071f)*(keys[VK_SHIFT]?.1f:1.f);
+    if(!labChanged){if(std::abs(delta)<.01f)return true;labRecord();labChanged=true;}
+    auto& o=labObjects[eal::selected];
+    auto m=labStart;
+    auto axis=[&](Vec& v)->float&{return labAxis==0?v.x:labAxis==1?v.y:v.z;};
+    if(eas::edit.tool==1){
+        auto r=dock::layout.get(dock::Viewport);
+        float depth=lowpoly::dot(blank::sub(m.t,eas::camera.eye),eas::camera.forward());
+        axis(m.t)+=delta*1.27414f*std::max(.05f,depth)/(r.h-58);
+    }else if(eas::edit.tool==2){
+        Vec angle{};axis(angle)=delta*.65f;
+        for(auto v:{&m.x,&m.y,&m.z})*v=blank::rotate(*v,angle);
+    }else{
+        auto& v=labAxis==0?m.x:labAxis==1?m.y:m.z;
+        float len=std::max(.00001f,std::sqrt(lowpoly::dot(v,v)));
+        v=blank::mul(v,std::clamp(len*std::exp(delta*.009f),.02f,40.f)/len);
+    }
+    o.pose.local=blank::compose(eas::Rig::inverse(eal::parentFrame(labObjects,o.pose.parent)),m);
+    return true;
+}
+static void labParent(int i,int parent){
+    if(!eal::accepts(labObjects,i,parent)){easTell("VINCULO NO VALIDO");return;}
+    auto& o=labObjects[i];if(parent==o.pose.parent)return;
+    labRecord();
+    auto local=blank::compose(eas::Rig::inverse(eal::parentFrame(labObjects,parent)),o.world);
+    if(parent<-1)local.t={};
+    o.pose={parent,local};
+    easTell(parent==-1?"DESEMPARENTADO":"VINCULO ACTUALIZADO");
+}
 static bool labRelease(float x,float y){
+    if(labAxis>=0){labMove(x,y);labAxis=-1;return true;}
+    if(labRow>=0){
+        int i=labRow;labRow=-1;
+        int b=labBodyRow(x,y),target=labObjectRow(x,y);auto p=labPanelPoint(x,y);
+        if(b>=0)labParent(i,-2-b);
+        else if(target>=0&&target!=i)labParent(i,target);
+        else if(p.y>=582&&p.y<=630)labParent(i,-1);
+        return true;
+    }
     if(labDrag<0)return false;
     bool click=labCard(x,y)==labDrag;
     if(click||inECC(x/683-1,1-y/372)){
         labRecord();
         if(labHover==labDrag&&labGhost)labObjects.push_back(std::move(*labGhost));
         else{labObjects.emplace_back();labObjects.back().asset=assetLibrary.entries[labDrag];}
-        labObjects.back().center=click?labDefault():labPosition(x,y);
-        if(click)labSuppress=labDrag;
+        labObjects.back().pose.local.t=click?labDefault():labPosition(x,y);
+        eas::edit.left=1;if(click)labSuppress=labDrag;
         labPick(int(labObjects.size())-1);labAtlasDirty=true;
     }
     labClearGhost();return true;

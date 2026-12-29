@@ -7,6 +7,8 @@ constexpr int base=int(blank::boneCount),bones=base+64;
 struct Rig {
     std::array<int,bones> parent{};
     std::array<bool,bones> deleted{},hidden{};
+    std::array<Vec,bones> rest{};
+    std::array<bool,bones> bound{};
     int count=base;
     std::array<std::string,bones> aliases{};
     Rig(){parent.fill(-1);for(int i=0;i<base;++i)parent[i]=blank::bones[i].parent;}
@@ -92,7 +94,7 @@ struct Draft {
             int p=rig.parent[b];
             if(p>=0)self(self,p);
             auto parent=p<0?blank::Affine{}:world[p];
-            rest[b]=b<base?pivot(b):blank::add(p<0?Vec{}:rest[p],Vec{2,-2,0});
+            rest[b]=b<base?pivot(b):rig.bound[b]?rig.rest[b]:blank::add(p<0?Vec{}:rest[p],Vec{2,-2,0});
             if(rig.deleted[b])world[b]=parent;
             else if(b<base){
                 int old=blank::bones[b].parent;

@@ -77,11 +77,12 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
         labGhost.reset();labHover=card;
         if(card>=0){labGhost.emplace();labGhost->asset=assetLibrary.entries[card];}
     }
-    if(labGhost)labGhost->center=view?labPosition(x,y):labDefault();
+    if(labGhost)labGhost->pose.local.t=view?labPosition(x,y):labDefault();
     std::vector<LabObject*> objects;
     for(auto& o:labObjects)objects.push_back(&o);
     if(labPrimary)objects.push_back(&*labPrimary);
     if(labGhost)objects.push_back(&*labGhost);
+    for(auto* o:objects)o->world=blank::compose(eal::parentFrame(labObjects,o->pose.parent),o->pose.local);
     int pictures=0;
     for(auto o:objects){labBuild(*o,catalog);if(!o->picture.empty())++pictures;}
     // Pool image planes into the existing library texture slot.
@@ -108,9 +109,12 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
         if(!r.folded&&row>=0&&row<186&&std::fmod(row,31.f)<28)eal::hot=labScroll+int(row/31);
         if(eal::hot>=int(labObjects.size()))eal::hot=-1;
     }
+    if(dock::layout.at(x,y)==dock::Library&&eas::edit.left==1){
+        int row=labObjectRow(x,y);if(row>=0)eal::hot=row;
+    }
     if(view)for(int i=0;i<int(objects.size());++i){
         auto& o=*objects[i];if(labGhost&& &o==&*labGhost)continue;
-        auto point=[&](size_t j){auto& p=o.mesh[j];return blank::add(o.center,{p.x,p.y,p.z});};
+        auto point=[&](size_t j){auto& p=o.mesh[j];return blank::point(o.world,{p.x,p.y,p.z});};
         for(size_t k=0;k+2<o.mesh.size();k+=3){
             float d=eas::rayFace(eas::camera.eye,ray,point(k),point(k+1),point(k+2));
             if(d>0&&d<labDistance){labDistance=d;eal::hot=i<int(labObjects.size())?i:-2;}
@@ -122,7 +126,7 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
         bool selected=(i<int(labObjects.size())&&i==eal::selected)||(labPrimary&& &o==&*labPrimary&&eal::selected==-2);
         float glow=selected?.14f+.24f*eas::pulse(identityClock):ghost||i==eal::hot||(eal::hot==-2&&labPrimary&& &o==&*labPrimary)?.24f:0;
         for(auto p:o.mesh){
-            p.x+=o.center.x;p.y+=o.center.y;p.z+=o.center.z;
+            Vec q=blank::point(o.world,{p.x,p.y,p.z});p.x=q.x;p.y=q.y;p.z=q.z;
             if(p.material==-12){
                 p.r=(slot%labCols*labCell+.5f+p.r*(labCell-1))/(labCell*labCols);
                 p.g=(slot/labCols*labCell+.5f+p.g*(labCell-1))/(labCell*labCols);

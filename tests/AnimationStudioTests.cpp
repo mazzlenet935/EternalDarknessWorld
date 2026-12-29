@@ -2,9 +2,40 @@
 #include "EASViewport.h"
 #include "AssetStudio.h"
 #include "EASMaterials.h"
+#include "CharacterRig.h"
+#include "Lienzo.h"
 #include <sstream>
 using namespace edw;
 int main(){
+    for(int sex:{0,1}){
+        appearance::Appearance body;body.body=sex;
+        eas::Draft rig{};rig.motion.length=1;
+        character::install(rig,body,true);
+        eas::draft=&rig;
+        eas::Studio hierarchy;hierarchy.tree();eas::draft=nullptr;
+        if(hierarchy.count!=68||rig.rig.parent[15]!=26||rig.rig.parent[45]!=17||rig.rig.parent[37]!=36)return 111;
+        auto pose=character::star(body);
+        auto m=appearance::transforms(pose,body);
+        std::array<Vec,eas::bones> ends{};
+        auto pivot=[&](int i){return appearance::jointCenter(i,body);};
+        rig.apply(m,0,pivot,ends);
+        auto at=[&](int i){return blank::point(m[i],pivot(i));};
+        if(std::abs(at(17).y-at(15).y)>.05f||at(17).x<13||at(23).x>-13||at(38).x<9||at(41).x>-9)return 112;
+        if(!(ends[48].x>ends[45].x&&ends[68].x<ends[65].x))return 113;
+    }
+    {
+        Vec a{-1,2,0},b{8,2,0};
+        if(!eal::clipLine(a,b,0,0,5,5)||std::abs(a.x)>.001f||std::abs(b.x-5)>.001f)return 114;
+        struct Object {eal::Placement pose;};
+        std::array<Object,2> objects{};
+        eal::sockets[10].t={1,2,3};objects[0].pose.parent=-12;objects[0].pose.local.t={.5f,0,0};
+        objects[1].pose.parent=0;
+        if(eal::accepts(objects,0,1)||!eal::accepts(objects,1,-1)||eal::parentFrame(objects,0).t.x!=1.5f)return 115;
+        lienzo::Canvas canvas;canvas.cols=canvas.rows=1;canvas.rgba={255,0,0,255};
+        canvas.paint(10,10);if(canvas.pixels[55]!=0xff0000)return 116;
+        canvas.layer=1;canvas.scale(3,0,0);canvas.paint(10,10);if(canvas.pixels[55]!=0xffffff)return 117;
+    }
+
     auto lab=eal::defaults();
     if(lab.at(600,250)!=dock::Viewport||lab.at(30,150)!=dock::Library||lab.at(1190,260)!=dock::Inspector)return 101;
     for(int x:{40,640,1280})if(lab.at(x,620)!=dock::Parts)return 102;

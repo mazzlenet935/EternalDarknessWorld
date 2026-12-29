@@ -11,6 +11,32 @@ auto tabs=[&](bool left,float width,const char* one,const char* two,const char* 
 };
 if(id==dock::Library){
     tabs(true,86,"HUESOS","PARTES","MALLAS");
+    if(eal::active&&editor.left==1){
+        if(eal::rigged)for(int j=0;j<12;++j){
+            int b=eas::parts[j];bool hidden=labRig.rig.hidden[b];
+            button(6+127*(j%2),42+40*(j/2),124,37,std::string(hidden?"+ ":"")+eas::partNames[j],[b](HWND){
+                labPick(-1);
+                if(labRig.rig.hidden[b]){labRecord();labRig.rig.hidden[b]=false;}
+                easSelect(b,true);
+            },editor.part==b);
+        }else label(6,58,254,40,"SIN ESQUELETO",muted,true);
+        labFirst=std::clamp(labFirst,0,std::max(0,int(labObjects.size())-7));
+        button(6,284,40,35,"<",[](HWND){labFirst-=7;});
+        label(47,284,172,35,"OBJETOS / "+std::to_string(labObjects.size()),cyan,true,1.55f);
+        button(220,284,40,35,">",[](HWND){labFirst+=7;});
+        for(int i=labFirst;i<std::min(labFirst+7,int(labObjects.size()));++i){
+            auto& obj=labObjects[i];int p=obj.pose.parent;
+            std::string title=obj.asset.name;
+            if(p!=-1)title=(p>=0?labObjects[p].asset.name:labRig.rig.name(-2-p)).substr(0,10)+" > "+title;
+            button(6,324+36*(i-labFirst),254,33,title,[i](HWND hwnd){
+                labPick(i);labRow=i;SetCapture(hwnd);
+            },eal::selected==i);
+        }
+        fill(6,582,254,48,labRow>=0?head:black);
+        label(6,582,254,48,"SOLTAR / DESEMPARENTAR",cyan,true,1.55f);
+        label(6,630,254,31,"ARRASTRA A UNA PARTE",muted,true,1.4f);
+        return;
+    }
     if(eal::active&&!eal::rigged){
         label(8,55,250,32,"RECURSO SIN ESQUELETO",muted,true);
         return;
@@ -98,7 +124,8 @@ if(id==dock::Library){
                 v.push_back({X(ox+w*p.x),Y(oy+h*p.y),0,rgb.x,rgb.y,rgb.z,1,editor.wire?-14.f:0.f,float(j==0),float(j==1)});
             }
         }
-        label(8,526,250,28,map.image?"TEXTURA ORIGINAL":"ATLAS UV GENERADO",cyan,true);
+        button(8,520,250,36,"ATLAS  /  LIENZO",[](HWND hwnd){lienzo::open(hwnd,atlas,eas::edit.uv,eas::edit.wire);});
+        hits.push_back({X(ox),Y(oy),w/683.f,h/372.f,[](HWND hwnd){lienzo::open(hwnd,atlas,eas::edit.uv,eas::edit.wire);},current});
         label(8,559,250,26,map.image?std::to_string(map.image->cols)+" X "+std::to_string(map.image->rows):
             std::to_string(atlas.islands)+" ISLAS / "+std::to_string(atlas.tiles.size())+" TRI",muted,true,1.45f);
         label(8,606,250,26,"CLIC EN NOMBRE / ELEGIR",muted,true,1.45f);

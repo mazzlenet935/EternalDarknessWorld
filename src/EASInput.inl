@@ -68,7 +68,7 @@ static void restoreEasClip(HWND hwnd){
     a.choose(a.clip,int(identityCatalog->motions.size()));a.folded.fill(false);a.tree();eas::camera.selected=false;
 }
 static void easTool(int index){
-    eas::edit.tool=index;if(index)eas::camera.bones=true;
+    eas::edit.tool=index;if(index&&(!eal::active||eal::selected<0))eas::camera.bones=true;
 }
 static void easSelect(int b,bool part){
     auto& a=eas::state;auto& e=eas::edit;
@@ -229,13 +229,12 @@ static int easHitBone(float x,float y){
     auto& e=eas::edit;
     float best=12;int hit=-1;
     for(int b=0;b<eas::draft->rig.count;++b){
-        auto q=e.screen[b];if(q.z<0||q.z>1||eas::draft->rig.deleted[b])continue;
-        int parent=eas::draft->rig.parent[b];
-        float score=std::hypot(x-q.x,y-q.y);
-        if(parent>=0){
-            auto p=e.screen[parent];float dx=p.x-q.x,dy=p.y-q.y;
+        if(eas::draft->rig.deleted[b])continue;
+        auto q=e.screen[b];float score=q.z>=0&&q.z<=1?std::hypot(x-q.x,y-q.y):1e9f;
+        if(eal::visible[b]){
+            q=eal::lineA[b];auto p=eal::lineB[b];float dx=p.x-q.x,dy=p.y-q.y;
             float t=std::clamp(((x-q.x)*dx+(y-q.y)*dy)/std::max(1.f,dx*dx+dy*dy),0.f,1.f);
-            if(p.z>=0&&p.z<=1)score=std::min(score,3+std::hypot(x-q.x-t*dx,y-q.y-t*dy));
+            score=std::min(score,3+std::hypot(x-q.x-t*dx,y-q.y-t*dy));
         }
         if(score<best){best=score;hit=b;}
     }
@@ -355,6 +354,7 @@ static bool easContext(HWND hwnd,int mx,int my){
             if(local<40||row>=a.rows||row+a.scroll>=a.count)return false;
             easSelect(a.order[row+a.scroll]);
         }else if(e.left==1){
+            if(eal::active)return false;
             int j=int((local-44)/38);
             if(local<44||j>=int(std::size(eas::parts))||rig.deleted[eas::parts[j]])return false;
             easSelect(eas::parts[j],true);

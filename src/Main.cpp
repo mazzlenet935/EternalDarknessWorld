@@ -53,6 +53,7 @@
 #include "CharacterStates.h"
 #include "CharacterWorkshop.h"
 #include "AssetStudio.h"
+#include "CharacterRig.h"
 #include "EASMaterials.h"
 #include "EASViewport.h"
 #define EDW_EAS_VORBIS
@@ -569,6 +570,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             auto pose=blank::sampleClip(0,std::fmod(identityClock,3.f)/3.f);
             if(eas::state.active&&easMotion())pose=eas::draft->sample(eas::state.sampleTime(easDuration()));
             else if(identityCatalog&&identityLook.motion)pose=identityCatalog->motions[identityLook.motion-1].sample(identityClock);
+            else if(&cache==&playerAvatarCache||eal::capturing)pose=character::star(look);
             else anatomy::relax(pose,lowpoly::femaleBody(bodyChoice));
             if(eal::active&&eal::editing()&&eas::draft)eal::applyPose(*eas::draft,pose);
             matrices=zora::fittedPose(pose,look);
@@ -662,6 +664,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(int j=0;j<int(blank::boneCount);++j){
                 auto pivot=anatomy::local(j,appearance::bindPivot(j,look));
                 eas::camera.joints[j]=worldPoint(appearance::point(matrices,j,pivot,look));
+                if(eal::active){
+                    auto& m=matrices[j];
+                    auto basis=[&](Vec v){return Vec{v.x*cy+v.z*sy,-v.y,-v.x*sy+v.z*cy};};
+                    eal::sockets[j]={basis(m.x),blank::mul(basis(m.y),-1),basis(m.z),eas::camera.joints[j]};
+                    if(j==10)eal::sockets[j].t=blank::add(eas::camera.joints[j],blank::mul(eal::sockets[j].y,.14f));
+                }
             }
             if(eas::draft)for(int j=eas::base;j<eas::draft->rig.count;++j){
                 auto q=extendedPoints[j];
@@ -2779,6 +2787,8 @@ static void eraseSelected(){
 }
 #include "EASInput.inl"
 #include "AssetScene.inl"
+#define EDW_LIENZO_WINDOW
+#include "Lienzo.h"
 static void creatorClick(HWND hwnd,int mx,int my){
     float x=2.f*mx/std::max(1u,width)-1.f,y=1.f-2.f*my/std::max(1u,height);
     float px=(x+1)*683,py=(1-y)*372;auto& layout=dock::layout;
@@ -2802,7 +2812,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
         int card=labCard(px,py);
         if(card>=0){labDrag=card;SetCapture(hwnd);return;}
     }
-    if(eal::active&&i==dock::Library&&eal::selected>=0)labPick(-1);
+    if(eal::active&&i==dock::Library&&eas::edit.left!=1&&py>layout.get(i).y+60&&eal::selected>=0)labPick(-1);
     if(eas::state.active&&i==dock::Parts){
         auto r=layout.get(i);
         float u=(px-r.x)*756/r.w,v=(py-r.y-26)*193/(r.h-26);
@@ -2825,6 +2835,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
     }
     if(inECC(x,y)){
         if(eal::active){
+            if(labHandleDown(hwnd,px,py))return;
             if(eal::hot==-1&&eal::rigged){
                 if(eal::selected>=0)labPick(-1);
                 easViewportDown(hwnd,px,py);
@@ -2935,7 +2946,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp=='F'){labRecord();eas::camera.focus(eal::rigged?appearance::stature(labSample.look):1.f);}
                 else if(wp=='G'){labRecord();eas::camera.grid=!eas::camera.grid;}
                 else if(wp==VK_DELETE){if(eal::selected>=0)labRemove();else easDelete();}
-                else if(eal::rigged){
+                else if(eal::rigged||eal::selected>=0){
                     if(wp=='H'){labRecord();eas::camera.bones=!eas::camera.bones;}
                     if(wp==VK_F2&&eas::camera.selected)easRename(hwnd,eas::state.bone);
                     if(wp=='R'||wp=='T'||wp=='Y'||wp=='U'){labRecord();easTool(wp=='R'?0:wp=='T'?1:wp=='Y'?2:3);}
@@ -3053,7 +3064,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         eas::state.scrubbing=false;direct.dragging=false;scrubRow=-1;if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){
         if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(direct.pendingPick<modelExtra.layers.size()||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
         direct.pickGesture=false;direct.pendingPick=gizmo::none;previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
-    case WM_CAPTURECHANGED:labDrag=-1;eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
+    case WM_CAPTURECHANGED:labRow=labAxis=labDrag=-1;eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:if(commandOpen){if(GET_WHEEL_DELTA_WPARAM(wp)>0)chatHistory.scroll=std::min<size_t>(600,chatHistory.scroll+3);else chatHistory.scroll=chatHistory.scroll>3?chatHistory.scroll-3:0;return 0;}if(campMenu||radialPage)return 0;
         if(mode==Mode::Playing){
             int delta=GET_WHEEL_DELTA_WPARAM(wp);
@@ -3073,7 +3084,8 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(eal::studio()&&(easLooking||inECC(x,1.f-2.f*pt.y/std::max(1u,height))))eas::camera.wheel(delta/120.f);
         else if(eal::active){
             if(hover==dock::Parts)labPage(delta>0?-1:1);
-            if(hover==dock::Library){eas::state.scroll+=delta>0?-3:3;eas::state.tree();}
+            if(hover==dock::Library&&eas::edit.left==1)labFirst=std::clamp(labFirst+(delta>0?-1:1),0,std::max(0,int(labObjects.size())-7));
+            else if(hover==dock::Library){eas::state.scroll+=delta>0?-3:3;eas::state.tree();}
             if(hover==dock::Inspector)labScroll=std::clamp(labScroll+(delta>0?-1:1),0,std::max(0,int(labObjects.size())-6));
         }
         else if(eas::state.active&&hover==dock::Library){eas::state.scroll+=delta>0?-3:3;eas::state.tree();}
@@ -3097,6 +3109,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_MOUSEMOVE:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
         mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
+        if(eal::active&&labMove((mouseX+1)*683,(1-mouseY)*372))return 0;
         if(eal::editing()&&easDrag((mouseX+1)*683,(1-mouseY)*372))return 0;
         if(eas::state.scrubbing){
             auto& a=eas::state;
@@ -3279,7 +3292,8 @@ static void easHoverSkin(std::vector<Vertex>& v){
         auto r=dock::layout.get(dock::Library);
         if(r.folded)return;
         float row=(y-r.y-26)*666/(r.h-26);
-        if(e.left==1&&row>=44&&row<44+38*std::size(eas::parts))e.hoverPart=eas::parts[int((row-44)/38)];
+        if(e.left==1&&eal::active){int b=labBodyRow(x,y);if(b>=0)e.hoverPart=b;}
+        else if(e.left==1&&row>=44&&row<44+38*std::size(eas::parts))e.hoverPart=eas::parts[int((row-44)/38)];
         if(e.left==0&&row>=40&&row<572){
             auto& a=eas::state;int index=int((row-40)/28)+a.scroll;
             if(index>=0&&index<a.count)e.hoverBone=a.order[index];
@@ -3311,7 +3325,8 @@ static void easHoverSkin(std::vector<Vertex>& v){
 static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
     auto& edit=eas::edit;
     for(auto& h:edit.handles)h.z=-1;
-    if(!eas::camera.bones||!eas::draft)return;
+    bool object=eal::active&&eal::selected>=0;
+    if(!object&&(!eas::camera.bones||!eas::draft))return;
     auto& points=edit.screen;
     auto screen=[](float x,float y){return Vec{x/683-1,1-y/372,0};};
     auto inside=[&](Vec q){return q.z>=0&&q.z<=1&&q.x>r.x+6&&q.x<r.x+r.w-6&&q.y>r.y+63&&q.y<r.y+r.h-39;};
@@ -3319,27 +3334,44 @@ static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
         float dx=a.x-b.x,dy=a.y-b.y,k=thickness/std::max(.01f,std::hypot(dx,dy));
         quad(v,screen(b.x-dy*k,b.y+dx*k),screen(b.x+dy*k,b.y-dx*k),screen(a.x+dy*k,a.y-dx*k),screen(a.x-dy*k,a.y+dx*k),color,1);
     };
-    for(int b=0;b<eas::draft->rig.count;++b){
-        Vec p=eas::camera.joints[b];XMFLOAT3 q;
+    auto project=[&](Vec p){
+        XMFLOAT3 q;
         XMStoreFloat3(&q,XMVector3TransformCoord(XMVectorSet(p.x,p.y,p.z,1),XMLoadFloat4x4(&direct.vp)));
-        points[b]={(q.x+1)*683,(1-q.y)*372,q.z};
-        if(eas::draft->rig.deleted[b]||!inside(points[b]))points[b].z=-1;
+        return Vec{(q.x+1)*683,(1-q.y)*372,q.z};
+    };
+    auto depth=[](Vec p){return lowpoly::dot(blank::sub(p,eas::camera.eye),eas::camera.forward());};
+    int count=eas::camera.bones&&eas::draft?eas::draft->rig.count:0;
+    for(int b=0;b<count;++b){
+        points[b]={0,0,-1};eal::visible[b]=false;
+        if(eas::draft->rig.deleted[b])continue;
+        Vec a=eas::camera.joints[b];float da=depth(a);
+        if(da>=.013f)points[b]=project(a);
+        int parent=eas::draft->rig.parent[b];
+        if(parent<0||eas::draft->rig.deleted[parent])continue;
+        Vec d=eas::camera.joints[parent];float dd=depth(d);
+        if(da<.013f&&dd<.013f)continue;
+        if(da<.013f)a=blank::mix(a,d,(.013f-da)/(dd-da));
+        else if(dd<.013f)d=blank::mix(d,a,(.013f-dd)/(da-dd));
+        auto& start=eal::lineA[b];auto& end=eal::lineB[b];
+        start=project(a);end=project(d);
+        eal::visible[b]=eal::clipLine(start,end,r.x+5,r.y+62,r.x+r.w-5,r.y+r.h-37);
     }
     float mx=(mouseX+1)*683,my=(1-mouseY)*372;
     bool onView=inECC(mouseX,mouseY)&&!easLooking;
-    if(onView)edit.hoverBone=easHitBone(mx,my);
-    for(int b=0;b<eas::draft->rig.count;++b){
-        Vec a=points[b];if(!inside(a))continue;
+    if(onView&&count)edit.hoverBone=easHitBone(mx,my);
+    for(int b=0;b<count;++b){
+        Vec a=points[b];
         bool selected=eas::camera.selected&&b==eas::state.bone;
         bool hot=b==edit.hoverBone;
         Color c=selected?shade({.36f,1,.96f},.65f+.55f*eas::pulse(identityClock)):hot?Color{.45f,1,1}:Color{1,.69f,.23f};
-        int parent=eas::draft->rig.parent[b];
-        if(parent>=0&&inside(points[parent]))segment(a,points[parent],c,(selected||hot)?1.8f:.75f);
+        if(eal::visible[b])segment(eal::lineA[b],eal::lineB[b],c,(selected||hot)?1.8f:.75f);
+        if(!inside(a))continue;
         float size=(selected||hot)?5.f:2.f;
         quad(v,screen(a.x-size,a.y),screen(a.x,a.y-size),screen(a.x+size,a.y),screen(a.x,a.y+size),c,1);
     }
-    auto origin=points[eas::state.bone];
-    if(!edit.tool||!eas::camera.selected||!inside(origin))return;
+    auto origin=object?project(labObjects[eal::selected].world.t):points[eas::state.bone];
+    if(!edit.tool||(!object&&!eas::camera.selected)||!inside(origin))return;
+    int activeAxis=object?labAxis:edit.axis;
     constexpr Color axes[]={{1,.33f,.28f},{.42f,1,.42f},{.33f,.67f,1}};
     for(int k=0;k<3;++k){
         float dx=k==0?65.f:k==1?0.f:-47.f,dy=k==0?0.f:k==1?-65.f:47.f;
@@ -3347,8 +3379,8 @@ static void drawEasBones(std::vector<Vertex>& v,dock::Box r){
         auto y=std::clamp(origin.y+dy,r.y+75,r.y+r.h-48);
         Vec h=edit.handles[k]={x,y,1};
         bool hot=onView&&std::hypot(x-mx,y-my)<13;
-        Color ink=edit.axis==k?shade({1,.93f,.57f},.7f+.55f*eas::pulse(identityClock)):hot?Color{1,1,.8f}:axes[k];
-        segment(origin,h,ink,hot||edit.axis==k?2.2f:1.4f);
+        Color ink=activeAxis==k?shade({1,.93f,.57f},.7f+.55f*eas::pulse(identityClock)):hot?Color{1,1,.8f}:axes[k];
+        segment(origin,h,ink,hot||activeAxis==k?2.2f:1.4f);
         rect(v,x/683-1-11.f/683,1-y/372+11.f/372,22.f/683,22.f/372,ink);
         text(v,k==0?"X":k==1?"Y":"Z",(x-5)/683-1,1-(y-6)/372,1.7f/372,float(width)/height,{.03f,.04f,.07f});
     }
@@ -3507,7 +3539,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         button(572,550,138,29,"CUADRICULA",[](HWND){labRecord();eas::camera.grid=!eas::camera.grid;},eas::camera.grid);
         button(715,550,133,29,"ORBITA  F",[](HWND){labRecord();eas::camera.focus((eal::active?(eal::rigged?appearance::stature(labSample.look):1.f):appearance::stature(look)));},eas::camera.orbit);
         button(853,550,115,29,"CENTRAR",[](HWND){labRecord();eas::camera.selected=false;eas::camera.frame((eal::active?(eal::rigged?appearance::stature(labSample.look):1.f):appearance::stature(look)));});
-        if(eal::active&&!eal::rigged)return;
+        if(eal::active&&!eal::rigged&&eal::selected<0)return;
         button(214,66,122,30,"HUESOS H",[](HWND){labRecord();eas::camera.bones=!eas::camera.bones;},eas::camera.bones);
         constexpr const char* tools[]={"SELECCIONAR R","MOVER T","ROTAR Y","ESCALAR U"};
         for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){labRecord();easTool(i);},eas::edit.tool==i);
@@ -4108,7 +4140,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             auto dy=[&](float y){return Y(r.y+26)+sy*(y-Y(src.y+25));};
             for(size_t j=first;j<v.size();++j){v[j].x=dx(v[j].x);v[j].y=dy(v[j].y);}
             for(size_t j=begin;j<hits.size();++j){auto& hit=hits[j];hit.x=dx(hit.x);hit.y=dy(hit.y);hit.w*=sx;hit.h*=sy;}
-            if(id==dock::Viewport){if(eal::editing())drawEasBones(v,r);else if(!eal::active)drawDirectTools(v,r);}
+            if(id==dock::Viewport){if(eal::editing()||(eal::active&&eal::selected>=0))drawEasBones(v,r);else if(!eal::active)drawDirectTools(v,r);}
             if(dock::layout.full<0)for(int j=0;j<3;++j)fill(r.x+r.w-4-4*j,r.y+r.h-4,3,3+4*j,cyan);
         }
         fill(r.x,r.y,r.w,26,head);fill(r.x,r.y+25,r.w,1,cyan);
@@ -4338,7 +4370,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.99 EAL Scene",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.100 Star Rig",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4697,7 +4729,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         easBackdrop.draw(renderer,v,dock::layout.get(dock::Viewport),eas::draft->plane,eas::state.time);
                     }
                 direct.points.clear();direct.ranges.clear();direct.trial=false;
-                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(eal::active)labDraw(renderer,v,catalog);
+                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){
                 if(eal::active&&eal::rigged){
                     direct.base=v.size();
                     renderAvatar(v,mannequin,false,catalog,labSample.look,labSample.identity,playerAvatarCache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&labSample.extra);
@@ -4705,7 +4737,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     using voxelAnimals::meters;Color c=animalPreview==0?Color{.62f,.64f,.66f}:Color{.91f,.58f,.65f};
                     if(animalPreview==0&&p.tile==124)c={.78f,.78f,.76f};
                     box(v,{meters(p.x+p.w*.5f),meters(p.y),meters(p.z+p.l*.5f)+voxelAnimals::gaitOffset(p,identityClock,0,.65f)},{meters(p.w),meters(p.h),meters(p.l)},c);
-                });}
+                });
+                if(eal::active)labDraw(renderer,v,catalog);}
             }else if(mode==Mode::Library){v.clear();}else{v.clear();adaptiveFrame={};auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect);for(auto& bolt:magicBolts)if(renderOptions.effects&&entityVisible(world,bolt.pos.x,bolt.pos.y,bolt.pos.z)){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
                 if(renderOptions.effects&&!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
@@ -4752,7 +4785,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.99  /  EAL SCENE",.245f,.009f,aspect,violet);
+                centered(v,"0.0.100  /  STAR RIG",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

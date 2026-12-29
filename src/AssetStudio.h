@@ -48,3 +48,41 @@ inline Vec drop(Vec eye,Vec ray,Vec forward,Vec center){
     return blank::add(eye,blank::mul(ray,(depth>.05f?depth:2.f)/std::max(.001f,lowpoly::dot(ray,forward))));
 }
 }
+
+namespace edw::eal {
+struct Placement {
+    // -1 is the scene, -2-b is body joint b, nonnegative values index scene objects.
+    int parent=-1;
+    blank::Affine local{};
+};
+inline std::array<blank::Affine,eas::base> sockets{};
+template<class List> bool accepts(const List& objects,int child,int parent){
+    for(int n=0;parent>=0;++n){
+        if(parent==child||parent>=int(objects.size())||n>=int(objects.size()))return false;
+        parent=objects[parent].pose.parent;
+    }
+    return parent>=-1-eas::base;
+}
+template<class List> blank::Affine parentFrame(const List& objects,int parent){
+    blank::Affine result{};
+    while(parent>=0){
+        auto& p=objects[parent].pose;
+        result=blank::compose(p.local,result);parent=p.parent;
+    }
+    if(parent<-1&&rigged)result=blank::compose(sockets[-2-parent],result);
+    return result;
+}
+inline bool clipLine(Vec& a,Vec& b,float left,float top,float right,float bottom){
+    float lo=0,hi=1;
+    auto edge=[&](float p,float q){
+        if(std::abs(p)<1e-7f)return q>=0;
+        if(p<0)lo=std::max(lo,q/p);else hi=std::min(hi,q/p);
+        return lo<=hi;
+    };
+    auto d=blank::sub(b,a);
+    if(!edge(-d.x,a.x-left)||!edge(d.x,right-a.x)||!edge(-d.y,a.y-top)||!edge(d.y,bottom-a.y))return false;
+    b=blank::add(a,blank::mul(d,hi));a=blank::add(a,blank::mul(d,lo));return true;
+}
+inline std::array<Vec,eas::bones> lineA{},lineB{};
+inline std::array<bool,eas::bones> visible{};
+}
