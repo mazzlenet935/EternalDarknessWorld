@@ -16,7 +16,7 @@ int main(){
     a.folded[0]=true;a.scroll=9;a.tree();
     if(a.count!=1||a.scroll!=0)return 4;
     a.choose(16,15);
-    if(a.clip!=14||a.page!=2)return 5;
+    if(a.clip!=14||a.page!=1)return 5;
     a.toggle(1);a.tick(1.25f,1);
     if(!a.playing||a.time!=.25f)return 6;
     a.loop=false;a.rate=4;a.tick(.5f,1);
@@ -55,5 +55,24 @@ int main(){
     eas::Sound sample;
     if(!sample.decode(audio.wave(.5f,1))||sample.pcm[0]!=32767||sample.pcm.size()!=eas::hz/2)return 20;
     if(sample.decode({1,2,3})||!audio.wave(1,1).empty())return 21;
+    eas::Draft clip;
+    clip.motion={"EAS demo",1.f,{}};
+    clip.put(15,1,0,{1,0,0});
+    clip.put(15,1,.5f,{3,0,0});
+    if(clip.retime(15,1,0,1)!=1||std::abs(clip.sample(.75f)[15].position.x-2)>.001f)return 22;
+    if(clip.retime(15,1,1,.5f)!=0||clip.motion.tracks[0].keys.size()!=1||clip.sample(.5f)[15].position.x!=1)return 23;
+    if(!clip.rig.attach(15,21)||clip.rig.attach(21,15)||clip.rig.attach(15,15))return 24;
+    std::stringstream saved;
+    clip.write(saved);
+    eas::Draft reopened;reopened.motion={"EAS demo",1.f,{}};
+    if(!reopened.read(saved)||reopened.dirty||reopened.rig.parent[15]!=21||reopened.sample(.5f)[15].position.x!=1)return 25;
+    reopened.remove(15,1,0);
+    if(reopened.track(15,1)>=0||!reopened.rig.attach(15,-1))return 26;
+    reopened.rig.erase(15);
+    if(reopened.rig.attach(21,15)||reopened.rig.parent[16]!=-1)return 27;
+    eas::Editor editor;editor.magnify(4,.25f);
+    if(editor.at(.25f)!=.25f||editor.position(.25f)!=.25f)return 28;
+    editor.magnify(.1f,.5f);
+    if(editor.zoom!=1||editor.offset!=0)return 29;
     return 0;
 }

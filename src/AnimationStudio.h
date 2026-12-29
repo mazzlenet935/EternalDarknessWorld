@@ -1,6 +1,6 @@
 #pragma once
 #include "ECCLayout.h"
-#include "Identity.h"
+#include "EASEditor.h"
 
 namespace edw::eas {
 inline dock::Layout defaults(){
@@ -9,7 +9,7 @@ inline dock::Layout defaults(){
                {8,46,266,692},{1046,46,312,692}}};
     return l;
 }
-inline constexpr const char* titles[]={"VISTA 3D","LINEA DE TIEMPO","","JERARQUIA DE HUESOS","AJUSTES"};
+inline constexpr const char* titles[]={"VISTA 3D","LINEA DE TIEMPO","","JERARQUIA","AJUSTES"};
 inline dock::Box canvas(int id){
     if(id==dock::Viewport)return dock::source[id];
     return {0,-25,id==dock::Parts?756.f:id==dock::Library?266.f:312.f,id==dock::Parts?218.f:691.f};
@@ -17,7 +17,7 @@ inline dock::Box canvas(int id){
 struct Studio {
     bool active=false,playing=false,loop=true,scrubbing=false;
     int bone=15,scroll=0,page=0,rate=2,clip=0;
-    static constexpr int rows=21,fps=30;
+    static constexpr int rows=19,fps=30;
     static constexpr float speeds[]={.25f,.5f,1.f,1.5f,2.f};
     float time=0;
     std::array<bool,blank::boneCount> folded{};
@@ -25,16 +25,17 @@ struct Studio {
     int count=0;
     void visit(int id,int level){
         order[count++]=id;depth[id]=level;
-        if(!folded[id])for(int j=id+1;j<int(blank::boneCount);++j)
-            if(blank::bones[j].parent==id)visit(j,level+1);
+        if(!folded[id])for(int j=0;j<bones;++j)
+            if((draft?draft->rig.parent[j]:blank::bones[j].parent)==id&&(!draft||!draft->rig.deleted[j]))visit(j,level+1);
     }
     void tree(){
         count=0;visit(0,0);
+        if(draft)for(int b=1;b<bones;++b)if(draft->rig.parent[b]<0&&!draft->rig.deleted[b])visit(b,0);
         scroll=std::clamp(scroll,0,std::max(0,count-rows));
     }
     void choose(int index,int total){
-        clip=std::clamp(index,0,std::max(0,total-1));page=clip/7;
-        time=0;playing=scrubbing=false;
+        clip=std::clamp(index,0,std::max(0,total-1));page=clip/14;
+        time=0;playing=scrubbing=false;edit.clear();edit.release();edit.zoom=1;edit.offset=0;
     }
     void seek(float t,float duration){
         playing=false;time=std::clamp(t,0.f,duration);
