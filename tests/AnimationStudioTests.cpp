@@ -2,11 +2,39 @@
 #include "EASViewport.h"
 #include "AssetStudio.h"
 #include "EASMaterials.h"
-#include "CharacterRig.h"
+#include "RigEditor.h"
 #include "Lienzo.h"
 #include <sstream>
 using namespace edw;
 int main(){
+    for(int sex:{0,1}){
+        appearance::Appearance look;look.body=sex;
+        eas::Draft rig{};character::install(rig,look,true);
+        eal::RigEditor settings;
+        auto original=appearance::transforms(character::star(look),look);
+        auto skin=original;
+        std::array<Vec,eas::bones> pivot{};eal::Frames joints{};
+        for(int i=0;i<eas::base;++i)pivot[i]=blank::point(skin[i],appearance::jointCenter(i,look));
+        settings.mirror=true;
+        settings.change(rig.rig,pivot,16,1,{1,2,0});
+        settings.evaluate(rig.rig,pivot,skin,joints);
+        auto same=[](Vec a,Vec b){Vec v=blank::sub(a,b);return lowpoly::dot(v,v)<1.e-7f;};
+        if(!same(joints[16].t,blank::add(pivot[16],{1,2,0}))||!same(joints[17].t,pivot[17])||
+           !same(joints[22].t,blank::add(pivot[22],{-1,2,0})))return 118;
+        for(int i=0;i<eas::base;++i)if(!same(skin[i].t,original[i].t)||!same(skin[i].x,original[i].x))return 119;
+        auto center=joints[16].t;auto local=blank::point(eas::Rig::inverse(original[16]),center);
+        settings.posing=true;settings.change(rig.rig,pivot,16,0,{0,0,90});
+        settings.evaluate(rig.rig,pivot,skin,joints);
+        if(!same(blank::point(skin[16],local),center)||same(joints[17].t,pivot[17])||!same(skin[15].t,original[15].t))return 120;
+        std::stringstream file;settings.write(file,rig.rig,sex);
+        eal::RigEditor loaded;
+        if(!loaded.read(file,rig.rig,look)||loaded.posing||loaded.pose[16].rotation.z!=0||loaded.rest[22].position.x!=-1)return 121;
+        loaded.keepChildren=false;loaded.change(rig.rig,pivot,16,1,{2,2,0});
+        if(!same(loaded.rest[17].position,{1,0,0}))return 122;
+        std::stringstream bad;rig.rig.parent[16]=17;loaded.write(bad,rig.rig,sex);
+        if(loaded.read(bad,rig.rig,look))return 123;
+    }
+
     for(int sex:{0,1}){
         appearance::Appearance body;body.body=sex;
         eas::Draft rig{};rig.motion.length=1;

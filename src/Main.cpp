@@ -53,7 +53,7 @@
 #include "CharacterStates.h"
 #include "CharacterWorkshop.h"
 #include "AssetStudio.h"
-#include "CharacterRig.h"
+#include "RigEditor.h"
 #include "EASMaterials.h"
 #include "EASViewport.h"
 #define EDW_EAS_VORBIS
@@ -572,7 +572,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             else if(identityCatalog&&identityLook.motion)pose=identityCatalog->motions[identityLook.motion-1].sample(identityClock);
             else if(&cache==&playerAvatarCache||eal::capturing)pose=character::star(look);
             else anatomy::relax(pose,lowpoly::femaleBody(bodyChoice));
-            if(eal::active&&eal::editing()&&eas::draft)eal::applyPose(*eas::draft,pose);
+            if(eal::active&&eal::editing()&&!eal::rigEditor.posing)pose=character::star(look);
             matrices=zora::fittedPose(pose,look);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }else{
@@ -587,8 +587,18 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
         }
         if(preview&&eal::editing()&&eas::draft){
-            eas::draft->apply(matrices,eas::state.sampleTime(easDuration()),[&](int b){return appearance::jointCenter(b,look);},extendedPoints);
-            footCorrection=-appearance::footHeight(body,matrices,look);
+            auto pivot=[&](int b){return appearance::jointCenter(b,look);};
+            if(eal::active){
+                // Derive auxiliary FBX joints without rebinding the weighted surface.
+                auto auxiliary=matrices;
+                eas::draft->apply(auxiliary,0,pivot,extendedPoints);
+                for(int b=0;b<eas::draft->rig.count;++b)
+                    eal::origins[b]=b<eas::base?blank::point(matrices[b],pivot(b)):extendedPoints[b];
+                eal::rigEditor.evaluate(eas::draft->rig,eal::origins,matrices,eal::frames);
+            }else{
+                eas::draft->apply(matrices,eas::state.sampleTime(easDuration()),pivot,extendedPoints);
+                footCorrection=-appearance::footHeight(body,matrices,look);
+            }
         }
         auto& dynamics=cache.dynamics;
         auto motionFrame=secondary::capture(matrices,look,p,yaw,footCorrection,preview?(eas::state.active?size_t(eas::state.clip+1):identityLook.motion):0,preview);
@@ -665,14 +675,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 auto pivot=anatomy::local(j,appearance::bindPivot(j,look));
                 eas::camera.joints[j]=worldPoint(appearance::point(matrices,j,pivot,look));
                 if(eal::active){
-                    auto& m=matrices[j];
+                    auto& m=eal::frames[j];auto q=m.t;
+                    eas::camera.joints[j]=worldPoint(blank::mul({-q.x,q.y+.2f,-q.z},blank::modelScale));
                     auto basis=[&](Vec v){return Vec{v.x*cy+v.z*sy,-v.y,-v.x*sy+v.z*cy};};
                     eal::sockets[j]={basis(m.x),blank::mul(basis(m.y),-1),basis(m.z),eas::camera.joints[j]};
                     if(j==10)eal::sockets[j].t=blank::add(eas::camera.joints[j],blank::mul(eal::sockets[j].y,.14f));
                 }
             }
             if(eas::draft)for(int j=eas::base;j<eas::draft->rig.count;++j){
-                auto q=extendedPoints[j];
+                auto q=eal::active?eal::frames[j].t:extendedPoints[j];
                 eas::camera.joints[j]=worldPoint(blank::mul({-q.x,q.y+.2f,-q.z},blank::modelScale));
             }
             eas::camera.joint=eas::camera.joints[eas::state.bone];
@@ -2789,6 +2800,7 @@ static void eraseSelected(){
 #include "AssetScene.inl"
 #define EDW_LIENZO_WINDOW
 #include "Lienzo.h"
+static void labRigFile(HWND hwnd,bool save);
 static void creatorClick(HWND hwnd,int mx,int my){
     float x=2.f*mx/std::max(1u,width)-1.f,y=1.f-2.f*my/std::max(1u,height);
     float px=(x+1)*683,py=(1-y)*372;auto& layout=dock::layout;
@@ -2941,6 +2953,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(wp==VK_F4&&mode==Mode::Playing&&!(lp&(1LL<<29)))return 0;
             if(mode==Mode::Creator&&eal::active&&wp!=VK_F11){
                 if(keys[VK_CONTROL]&&(wp=='Z'||wp=='X'))labUndo(wp=='X');
+                else if(keys[VK_CONTROL]&&(wp=='S'||wp=='O')&&eal::rigged)labRigFile(hwnd,wp=='S');
                 else if(wp==VK_ESCAPE&&labDrag>=0){labClearGhost();ReleaseCapture();}
                 else if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
                 else if(wp=='F'){labRecord();eas::camera.focus(eal::rigged?appearance::stature(labSample.look):1.f);}
@@ -3180,6 +3193,7 @@ static void loadECC(HWND hwnd){
         animalPreview=-1;modelPath=file;look=m.look;identityLook=m.identity;modelExtra=std::move(m.extra);importPrimary();
         history.clear();switchECC(EC::Skin);resetCamera();
     }
+#include "RigMenu.inl"
 static void eccMenu(HWND hwnd,int which){
     auto menu=CreatePopupMenu();
     auto item=[&](int id,const wchar_t* s,bool checked=false){AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,s);};
@@ -3543,7 +3557,15 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         button(214,66,122,30,"HUESOS H",[](HWND){labRecord();eas::camera.bones=!eas::camera.bones;},eas::camera.bones);
         constexpr const char* tools[]={"SELECCIONAR R","MOVER T","ROTAR Y","ESCALAR U"};
         for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){labRecord();easTool(i);},eas::edit.tool==i);
-        if(eal::active)return;
+        if(eal::active){
+            if(eas::camera.selected&&eas::camera.bones&&eas::edit.tool&&eal::selected<0){
+                int tool=eas::edit.tool;
+                auto q=eas::component(eal::rigEditor.current()[eas::state.bone],tool==1?1:tool==2?0:2);
+                fill(343,510,506,28,panel);
+                label(345,510,502,28,std::string(eal::rigEditor.mirror?"ESPEJO   ":"")+"X "+num(q.x)+"   Y "+num(q.y)+"   Z "+num(q.z),cyan,true,1.5f);
+            }
+            return;
+        }
         if(!studioAudio::track.sounds.empty()&&eas::state.playing){
             fill(228,110,116,50,panel);
             for(int i=0;i<13;++i){
@@ -4147,6 +4169,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         static const char* workshopTitles[]={"VISTA","DETALLE","PERSONAJE","CREACION","PERSONALIZAR"};
         auto title=std::string(eal::active?eal::titles[id]:eas::state.active?eas::titles[id]:workshop::modern?workshopTitles[id]:dock::titles[id]);
         if(id==dock::Library&&!workshop::modern)title+="  /  "+std::string(sections[int(section)]);
+        if(id==dock::Viewport&&eal::active&&eal::rigged)title=eal::rigEditor.posing?"POSAR":"EDITAR ESQUELETO";
         if(id==dock::Viewport)title+="  /  "+(eal::active?labName:modelPath.empty()?std::string("NUEVO MODELO"):library::nameOf(modelPath.stem()));
         label(r.x+6,r.y,r.w-83,25,title,white,false,1.8f);
         for(int k=0;k<3;++k){
@@ -4161,12 +4184,17 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     }
     fill(0,0,1366,39,panel);
     if(eal::studio()){
-        label(12,5,273,29,eal::active?"ETERNAL ASSET LAB":"ETERNAL ANIMATION STUDIO",gold,false,1.8f);
+        if(eal::active){
+            button(7,5,114,29,"ARCHIVO",[](HWND hwnd){labMenu(hwnd,0);});
+            button(124,5,171,29,"HERRAMIENTAS",[](HWND hwnd){labMenu(hwnd,1);});
+            button(298,5,126,29,"VISTA",[](HWND hwnd){labMenu(hwnd,2);});
+        }else{
+        label(12,5,273,29,"ETERNAL ANIMATION STUDIO",gold,false,1.8f);
         button(298,5,126,29,"VENTANAS",[](HWND hwnd){
             auto menu=CreatePopupMenu();
             for(int i=0;i<dock::Count;++i)if(i!=dock::Settings){
                 auto r=dock::layout.get(i);
-                const wchar_t* names[]={L"Vista 3D",eal::active?L"Biblioteca":L"Linea de tiempo",L"",eal::active?L"Jerarquia":L"Jerarquia de huesos",eal::active?L"Opciones":L"Ajustes"};
+                const wchar_t* names[]={L"Vista 3D",L"Linea de tiempo",L"",L"Jerarquia de huesos",L"Ajustes"};
                 AppendMenuW(menu,MF_STRING|(!r.hidden&&!r.folded?MF_CHECKED:0),i+1,names[i]);
             }
             AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
@@ -4174,10 +4202,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             POINT pt{};GetCursorPos(&pt);
             int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,hwnd,nullptr);
             DestroyMenu(menu);
-            if(choice==10)dock::layout=eal::active?eal::defaults():eas::defaults();
+            if(choice==10)dock::layout=eas::defaults();
             else if(choice>0&&choice<=dock::Count)dock::layout.show(choice-1);
             dock::persist();
         });
+        }
         button(498,5,114,29,"ECC",[](HWND){animationWorkspace(false);});
         button(622,5,114,29,"EAL",[](HWND){animationWorkspace(true,true);},eal::active);
         button(746,5,114,29,"EAS",[](HWND){animationWorkspace(true);},!eal::active);
@@ -4370,7 +4399,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.100 Star Rig",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.101 Rig Editor",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4785,7 +4814,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.100  /  STAR RIG",.245f,.009f,aspect,violet);
+                centered(v,"0.0.101  /  RIG EDITOR",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

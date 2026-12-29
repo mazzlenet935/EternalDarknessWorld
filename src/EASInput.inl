@@ -248,7 +248,7 @@ static void easViewportDown(HWND hwnd,float x,float y){
             auto p=e.handles[i];
             if(p.z==1&&std::hypot(x-p.x,y-p.y)<13){
                 e.axis=i;e.anchor=i==1?-y:x;a.playing=false;
-                auto pose=eas::draft->joint(a.bone,a.sampleTime(easDuration()));
+                auto pose=eal::active?eal::rigEditor.current()[a.bone]:eas::draft->joint(a.bone,a.sampleTime(easDuration()));
                 e.initial=eas::component(pose,e.tool==1?1:e.tool==2?0:2);
                 SetCapture(hwnd);return;
             }
@@ -288,7 +288,11 @@ static bool easDrag(float x,float y){
         v=e.tool==3?std::clamp(v,.05f,5.f):std::clamp(v,-720.f,720.f);
         e.channel=e.tool==1?1:e.tool==2?0:2;
         if(!e.axisChanged){if(delta==0)return true;easRecord();e.axisChanged=true;}
-        e.key=eas::draft->put(a.bone,e.channel,a.time,value);return true;
+        if(eal::active){
+            eal::rigEditor.change(eas::draft->rig,eal::origins,a.bone,e.channel,value);
+            eas::draft->dirty=true;
+        }else e.key=eas::draft->put(a.bone,e.channel,a.time,value);
+        return true;
     }
     return e.dragBone>=0||e.dragAsset>=0;
 }

@@ -32,6 +32,7 @@ static void labClearGhost(){
 struct LabState {
     creator::Snapshot sample;
     eas::Draft rig;
+    eal::RigEditor settings;
     eas::Studio studio;
     eas::Editor editor;
     eas::Camera camera;
@@ -43,7 +44,7 @@ struct LabState {
 };
 static eal::History<LabState> labHistory;
 static LabState labCapture(){
-    LabState state{labSample,labRig,eas::state,eas::edit,eas::camera,labName,eal::rigged,animalPreview,eal::selected,labScroll,{},{}};
+    LabState state{labSample,labRig,eal::rigEditor,eas::state,eas::edit,eas::camera,labName,eal::rigged,animalPreview,eal::selected,labScroll,{},{}};
     state.editor.release();state.editor.hoverPart=state.editor.hoverBone=-1;
     if(labPrimary)state.primary=labPrimary->asset;
     for(auto& o:labObjects)state.objects.emplace_back(o.asset,o.pose);
@@ -57,7 +58,7 @@ static void labUndo(bool redo){
     auto state=labCapture();
     if(!labHistory.step(redo,state)){easTell(redo?"NADA QUE REHACER":"NADA QUE DESHACER");return;}
     labClearGhost();libraryAudio.stop();labSuppress=-1;
-    labSample=std::move(state.sample);labRig=std::move(state.rig);
+    labSample=std::move(state.sample);labRig=std::move(state.rig);eal::rigEditor=state.settings;
     eal::rigged=state.rigged;eas::draft=eal::rigged?&labRig:nullptr;
     eas::state=state.studio;eas::edit=state.editor;eas::camera=state.camera;
     labName=std::move(state.name);animalPreview=state.animal;
@@ -87,6 +88,7 @@ static void labPage(int step){
     if(old!=labView.page){labClearGhost();labView.selected=size_t(-1);}
 }
 static void labResetRig(){
+    eal::rigEditor={};
     easHistory.erase(-1);labRig={};labRig.motion.length=1.f;eas::draft=eal::rigged?&labRig:nullptr;
     if(eal::rigged)character::install(labRig,labSample.look,!labSample.identity.motion);
     eas::state={};eas::state.clip=-1;eas::edit={};eas::camera.selected=false;
