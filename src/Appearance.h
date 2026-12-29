@@ -143,8 +143,8 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         // Let the socket share the clavicle, then lock the shaft to the
         // humerus before reaching the elbow. Keep axillary seams shared.
         float length=s.shoulder.y-s.elbow.y;
-        float start=a.body==0?.28f:.19f;
-        float end=(a.body==0||a.body==lowpoly::age16)?.55f:.39f;
+        float start=a.body==0?.29f:.19f;
+        float end=a.body==0?(bone==arm?.56f:.65f):(a.body==lowpoly::age16?.55f:.39f);
         if(dy<end*length&&x>1.7f){
             float lateral=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
             float w=std::clamp(lateral,0.f,1.f);
@@ -180,7 +180,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         }
         // A narrower transition behind the knee retains the inner crease.
         float rear=anatomy::ease((rest.z-s.knee.z)/1.15f);
-        float span=3.13f-.71f*rear;
+        float span=3.24f-.82f*rear;
         return blend(thigh,thigh+1,.5f+(s.knee.y-y)/(2*span));
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){

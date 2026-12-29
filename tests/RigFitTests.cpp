@@ -74,9 +74,10 @@ int main(int argc,char** argv){
                 if(moving?(maxZ-minZ<5.f):(maxZ-minZ>.01f))return 11;
             }
         }
-        for(auto name:{"Default Girl sneaking","Default Boy jump","Default Girl swim"}){
+        for(auto name:{"Default Girl sneaking","Default Boy jump","Default Girl swim","Joint sweep"}){
             auto clip=std::find_if(bank.motions.begin(),bank.motions.end(),[&](const auto& c){return c.name==name;});
-            if(clip==bank.motions.end()||clip->length<=0)return 2;
+            bool sweep=std::string_view(name)=="Joint sweep";
+            if(!sweep&&(clip==bank.motions.end()||clip->length<=0))return 2;
             float peak[3]={};
             for(int shape:{-1,0,1}){
                 appearance::Appearance look;
@@ -86,7 +87,17 @@ int main(int argc,char** argv){
                 look.morph[appearance::Shoulders]+=shape*.17f;
                 look.morph[appearance::Hips]+=shape*.15f;
                 for(int frame=0;frame<8;++frame){
-                    auto m=zora::fittedPose(clip->sample(frame*clip->length/8),look);
+                    blank::Pose sample{};
+                    if(sweep){
+                        // Overhead reach in two planes with deep knee flexion.
+                        sample[15].rotation.z=-24.f*frame;
+                        sample[21].rotation.x=-24.f*frame;
+                        sample[16].rotation.x=-90;
+                        sample[36].rotation.x=-100;
+                        sample[37].rotation.x=18.f*frame;
+                        sample[38].rotation.x=45;
+                    }else sample=clip->sample(frame*clip->length/8);
+                    auto m=zora::fittedPose(sample,look);
                     corrective::Rig helpers;helpers.solve(m,look,5);
                     for(const auto& t:body){
                         Vec q[3],rest[3],posed[3];
