@@ -10,10 +10,18 @@ int main(){
     for(int x:{40,640,1280})if(lab.at(x,620)!=dock::Parts)return 102;
     std::stringstream labSaved;dock::Layout labRestored;
     if(!lab.write(labSaved)||!labRestored.read(labSaved)||labRestored.at(1250,640)!=dock::Parts)return 103;
-    eal::Tree hierarchy;hierarchy.scroll=500;hierarchy.update();
-    if(hierarchy.count!=int(blank::boneCount)||hierarchy.scroll!=hierarchy.count-hierarchy.rows)return 104;
-    hierarchy.folded[0]=true;hierarchy.update();
-    if(hierarchy.count!=1||hierarchy.scroll!=0)return 105;
+    if(eal::card(10,47)!=0||eal::card(269,109)!=0||eal::card(273,80)!=-1||
+       eal::card(1100,136)!=9||eal::card(36,40)!=-1)return 104;
+    auto hit=eal::drop({0,1,3},{.2f,.3f,-1},{0,0,-1},{0,1,0});
+    if(std::abs(hit.x-.6f)>.001f||std::abs(hit.y-1.9f)>.001f||std::abs(hit.z)>.001f)return 105;
+    if(eal::canvas(dock::Library).h!=eas::canvas(dock::Library).h)return 106;
+    eal::History<int> timeline;
+    int value=3;timeline.record(1);timeline.record(2);
+    if(!timeline.step(false,value)||value!=2||!timeline.step(true,value)||value!=3)return 107;
+    timeline.step(false,value);timeline.record(value);value=4;
+    if(timeline.step(true,value)||value!=4||!timeline.step(false,value)||value!=2)return 108;
+    for(int i=0;i<60;++i)timeline.record(i);
+    if(timeline.past.size()!=48||timeline.past.front()!=12)return 109;
     auto layout=eas::defaults();
     if(layout.at(520,300)!=dock::Viewport||layout.at(520,670)!=dock::Parts||
        layout.at(100,680)!=dock::Library||layout.at(1250,250)!=dock::Inspector)return 1;

@@ -30,46 +30,33 @@ if(id==dock::Parts){
         float x=10+267*int(i%5),y=47+70*int(i/5);
         fill(x,y,261,64,head);
         label(x+8,y,245,24,library::labels[asset.category],cyan,false,1.45f);
-        button(x,y+24,261,40,asset.name,[index](HWND){labSelect(index);},key==view.selected);
+        button(x,y+24,261,40,asset.name,[](HWND){},key==view.selected);
+        if(labHover==int(key))fill(x,y,261,2,cyan);
     }
-}else if(id==dock::Library){
-    auto& tree=eal::tree;
-    button(10,7,246,32,animalPreview<0?"PERSONAJE":animalPreview==0?"LOBO":"CERDO",[](HWND){eal::tree.selected=-1;},tree.selected<0);
-    if(animalPreview<0){
-        for(int row=0;row<tree.rows&&row+tree.scroll<tree.count;++row){
-            int b=tree.order[row+tree.scroll];
-            float x=12+std::min(10,tree.depth[b])*9,y=45+29*row;
-            bool children=false;
-            for(auto& bone:blank::bones)if(bone.parent==b){children=true;break;}
-            if(children)button(x,y,24,26,tree.folded[b]?"+":"-",[b](HWND){
-                eal::tree.folded[b]=!eal::tree.folded[b];eal::tree.update();
-            });
-            button(x+26,y,230-x,26,blank::bones[b].name,[b](HWND){eal::tree.selected=b;},tree.selected==b);
-        }
-        button(10,398,54,31,"<",[](HWND){eal::tree.scroll-=eal::Tree::rows;eal::tree.update();});
-        label(66,398,134,31,std::to_string(tree.scroll+1)+" / "+std::to_string(tree.count),muted,true,1.6f);
-        button(202,398,54,31,">",[](HWND){eal::tree.scroll+=eal::Tree::rows;eal::tree.update();});
+ }else if(id==dock::Inspector){
+    button(12,7,288,34,"CAMBIAR MODELO",[](HWND h){labChoose(h);});
+    label(12,44,288,26,labName,cyan,true,1.6f);
+    label(12,78,288,26,"ESCENA / "+std::to_string(labObjects.size()),gold);
+    int first=std::clamp(labScroll,0,std::max(0,int(labObjects.size())-6));
+    for(int i=first;i<std::min(first+6,int(labObjects.size()));++i){
+        float y=109+31*(i-first);
+        button(12,y,288,28,labObjects[i].asset.name,[i](HWND){labPick(i);},eal::selected==i);
     }
-}else if(id==dock::Inspector){
-    int b=eal::tree.selected;
-    label(14,6,284,29,"SELECCION",gold);
-    label(14,36,284,31,b<0?(animalPreview<0?"PERSONAJE":animalPreview==0?"LOBO":"CERDO"):blank::bones[b].name,cyan);
-    int parent=b<0?-1:blank::bones[b].parent;
-    if(b>=0)label(14,68,284,24,std::string("PADRE / ")+(parent<0?"PERSONAJE":blank::bones[parent].name),muted,false,1.6f);
-    fill(14,99,284,1,head);
-    label(14,107,284,29,"VISTA 3D",gold);
-    button(14,142,284,34,"CUADRICULA  16 X 16   G",[](HWND){eas::camera.grid=!eas::camera.grid;},eas::camera.grid);
-    button(14,182,139,34,"ORBITA  F",[](HWND){eas::camera.focus(appearance::stature(look));},eas::camera.orbit);
-    button(159,182,139,34,"CENTRAR",[](HWND){eas::camera.frame(appearance::stature(look));});
-    fill(14,232,284,1,head);
-    label(14,240,284,29,"RECURSO",gold);
-    if(auto asset=labAsset()){
-        label(14,275,284,29,asset->name,cyan);
-        label(14,307,284,25,library::labels[asset->category],white,false,1.7f);
-        label(14,335,284,25,asset->group,muted,false,1.6f);
-        if(librarySound(*asset)){
-            button(14,382,158,35,"REPRODUCIR",[](HWND){playLibrarySound(labAsset());});
-            button(178,382,120,35,"DETENER",[](HWND){libraryAudio.stop();});
-        }else if(labSample)button(14,382,284,35,"QUITAR VISTA PREVIA",[](HWND){stopLab();labView.selected=size_t(-1);});
-    }else label(14,276,284,28,"ELIGE UN RECURSO ABAJO",muted,false,1.6f);
+    if(labObjects.empty())label(12,134,288,30,"CLIC O ARRASTRA UN RECURSO",muted,true,1.5f);
+    if(labObjects.size()>6){
+        button(12,298,60,27,"<",[](HWND){labScroll=std::max(0,labScroll-6);});
+        label(75,298,162,27,std::to_string(first+1)+" / "+std::to_string(labObjects.size()),muted,true);
+        button(240,298,60,27,">",[](HWND){labScroll=std::min(int(labObjects.size())-6,labScroll+6);});
+    }
+    const library::Entry* entry=eal::selected>=0?&labObjects[eal::selected].asset:labPrimary?&labPrimary->asset:nullptr;
+    if(eas::camera.selected&&eas::draft)label(12,334,288,30,eas::draft->rig.name(eas::state.bone),cyan,true);
+    else if(entry)label(12,334,288,30,entry->name,cyan,true);
+    if(entry&&librarySound(*entry)){
+        button(12,370,142,32,"REPRODUCIR",[](HWND){
+            if(eal::selected>=0)playLibrarySound(&labObjects[eal::selected].asset);
+            else if(labPrimary)playLibrarySound(&labPrimary->asset);
+        });
+        button(159,370,141,32,"DETENER",[](HWND){libraryAudio.stop();});
+    }else if(eal::selected>=0)button(12,370,288,32,"QUITAR DE ESCENA  DEL",[](HWND){labRemove();});
+    label(12,405,288,25,identityClock<easNoticeEnd?easNotice:"RUEDA / DESPLAZAR",muted,true,1.4f);
 }

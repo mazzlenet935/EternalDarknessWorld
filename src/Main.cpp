@@ -583,7 +583,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             creator::applyRig(matrices,*extra,look);
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
         }
-        if(preview&&eas::state.active&&eas::draft){
+        if(preview&&eal::editing()&&eas::draft){
             eas::draft->apply(matrices,eas::state.sampleTime(easDuration()),[&](int b){return appearance::jointCenter(b,look);},extendedPoints);
             footCorrection=-appearance::footHeight(body,matrices,look);
         }
@@ -657,7 +657,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         auto layered=[&](bool face,size_t slot){return extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[&](const auto& l){return l.face==face&&l.slot==slot;});};
         const float cy=cosf(yaw),sy=sinf(yaw);
         auto worldPoint=[&](Vec q){return Vec{p.x+q.x*cy+q.z*sy,p.y+q.y+footCorrection,p.z-q.x*sy+q.z*cy};};
-        if(preview&&eas::state.active){
+        if(preview&&eal::editing()){
             for(int j=0;j<int(blank::boneCount);++j){
                 auto pivot=anatomy::local(j,appearance::bindPivot(j,look));
                 eas::camera.joints[j]=worldPoint(appearance::point(matrices,j,pivot,look));
@@ -1128,7 +1128,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             Vec offset=blank::vector(matrices[t.bone],blank::mul(blank::sub(point,anchor),16.f));
             return blank::add(base,{-offset.x*blank::modelScale,offset.y*blank::modelScale,-offset.z*blank::modelScale});
         };
-        bool showWire=preview&&eas::state.active&&eas::edit.left==2&&eas::edit.wire;
+        bool showWire=preview&&eal::editing()&&eas::edit.left==2&&eas::edit.wire;
         auto drawGarment=[&](const identity::Part& part,const identity::Triangle& t,
                              const std::array<Vec,3>& points,Vec color,int primary=0,int secondary=0){
             auto n=lowpoly::unit(lowpoly::cross(blank::sub(points[1],points[0]),blank::sub(points[2],points[0])));
@@ -1176,7 +1176,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             recordPlan(plan,rebuild);
             auto& posedCache=plan.beginPose();
             for(size_t face=0;face<plan.active.size();++face){auto entry=plan.active[face];const auto& t=plan.triangle(entry);
-            bool editingSkin=preview&&skinMesh&&eas::state.active&&eas::draft;
+            bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
             if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
             for(size_t i=0;i<3;++i){
@@ -1233,6 +1233,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
         };
         drawMesh(body,material(skin));
+        if(eal::capturing)eal::layerStart=v.size();
         if(!first&& &cache==&playerAvatarCache){
             for(int shape=0;shape<tailor::Shapes;++shape){
                 int id=sewing.worn[shape];if(id<0||id>=int(sewing.stock.size()))continue;
@@ -2730,36 +2731,6 @@ static void applyCharacter(HWND hwnd){
     if(creatorReturn==Mode::Library)creatorReturn=priorLibraryReturn;
     finishCreator(hwnd,false);
 }
-static library::View labView;
-static std::optional<creator::Snapshot> labSample;
-static const library::Entry* labAsset(){
-    return labView.selected<assetLibrary.entries.size()?&assetLibrary.entries[labView.selected]:nullptr;
-}
-static void stopLab(){libraryAudio.stop();labSample.reset();}
-static void filterLab(){stopLab();labView.update(assetLibrary);labView.selected=size_t(-1);}
-static void prepareLab(){refreshLibrary();filterLab();eal::tree={};eal::tree.update();}
-static void labPage(int step){
-    auto old=labView.page;labView.move(step);
-    if(old!=labView.page){stopLab();labView.selected=size_t(-1);}
-}
-static void labSelect(size_t index){
-    stopLab();labView.select(index);
-    auto e=labAsset();if(!e||animalPreview>=0)return;
-    creator::Snapshot sample{look,identityLook,modelExtra};
-    using library::Preview;
-    if(e->path.extension()==".edmodel"){
-        if(!readTemplate(e->path,sample))return;
-    }else switch(e->preview){
-        case Preview::Body:sample.look.body=e->index;break;
-        case Preview::Hair:sample.look.hair=e->index;break;
-        case Preview::Cloth:sample.look.body=e->slot;sample.look.cloth=e->index;break;
-        case Preview::Face:sample.identity.face[e->slot]=e->index+1;break;
-        case Preview::Part:sample.identity.part[e->slot]=e->index+1;break;
-        case Preview::Motion:sample.identity.motion=e->index+1;break;
-        default:return;
-    }
-    labSample=std::move(sample);
-}
 static bool inECC(float x,float y){
     auto r=dock::layout.get(dock::Viewport);float px=(x+1)*683,py=(1-y)*372;
     return !r.folded&&dock::layout.at(px,py)==dock::Viewport&&py>=r.y+26&&py<r.y+r.h-32;
@@ -2769,11 +2740,6 @@ static void endDock(){
 }
 static void tryAvatar(std::vector<Vertex>& v,const World& mannequin,const lowpoly::Catalog& catalog){
     direct.base=v.size();direct.trial=false;
-    if(eal::active&&labSample){
-        auto& sample=*labSample;
-        renderAvatar(v,mannequin,false,catalog,sample.look,sample.identity,playerAvatarCache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&sample.extra);
-        return;
-    }
     if(!direct.dragging&&dock::layout.at((mouseX+1)*683,(1-mouseY)*372)==dock::Inspector){
         for(auto& hit:hits)if(hit.owner==dock::Inspector&&hit.tryOn&&mouseX>=hit.x&&mouseX<=hit.x+hit.w&&mouseY<=hit.y&&mouseY>=hit.y-hit.h){
             creator::Snapshot sample{look,identityLook,modelExtra};hit.tryOn(sample);
@@ -2798,6 +2764,7 @@ static void eraseSelected(){
     layerPanel=false;direct.clear();direct.points.clear();hits.clear();saveError="PIEZA ELIMINADA / CTRL Z";
 }
 #include "EASInput.inl"
+#include "AssetScene.inl"
 static void creatorClick(HWND hwnd,int mx,int my){
     float x=2.f*mx/std::max(1u,width)-1.f,y=1.f-2.f*my/std::max(1u,height);
     float px=(x+1)*683,py=(1-y)*372;auto& layout=dock::layout;
@@ -2817,6 +2784,11 @@ static void creatorClick(HWND hwnd,int mx,int my){
             layout.begin(i,px,py,true);SetCapture(hwnd);return;
         }
     }
+    if(eal::active&&i==dock::Parts){
+        int card=labCard(px,py);
+        if(card>=0){labDrag=card;SetCapture(hwnd);return;}
+    }
+    if(eal::active&&i==dock::Library&&eal::selected>=0)labPick(-1);
     if(eas::state.active&&i==dock::Parts){
         auto r=layout.get(i);
         float u=(px-r.x)*756/r.w,v=(py-r.y-26)*193/(r.h-26);
@@ -2838,7 +2810,13 @@ static void creatorClick(HWND hwnd,int mx,int my){
         auto fn=it->run;hits.clear();saveError.clear();fn(hwnd);return;
     }
     if(inECC(x,y)){
-        if(eal::active)return;
+        if(eal::active){
+            if(eal::hot==-1&&eal::rigged){
+                if(eal::selected>=0)labPick(-1);
+                easViewportDown(hwnd,px,py);
+            }else labPick(eal::hot);
+            return;
+        }
         if(eas::state.active){easViewportDown(hwnd,px,py);return;}
         if(animalPreview<0&&!direct.trial){
             if(gizmo::transforms(direct.tool)&&layerPanel&&direct.selected<modelExtra.layers.size()){
@@ -2937,9 +2915,17 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             }
             if(wp==VK_F4&&mode==Mode::Playing&&!(lp&(1LL<<29)))return 0;
             if(mode==Mode::Creator&&eal::active&&wp!=VK_F11){
-                if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
-                else if(wp=='F')eas::camera.focus(appearance::stature(look));
-                else if(wp=='G')eas::camera.grid=!eas::camera.grid;
+                if(keys[VK_CONTROL]&&(wp=='Z'||wp=='X'))labUndo(wp=='X');
+                else if(wp==VK_ESCAPE&&labDrag>=0){labClearGhost();ReleaseCapture();}
+                else if(wp==VK_ESCAPE||wp==VK_INSERT)animationWorkspace(false);
+                else if(wp=='F'){labRecord();eas::camera.focus(eal::rigged?appearance::stature(labSample.look):1.f);}
+                else if(wp=='G'){labRecord();eas::camera.grid=!eas::camera.grid;}
+                else if(wp==VK_DELETE){if(eal::selected>=0)labRemove();else easDelete();}
+                else if(eal::rigged){
+                    if(wp=='H'){labRecord();eas::camera.bones=!eas::camera.bones;}
+                    if(wp==VK_F2&&eas::camera.selected)easRename(hwnd,eas::state.bone);
+                    if(wp=='R'||wp=='T'||wp=='Y'||wp=='U'){labRecord();easTool(wp=='R'?0:wp=='T'?1:wp=='Y'?2:3);}
+                }
                 return 0;
             }
             if(mode==Mode::Creator&&eas::state.active&&wp!=VK_F11){
@@ -3048,11 +3034,12 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
       }return 0;}
     if(mode==Mode::Build){buildEvents.push_back({0,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});SetCapture(hwnd);return 0;}if(mode==Mode::Library){libraryClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Creator){creatorClick(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Playing){if(selectedPlan>=0&&!inventoryOpen){if(captured)planPlace=true;else capture(hwnd,true);return 0;}if(inventoryOpen){rpgDown(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));SetCapture(hwnd);}else{if(!captured)capture(hwnd,true);leftAimHeld=true;leftAimPulse=.24f;mouseDownLeft=true;}}return 0;
     case WM_LBUTTONUP:
-        if(mode==Mode::Creator&&eas::state.active&&easRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
+        if(mode==Mode::Creator&&eal::active&&labRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
+        if(mode==Mode::Creator&&eal::editing()&&easRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
         eas::state.scrubbing=false;direct.dragging=false;scrubRow=-1;if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){
         if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(direct.pendingPick<modelExtra.layers.size()||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
         direct.pickGesture=false;direct.pendingPick=gizmo::none;previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
-    case WM_CAPTURECHANGED:eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
+    case WM_CAPTURECHANGED:labDrag=-1;eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:if(commandOpen){if(GET_WHEEL_DELTA_WPARAM(wp)>0)chatHistory.scroll=std::min<size_t>(600,chatHistory.scroll+3);else chatHistory.scroll=chatHistory.scroll>3?chatHistory.scroll-3:0;return 0;}if(campMenu||radialPage)return 0;
         if(mode==Mode::Playing){
             int delta=GET_WHEEL_DELTA_WPARAM(wp);
@@ -3072,7 +3059,8 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(eal::studio()&&(easLooking||inECC(x,1.f-2.f*pt.y/std::max(1u,height))))eas::camera.wheel(delta/120.f);
         else if(eal::active){
             if(hover==dock::Parts)labPage(delta>0?-1:1);
-            if(hover==dock::Library){eal::tree.scroll+=delta>0?-3:3;eal::tree.update();}
+            if(hover==dock::Library){eas::state.scroll+=delta>0?-3:3;eas::state.tree();}
+            if(hover==dock::Inspector)labScroll=std::clamp(labScroll+(delta>0?-1:1),0,std::max(0,int(labObjects.size())-6));
         }
         else if(eas::state.active&&hover==dock::Library){eas::state.scroll+=delta>0?-3:3;eas::state.tree();}
         else if(eas::state.active&&hover==dock::Inspector){
@@ -3088,14 +3076,14 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         return 0;}return DefWindowProcW(hwnd,msg,wp,lp);
     case WM_RBUTTONDOWN:if(mode==Mode::Playing&&selectedPlan>=0&&!inventoryOpen&&!radialPage){selectedPlan=-1;planPreview.reset();return 0;}if(mode==Mode::Creator){
         dragX=GET_X_LPARAM(lp);dragY=GET_Y_LPARAM(lp);
-        if(eas::state.active&&(eas::edit.dragSound||easContext(hwnd,dragX,dragY)))return 0;
+        if(eal::editing()&&(eas::edit.dragSound||easContext(hwnd,dragX,dragY)))return 0;
         if(inECC(2.f*dragX/std::max(1u,width)-1.f,1.f-2.f*dragY/std::max(1u,height))){if(eal::studio())beginEasLook(hwnd);else{rotatingECC=previewDrag=true;SetCapture(hwnd);}}return 0;}
     if(mode==Mode::Library){libraryContext(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&!inventoryOpen&&worldEdit.wand){wandPick=2;return 0;}if(mode==Mode::Playing&&inventoryOpen){rpgRight(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;}if(mode==Mode::Build){buildRotating=true;buildMouseX=GET_X_LPARAM(lp);buildMouseY=GET_Y_LPARAM(lp);SetCapture(hwnd);return 0;}if(mode==Mode::Playing&&!inventoryOpen){if(!captured)capture(hwnd,true);rightAimHeld=true;rightAimPulse=.24f;mouseDownRight=true;}return 0;
     case WM_RBUTTONUP:if(mode==Mode::Creator){previewDrag=rotatingECC=false;ReleaseCapture();return 0;}if(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen)return 0;if(mode==Mode::Build){buildRotating=false;ReleaseCapture();return 0;}rightAimHeld=placeHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpRight=true;return 0;
     case WM_MOUSEMOVE:if(commandOpen||campMenu||radialPage)return 0;if(mode==Mode::Playing&&inventoryOpen){rpgMouseX=GET_X_LPARAM(lp);rpgMouseY=GET_Y_LPARAM(lp);floatingBag.move(rpg::FloatingBag::localX(rpgMouseX,width),rpg::FloatingBag::localY(rpgMouseY,height));return 0;}if(mode==Mode::Build){int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(buildRotating){buildYaw+=(x-buildMouseX)*.004f;buildPitch=std::clamp(buildPitch+(y-buildMouseY)*.004f,-1.45f,1.45f);}buildMouseX=x;buildMouseY=y;return 0;}if(mode==Mode::Library){mouseX=2.f*GET_X_LPARAM(lp)/std::max(1u,width)-1.f;mouseY=1.f-2.f*GET_Y_LPARAM(lp)/std::max(1u,height);return 0;}if(mode==Mode::Creator){
         int mx=GET_X_LPARAM(lp),my=GET_Y_LPARAM(lp);
         mouseX=2.f*mx/std::max(1u,width)-1.f;mouseY=1.f-2.f*my/std::max(1u,height);
-        if(eas::state.active&&easDrag((mouseX+1)*683,(1-mouseY)*372))return 0;
+        if(eal::editing()&&easDrag((mouseX+1)*683,(1-mouseY)*372))return 0;
         if(eas::state.scrubbing){
             auto& a=eas::state;
             a.seek(eas::edit.at(a.cursor((mouseX+1)*683,dock::layout.get(dock::Parts)))*easDuration(),easDuration());
@@ -3267,6 +3255,7 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
         break;
     }
 }
+static float labDistance=1e9f;
 static void easHoverSkin(std::vector<Vertex>& v){
     auto& e=eas::edit;
     e.hoverPart=e.hoverBone=-1;
@@ -3290,12 +3279,12 @@ static void easHoverSkin(std::vector<Vertex>& v){
             return Vec{p.x,p.y,p.z};
         };
         auto origin=unproject(0),dir=lowpoly::unit(blank::sub(unproject(1),origin));
-        float best=1e9f;
+        float best=eal::active?labDistance:1e9f;
         auto point=[&](size_t i){return Vec{v[i].x,v[i].y,v[i].z};};
         for(auto [i,part]:easSkinFaces){
             if(i+2>=v.size())continue;
             float d=eas::rayFace(origin,dir,point(i),point(i+1),point(i+2));
-            if(d>0&&d<best){best=d;e.hoverPart=part;}
+            if(d>0&&d<best){best=d;e.hoverPart=part;if(eal::active)eal::hot=-1;}
         }
     }
     if(e.hoverPart<0&&e.hoverBone<0)return;
@@ -3410,11 +3399,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         hits.push_back({X(cx-rad),Y(cy-rad),2*rad/683.f,2*rad/372.f,{},current,std::move(apply)});
     };
     auto drawContent=[&](int id){
-    if(eal::active&&id!=dock::Viewport){
+    if(eal::active&&(id==dock::Parts||id==dock::Inspector)){
 #include "AssetPanels.inl"
         return;
     }
-    if(eas::state.active&&id!=dock::Viewport){
+    if(eal::studio()&&id!=dock::Viewport){
 #include "AnimationPanels.inl"
     }
     if(!eal::studio()&&id==dock::Viewport&&animalPreview<0){
@@ -3500,14 +3489,15 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     }
     if(eal::studio()&&id==dock::Viewport){
         for(int i=0;i<3;++i)button(218+i*118,550,113,29,i==0?"FRENTE":i==1?"PERFIL":"ESPALDA",
-            [i](HWND){eas::camera.frame(appearance::stature(look),i);});
-        button(572,550,138,29,"CUADRICULA",[](HWND){eas::camera.grid=!eas::camera.grid;},eas::camera.grid);
-        button(715,550,133,29,"ORBITA  F",[](HWND){eas::camera.focus(appearance::stature(look));},eas::camera.orbit);
-        button(853,550,115,29,"CENTRAR",[](HWND){eas::camera.selected=false;eas::camera.frame(appearance::stature(look));});
-        if(eal::active)return;
-        button(214,66,122,30,"HUESOS H",[](HWND){eas::camera.bones=!eas::camera.bones;},eas::camera.bones);
+            [i](HWND){labRecord();eas::camera.frame((eal::active?(eal::rigged?appearance::stature(labSample.look):1.f):appearance::stature(look)),i);});
+        button(572,550,138,29,"CUADRICULA",[](HWND){labRecord();eas::camera.grid=!eas::camera.grid;},eas::camera.grid);
+        button(715,550,133,29,"ORBITA  F",[](HWND){labRecord();eas::camera.focus((eal::active?(eal::rigged?appearance::stature(labSample.look):1.f):appearance::stature(look)));},eas::camera.orbit);
+        button(853,550,115,29,"CENTRAR",[](HWND){labRecord();eas::camera.selected=false;eas::camera.frame((eal::active?(eal::rigged?appearance::stature(labSample.look):1.f):appearance::stature(look)));});
+        if(eal::active&&!eal::rigged)return;
+        button(214,66,122,30,"HUESOS H",[](HWND){labRecord();eas::camera.bones=!eas::camera.bones;},eas::camera.bones);
         constexpr const char* tools[]={"SELECCIONAR R","MOVER T","ROTAR Y","ESCALAR U"};
-        for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){easTool(i);},eas::edit.tool==i);
+        for(int i=0;i<4;++i)button(341+i*157,66,152,30,tools[i],[i](HWND){labRecord();easTool(i);},eas::edit.tool==i);
+        if(eal::active)return;
         if(!studioAudio::track.sounds.empty()&&eas::state.playing){
             fill(228,110,116,50,panel);
             for(int i=0;i<13;++i){
@@ -4104,14 +4094,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             auto dy=[&](float y){return Y(r.y+26)+sy*(y-Y(src.y+25));};
             for(size_t j=first;j<v.size();++j){v[j].x=dx(v[j].x);v[j].y=dy(v[j].y);}
             for(size_t j=begin;j<hits.size();++j){auto& hit=hits[j];hit.x=dx(hit.x);hit.y=dy(hit.y);hit.w*=sx;hit.h*=sy;}
-            if(id==dock::Viewport){if(eas::state.active)drawEasBones(v,r);else if(!eal::active)drawDirectTools(v,r);}
+            if(id==dock::Viewport){if(eal::editing())drawEasBones(v,r);else if(!eal::active)drawDirectTools(v,r);}
             if(dock::layout.full<0)for(int j=0;j<3;++j)fill(r.x+r.w-4-4*j,r.y+r.h-4,3,3+4*j,cyan);
         }
         fill(r.x,r.y,r.w,26,head);fill(r.x,r.y+25,r.w,1,cyan);
         static const char* workshopTitles[]={"VISTA","DETALLE","PERSONAJE","CREACION","PERSONALIZAR"};
         auto title=std::string(eal::active?eal::titles[id]:eas::state.active?eas::titles[id]:workshop::modern?workshopTitles[id]:dock::titles[id]);
         if(id==dock::Library&&!workshop::modern)title+="  /  "+std::string(sections[int(section)]);
-        if(id==dock::Viewport)title+="  /  "+(modelPath.empty()?std::string("NUEVO MODELO"):library::nameOf(modelPath.stem()));
+        if(id==dock::Viewport)title+="  /  "+(eal::active?labName:modelPath.empty()?std::string("NUEVO MODELO"):library::nameOf(modelPath.stem()));
         label(r.x+6,r.y,r.w-83,25,title,white,false,1.8f);
         for(int k=0;k<3;++k){
             float x=r.x+r.w-72+k*24;
@@ -4146,6 +4136,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         button(622,5,114,29,"EAL",[](HWND){animationWorkspace(true,true);},eal::active);
         button(746,5,114,29,"EAS",[](HWND){animationWorkspace(true);},!eal::active);
         if(eal::active){
+            button(895,5,162,29,"DESHACER",[](HWND){labUndo(false);});
+            button(1064,5,175,29,"REHACER",[](HWND){labUndo(true);});
             button(1252,5,106,29,"CERRAR",[](HWND){animationWorkspace(false);});
             return;
         }
@@ -4166,13 +4158,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     button(1252,5,106,29,"CERRAR",[](HWND hwnd){finishCreator(hwnd,false);});
 }
 
-static void materialPreview(std::vector<Vertex>& v,int id,float aspect){
+static void materialPreview(std::vector<Vertex>& v,int id,float aspect,bool scene=false){
     auto p=materials::get(id);std::vector<Vertex> mesh;
     auto sample=craft::valid(id)?&craft::get(id):nullptr;
     if(sample){p.shape=materials::Block;p.color=craft::tint(*sample);p.roughness=sample->roughness;p.shine=sample->shine;}
-    float angle=identityClock*.42f;
+    float angle=scene?0.f:identityClock*.42f;
     auto emit=[&](Vec a,Vec b,Vec c){
-        auto rot=[&](Vec q){float x=q.x*std::cos(angle)+q.z*std::sin(angle),z=q.z*std::cos(angle)-q.x*std::sin(angle);return Vec{x,q.y*.87f-z*.50f,q.y*.50f+z*.87f};};
+        auto rot=[&](Vec q){if(scene)return q;float x=q.x*std::cos(angle)+q.z*std::sin(angle),z=q.z*std::cos(angle)-q.x*std::sin(angle);return Vec{x,q.y*.87f-z*.50f,q.y*.50f+z*.87f};};
         Vec q[3]={rot(a),rot(b),rot(c)};
         Vec n=lowpoly::unit(lowpoly::cross(blank::sub(q[1],q[0]),blank::sub(q[2],q[0])));
         Vec lamp=lowpoly::unit(Vec{-.4f,.8f,.65f});float diffuse=std::abs(lowpoly::dot(n,lamp));
@@ -4208,10 +4200,12 @@ static void materialPreview(std::vector<Vertex>& v,int id,float aspect){
         int f[6][4]={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{2,6,7,3},{0,1,5,4}};
         for(auto& face:f)quad(q[face[0]],q[face[1]],q[face[2]],q[face[3]]);
     }
+    if(scene){v=std::move(mesh);return;}
     std::vector<size_t> order;for(size_t i=0;i+2<mesh.size();i+=3)order.push_back(i);
     std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
     for(auto i:order)for(int k=0;k<3;++k){auto q=mesh[i+k];q.x=.70f+q.x*.27f/aspect;q.y=.25f+q.y*.27f;q.z=0;v.push_back(q);}
 }
+#include "AssetRender.inl"
 static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lowpoly::Catalog& catalog,float aspect){
  using library::Preview;appearance::Appearance app;identity::Selection selection;bool face=false;
  static creator::Snapshot templateData;static architecture::Piece scenePiece;
@@ -4330,7 +4324,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.98 EAL Asset Lab",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.99 EAL Scene",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4689,7 +4683,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         easBackdrop.draw(renderer,v,dock::layout.get(dock::Viewport),eas::draft->plane,eas::state.time);
                     }
                 direct.points.clear();direct.ranges.clear();direct.trial=false;
-                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(animalPreview<0)tryAvatar(v,mannequin,catalog);else voxelAnimals::visit(animalPreview==0?voxelAnimals::Species::Wolf:voxelAnimals::Species::Pig,[&](const voxelAnimals::Part& p){
+                static World mannequin;auto r=dock::layout.get(dock::Viewport);if(!r.hidden&&!r.folded){if(eal::active)labDraw(renderer,v,catalog);
+                if(eal::active&&eal::rigged){
+                    direct.base=v.size();
+                    renderAvatar(v,mannequin,false,catalog,labSample.look,labSample.identity,playerAvatarCache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&labSample.extra);
+                }else if(animalPreview<0){if(!eal::active)tryAvatar(v,mannequin,catalog);}else voxelAnimals::visit(animalPreview==0?voxelAnimals::Species::Wolf:voxelAnimals::Species::Pig,[&](const voxelAnimals::Part& p){
                     using voxelAnimals::meters;Color c=animalPreview==0?Color{.62f,.64f,.66f}:Color{.91f,.58f,.65f};
                     if(animalPreview==0&&p.tile==124)c={.78f,.78f,.76f};
                     box(v,{meters(p.x+p.w*.5f),meters(p.y),meters(p.z+p.l*.5f)+voxelAnimals::gaitOffset(p,identityClock,0,.65f)},{meters(p.w),meters(p.h),meters(p.l)},c);
@@ -4734,13 +4732,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode==Mode::Tailor){
                 XMStoreFloat4x4(&atelier::matrix,view*projection);atelier::ui(v,aspect);
             }else if(mode==Mode::Library){libraryUI(v,aspect,renderer,catalog);}
-            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eas::state.active)easHoverSkin(v);creatorUI(v,aspect,catalog);}
+            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eal::editing())easHoverSkin(v);creatorUI(v,aspect,catalog);}
             else if(mode==Mode::Build){buildHud(v,aspect);}
             else if(mode==Mode::Paused&&renderPanel){drawRenderPanel(v,aspect);}
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.98  /  EAL ASSET LAB",.245f,.009f,aspect,violet);
+                centered(v,"0.0.99  /  EAL SCENE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);

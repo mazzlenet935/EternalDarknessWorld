@@ -11,6 +11,10 @@ auto tabs=[&](bool left,float width,const char* one,const char* two,const char* 
 };
 if(id==dock::Library){
     tabs(true,86,"HUESOS","PARTES","MALLAS");
+    if(eal::active&&!eal::rigged){
+        label(8,55,250,32,"RECURSO SIN ESQUELETO",muted,true);
+        return;
+    }
     if(editor.left==1){
         for(int j=0;j<int(std::size(eas::parts));++j){
             int b=eas::parts[j];
@@ -27,6 +31,9 @@ if(id==dock::Library){
         return;
     }
     if(editor.left==2){
+        const auto& look=eal::active?labSample.look : ::look;
+        const auto& identityLook=eal::active?labSample.identity : ::identityLook;
+        const auto& modelExtra=eal::active?labSample.extra : ::modelExtra;
         std::vector<eas::MaterialView> maps;
         auto& body=easCatalog.bodies[look.body];
         auto skin=creator::skinColor(modelExtra,look);
@@ -57,19 +64,19 @@ if(id==dock::Library){
         int count=int(maps.size());editor.mesh=std::clamp(editor.mesh,0,count-1);
         auto& map=maps[editor.mesh];
         label(10,40,246,27,"MALLA  /  "+std::to_string(editor.mesh+1)+" DE "+std::to_string(count),cyan,true);
-        button(8,72,35,32,"<",[count](HWND){auto& m=eas::edit.mesh;m=(m+count-1)%count;});
+        button(8,72,35,32,"<",[count](HWND){labRecord();auto& m=eas::edit.mesh;m=(m+count-1)%count;});
         button(46,72,174,32,map.name,[maps](HWND h){
             HMENU menu=CreatePopupMenu();if(!menu)return;
             for(int j=0;j<int(maps.size());++j)AppendMenuW(menu,MF_STRING|(j==eas::edit.mesh?MF_CHECKED:0),j+1,library::Catalog::utf(maps[j].name).c_str());
             POINT pt;GetCursorPos(&pt);
             int k=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,h,nullptr);
-            DestroyMenu(menu);if(k)eas::edit.mesh=k-1;
+            DestroyMenu(menu);if(k&&k-1!=eas::edit.mesh){labRecord();eas::edit.mesh=k-1;}
         });
-        button(223,72,35,32,">",[count](HWND){auto& m=eas::edit.mesh;m=(m+1)%count;});
+        button(223,72,35,32,">",[count](HWND){labRecord();auto& m=eas::edit.mesh;m=(m+1)%count;});
         label(10,117,246,25,"CAPAS DEL MATERIAL",gold,true);
-        button(9,150,248,32,"TEXTURA / COLOR",[](HWND){eas::edit.uv=0;},editor.uv==0);
-        button(9,186,248,32,map.image?"ALFA":"NORMALES",[](HWND){eas::edit.uv=1;},editor.uv==1);
-        if(!map.image)button(9,222,248,32,"VER TRIANGULOS",[](HWND){eas::edit.wire=!eas::edit.wire;},editor.wire);
+        button(9,150,248,32,"TEXTURA / COLOR",[](HWND){if(eas::edit.uv!=0)labRecord();eas::edit.uv=0;},editor.uv==0);
+        button(9,186,248,32,map.image?"ALFA":"NORMALES",[](HWND){if(eas::edit.uv!=1)labRecord();eas::edit.uv=1;},editor.uv==1);
+        if(!map.image)button(9,222,248,32,"VER TRIANGULOS",[](HWND){labRecord();eas::edit.wire=!eas::edit.wire;},editor.wire);
         static eas::Atlas atlas;atlas.build(map);
         eas::wireMesh=map.mesh;eas::wirePart=map.part;eas::wireGroup=map.group;
         fill(10,268,246,246,black);

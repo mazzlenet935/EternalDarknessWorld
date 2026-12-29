@@ -2,6 +2,20 @@
 #include "AnimationStudio.h"
 
 namespace edw::eal {
+template<class T> struct History {
+    std::vector<T> past,future;
+    void record(T value){
+        if(past.size()>=48)past.erase(past.begin());
+        past.push_back(std::move(value));future.clear();
+    }
+    bool step(bool redo,T& current){
+        auto& source=redo?future:past;
+        auto& dest=redo?past:future;
+        if(source.empty())return false;
+        dest.push_back(std::move(current));
+        current=std::move(source.back());source.pop_back();return true;
+    }
+};
 inline bool active=false;
 inline bool studio(){return active||eas::state.active;}
 inline constexpr const char* titles[]={"VISTA 3D","BIBLIOTECA","","JERARQUIA","OPCIONES"};
@@ -12,25 +26,22 @@ inline dock::Layout defaults(){
     return l;
 }
 inline dock::Box canvas(int id){
-    if(id==dock::Viewport)return dock::source[id];
+    if(id==dock::Viewport||id==dock::Library)return eas::canvas(id);
     auto r=defaults().panels[id];
     return {0,-25,r.w,r.h-1};
 }
-// Use the base rig independently of any animation draft open in EAS.
-struct Tree {
-    static constexpr int rows=12;
-    int count=0,scroll=0,selected=-1;
-    std::array<bool,blank::boneCount> folded{};
-    std::array<int,blank::boneCount> order{},depth{};
-    void visit(int b,int level){
-        order[count++]=b;depth[b]=level;
-        if(!folded[b])for(int i=1;i<int(blank::boneCount);++i)
-            if(blank::bones[i].parent==b)visit(i,level+1);
-    }
-    void update(){
-        count=0;visit(0,0);
-        scroll=std::clamp(scroll,0,std::max(0,count-rows));
-    }
-};
-inline Tree tree;
+inline bool capturing=false,rigged=true;
+inline bool editing(){return eas::state.active||(active&&rigged&&!capturing);}
+inline size_t layerStart=0;
+inline int selected=-1,hot=-1;
+inline int card(float x,float y){
+    x-=10;y-=47;
+    if(x<0||y<0||x>=1335||y>=140||std::fmod(x,267.f)>=261||std::fmod(y,70.f)>=64)return -1;
+    return int(y/70)*5+int(x/267);
+}
+// Intersect a camera-facing plane at the depth of the model.
+inline Vec drop(Vec eye,Vec ray,Vec forward,Vec center){
+    float depth=lowpoly::dot(blank::sub(center,eye),forward);
+    return blank::add(eye,blank::mul(ray,(depth>.05f?depth:2.f)/std::max(.001f,lowpoly::dot(ray,forward))));
+}
 }

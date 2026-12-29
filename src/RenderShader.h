@@ -86,8 +86,8 @@ float4 PS(P p):SV_TARGET {
     float edgeInk=1-smoothstep(.18,.78,min(d.x,min(d.y,d.z)));
     return float4(lerp(p.c*.78,float3(.09,.88,.88),edgeInk*.86),1);
   }
-  if(p.mat==-12)return libraryArt.Sample(rpgSampler,p.c.xy);
-  if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;return art;}
+  if(p.mat==-12){float4 art=libraryArt.Sample(rpgSampler,p.c.xy);art.rgb+=float3(.42,1,1)*max(0,p.c.z-1);return art;}
+  if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;if(p.mat==-8)art.rgb+=float3(.42,1,1)*p.fabric.x;return art;}
   float3 color=p.c;float alpha=1;
   if(p.mat>=1200 && p.mat<1216){
     int k=(int)p.mat-1200;

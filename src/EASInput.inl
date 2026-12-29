@@ -15,13 +15,17 @@ static EasSnapshot easCapture(){
     for(auto& sound:studioAudio::track.sounds)snap.events.push_back(sound);
     return snap;
 }
+static void labRecord();
+static void labUndo(bool redo);
 static void easRecord(){
+    if(eal::active){labRecord();return;}
     if(!eas::draft)return;
     auto& h=easHistory[eas::state.clip];
     if(h.past.size()>=32)h.past.erase(h.past.begin());
     h.past.push_back(easCapture());h.future.clear();
 }
 static void easUndo(bool redo){
+    if(eal::active){labUndo(redo);return;}
     auto& a=eas::state;auto& e=eas::edit;
     if(!eas::draft||e.dragSound||e.axis>=0||e.moving||e.dragBone>=0||e.dragAsset>=0)return;
     auto& h=easHistory[a.clip];
@@ -69,6 +73,7 @@ static void easTool(int index){
 static void easSelect(int b,bool part){
     auto& a=eas::state;auto& e=eas::edit;
     if(!eas::draft||b<0||b>=eas::draft->rig.count||eas::draft->rig.deleted[b])return;
+    if(eal::active)eal::selected=-1;
     a.bone=b;e.clear();e.part=part?b:-1;eas::camera.selected=true;
     if(!part){
         e.left=0;
@@ -164,7 +169,7 @@ static void easDelete(){
             easRecord();track.sounds.erase(track.sounds.begin()+e.sound);track.rebuild(easDuration());
             if(!studioAudio::save())easTell("ERROR AL GUARDAR AUDIO");
         }
-    }else if(e.key>=0){easRecord();d.remove(a.bone,e.channel,e.key);}
+    }else if(!eal::active&&e.key>=0){easRecord();d.remove(a.bone,e.channel,e.key);}
     else if(e.part>=0){easRecord();d.rig.hidden[e.part]=true;d.dirty=true;eas::camera.selected=false;}
     else if(eas::camera.selected&&e.left==0){
         if(!a.bone){easTell("LA RAIZ ESTA PROTEGIDA");return;}
@@ -362,7 +367,7 @@ static bool easContext(HWND hwnd,int mx,int my){
         }
         if(hit<0)return false;
         easSelect(hit);
-    }else if(panel==dock::Parts){
+    }else if(!eal::active&&panel==dock::Parts){
         if(v*193<68||!easTimelineDown(hwnd,(x-r.x)*756/r.w,v*193))return false;
         e.release();if(GetCapture()==hwnd)ReleaseCapture();
     }else return false;
