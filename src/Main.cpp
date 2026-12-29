@@ -23,6 +23,7 @@
 #include <iterator>
 #include <climits>
 #include "World.h"
+#include "Online.h"
 #include "RpgFoundation.h"
 #include "SpiritualCore.h"
 #include "RpgWindow.h"
@@ -1665,6 +1666,26 @@ static void reconcileRaceActors(voxel::Terrain& t){
     npcVisuals.clear();
 }
 
+static net::Game onlineGame;
+static void remoteAvatars(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,Vec eye,Vec forward,float aspect){
+    static std::map<uint64_t,AvatarCache> caches;
+    std::erase_if(caches,[](const auto& entry){return !onlineGame.players().contains(entry.first);});
+    static World replica;
+    for(const auto& [id,actor]:onlineGame.players()){
+        const auto& p=actor.pose;
+        if(v.size()>650000||!visibleSphere({p.x,p.y+1,p.z},eye,forward,2,aspect,float(renderOptions.entities)))continue;
+        replica.player={p.x,p.y,p.z};
+        replica.facing=replica.aimYaw=p.yaw;
+        replica.gaitPhase=p.phase;replica.motionBlend=p.motion;replica.runBlend=p.run;
+        replica.localForward=p.motion;replica.motionTime=identityClock;
+        replica.airBlend=p.air;replica.grounded=p.air<.4f;replica.vy=p.vy;replica.crouchBlend=p.crouch;
+        appearance::Appearance app{};
+        app.body=p.body<catalog.bodies.size()?p.body:0;app.skin=p.skin;
+        renderAvatar(v,replica,false,catalog,app,identity::Selection{},caches[id],false,world.terrain.get(),
+                     0,nullptr,adventure::Empty,adventure::Empty,false,nullptr,1);
+        box(v,{p.x,p.y+2.18f,p.z},{.095f,.095f,.095f},{.16f,.91f,.85f},identityClock);
+    }
+}
 static void npcAvatars(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,Vec eye,Vec forward,float aspect,float dt){
  const auto& t=*world.terrain;
  if(npcVisuals.size()!=t.mobs.size()){npcVisuals.clear();npcVisuals.resize(t.mobs.size());
@@ -2993,6 +3014,10 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp==VK_RETURN)playLibraryEntry();
                 else if(wp==VK_TAB){libraryAudio.stop();libraryView.category=library::Category((libraryView.category+(keys[VK_SHIFT]?library::Count-1:1))%library::Count);libraryView.update(assetLibrary);libraryHits.clear();}
                 else if(wp==VK_LEFT||wp==VK_RIGHT){libraryAudio.stop();libraryView.move(wp==VK_LEFT?-1:1);libraryHits.clear();}
+            }
+            else if(wp==VK_F2&&mode==Mode::Menu){
+                mode=Mode::Playing;commandOpen=true;chatHistory.begin();commandChoice=0;
+                commandLine="/online join ";commandCaret=commandLine.size();capture(hwnd,false);return 0;
             }
             else if(wp==VK_RETURN&&mode==Mode::Menu){mode=Mode::Playing;capture(hwnd,true);}
             else if(mode==Mode::Creator&&direct.dragging){
@@ -4399,7 +4424,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.101 Rig Editor",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.102 Online",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4490,7 +4515,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         bool running=true;while(running){
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
             auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;chatHistory.tick(elapsed);
+            const auto& netLook=(mode==Mode::Creator||(mode==Mode::Library&&libraryReturn==Mode::Creator))?previousLook:look;
+            onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing,world.gaitPhase,
+                world.motionBlend,world.runBlend,world.airBlend,world.crouchBlend,world.vy,
+                uint8_t(netLook.body),uint8_t(netLook.skin)},elapsed);
             if(resetWorldRequest){
+                onlineGame.command("leave");
                 resetWorldRequest=false;
                 // Retain the Terrain object's address: the render loop owns a reference to it.
                 World fresh(true,true);*world.terrain=std::move(*fresh.terrain);fresh.terrain=std::move(world.terrain);world=std::move(fresh);
@@ -4524,7 +4554,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!commandPending.empty()){
                 bool slashCommand=commandPending.front()=='/';std::istringstream in(commandPending);std::string cmd,extra;in>>cmd;cmd=commands::lower(cmd);worldNotice=commandPending.front()=='/'?"COMANDO NO VALIDO":"TU: "+commandPending;commandPending.clear();
-                if(cmd=="/gamemode"||cmd=="/gm"){int gm;if(in>>gm&&gm>=1&&gm<=3&&!(in>>extra)){spectator=gm==3;terrain.creative=gm!=1;if(gm!=2)worldEdit.wand=false;world.flying=spectator;world.resetJump();magicBolts.clear();worldNotice=gm==1?"SUPERVIVENCIA":gm==2?"CREATIVO":"ESPECTADOR";if(spectator){cameraZoom.remainder=0;cameraMode=fluid::CameraMode::First;cameraRig.ready=false;}else if(world.collides(world.player.x,world.player.y,world.player.z)){world.player.y=terrain.floorBelow(world.player.x,float(voxel::Top),world.player.z);cameraRig.ready=false;}if(spectator&&mode==Mode::Build){mode=Mode::Playing;capture(hwnd,true);}}}
+                if(cmd=="/online"){
+                    std::string action,address;
+                    in>>action>>address;
+                    worldNotice=(in>>extra)?"USO /ONLINE JOIN IP:PUERTO":onlineGame.command(commands::lower(action),address);
+                }
+                else if(cmd=="/gamemode"||cmd=="/gm"){int gm;if(in>>gm&&gm>=1&&gm<=3&&!(in>>extra)){spectator=gm==3;terrain.creative=gm!=1;if(gm!=2)worldEdit.wand=false;world.flying=spectator;world.resetJump();magicBolts.clear();worldNotice=gm==1?"SUPERVIVENCIA":gm==2?"CREATIVO":"ESPECTADOR";if(spectator){cameraZoom.remainder=0;cameraMode=fluid::CameraMode::First;cameraRig.ready=false;}else if(world.collides(world.player.x,world.player.y,world.player.z)){world.player.y=terrain.floorBelow(world.player.x,float(voxel::Top),world.player.z);cameraRig.ready=false;}if(spectator&&mode==Mode::Build){mode=Mode::Playing;capture(hwnd,true);}}}
                 else if(cmd=="/help"||cmd=="/list"){
                     std::string category;in>>category;category=commands::lower(category);commandLine=category=="terrain"?"/terrain ":category=="effects"?"/effect me ":category=="particles"?"/particle ":category=="sounds"?"/sound ":"/";commandOpen=true;chatHistory.begin();commandChoice=0;commandCaret=commandLine.size();capture(hwnd,false);worldNotice="CATALOGO DE COMANDOS";
                 }
@@ -4778,6 +4813,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 auto statusFx=[&](Vec pos,const status::State& st){if(!visibleSphere(pos,sceneCam.eye,sceneForward,2,sceneAspect,25))return;int n=0;for(int k=0;k<status::Count;++k)if(st.has(status::Id(k))){static constexpr Color colors[status::Count]={{1,.85f,.18f},{.23f,.78f,.31f},{.74f,.35f,1},{1,.24f,.28f},{.20f,.78f,1},{.72f,.25f,1},{.90f,.08f,.20f},{.35f,.94f,.15f},{1,.32f,.045f},{.85f,.24f,.28f},{.67f,.33f,.89f},{.18f,.85f,.95f},{1,.7f,.12f},{1,.10f,.24f},{.98f,.26f,.72f},{.18f,.56f,1},{.28f,1,.49f},{.98f,.15f,.58f},{.53f,.27f,.9f}};Color c=colors[k];for(int j=0;j<3;++j){float a=identityClock*2+j*XM_2PI/3+n*.8f;float h=k==status::Stun?2.f:.18f+.20f*(n%7)+.17f*std::sin(a*2);box(v,{pos.x+.52f*std::cos(a),pos.y+h,pos.z+.52f*std::sin(a)},{.035f,.055f,.035f},c,a);}++n;}};
                 if(renderOptions.effects&&!spectator)statusFx(world.player,playerStatus);for(auto& m:terrain.mobs)if(renderOptions.effects&&m.hp>0&&entityVisible(world,m.x,m.y,m.z))statusFx({m.x,m.y,m.z},m.statuses);
                 atelier::fixtures(v,sceneCam.eye);
+                remoteAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect);
                 npcAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);
 
             }
@@ -4814,12 +4850,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             else if(mode!=Mode::Playing){
                 rect(v,-.82f,.42f,1.64f,.85f,{.045f,.05f,.09f});
                 centered(v,mode==Mode::Menu?"ETERNAL DARKNESS WORLD":"PAUSA",.33f,.019f,aspect,white);
-                centered(v,"0.0.101  /  RIG EDITOR",.245f,.009f,aspect,violet);
+                centered(v,"0.0.102  /  ONLINE",.245f,.009f,aspect,violet);
                 if(mode==Mode::Paused){
                     rect(v,-.36f,.19f,.72f,.12f,{.16f,.22f,.34f});centered(v,"CONTINUAR",.158f,.012f,aspect,white);
                     rect(v,-.36f,.03f,.72f,.12f,{.16f,.28f,.31f});centered(v,"RENDERIZADO",-.002f,.012f,aspect,white);
                     rect(v,-.36f,-.13f,.72f,.12f,{.40f,.12f,.20f});centered(v,"REINICIAR",-.162f,.012f,aspect,white);
-                }else centered(v,"ENTER - JUGAR",-.03f,.014f,aspect,white);
+                }else{
+                    centered(v,"ENTER - INDIVIDUAL",.035f,.012f,aspect,white);
+                    centered(v,"F2 - ONLINE",-.07f,.014f,aspect,{.38f,.91f,.81f});
+                    centered(v,"SERVIDOR ENE / IP:PUERTO",-.155f,.008f,aspect,muted);
+                }
                 centered(v,"INSERT MODELOS / F11 BIBLIOTECA / J SASTRERIA",-.28f,.009f,aspect,muted);
                 centered(v,mode==Mode::Menu?"ESC - SALIR":"ESC - CONTINUAR",-.32f,.009f,aspect,muted);
             }else{
@@ -4832,6 +4872,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 };
                 const float sw=std::min(.18f,.245f/aspect),bw=sw*adventure::Bag::Slots;
                 if(!inventoryOpen&&!mapOpen){int row=0;for(int i=0;i<status::Count;++i)if(playerStatus.has(status::Id(i))){auto& e=playerStatus.effects[i];float x=-.965f,y=.67f-row*.069f;Color c=status::definitions[i].group==status::Group::Buff?Color{.38f,.91f,.68f}:Color{.97f,.48f,.40f};char label[80];std::snprintf(label,sizeof label,"%s %.1fs X%d",status::definitions[i].label,e.remaining,e.stacks);rect(v,x,y,.39f,.060f,panel);rect(v,x,y,.005f,.060f,c);statusIcon(v,status::Id(i),x+.009f,y,.058f/aspect,.058f);text(v,label,x+.012f+.061f/aspect,y-.016f,.0062f,aspect,c);++row;}}
+                if(!inventoryOpen&&!mapOpen&&!onlineGame.status().empty())
+                    centered(v,onlineGame.status().c_str(),.84f,.008f,aspect,mint);
                 if(!showHud&&noticeTime>0&&!inventoryOpen&&!mapOpen)centered(v,worldNotice.c_str(),-.43f,.010f,aspect,white);
                 if(!inventoryOpen&&!mapOpen&&spiritual.meditating){
                     centered(v,playerRpg.gateReady()?(world.vitals.mana<world.vitals.chiMax*.5f?"CULTIVO: RECUPERANDO ENERGIA CHI":"ASCENSION CHENG"):"CULTIVO / K CANCELAR",-.40f,.011f,aspect,violet);

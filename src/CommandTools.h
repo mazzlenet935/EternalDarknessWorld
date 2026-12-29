@@ -8,7 +8,7 @@ namespace edw::commands {
 inline std::string lower(std::string s){for(char& c:s)c=char(std::tolower(static_cast<unsigned char>(c)));return s;}
 inline std::vector<std::string> words(const std::string& s){std::vector<std::string> v;std::istringstream i(s);std::string w;while(i>>w)v.push_back(lower(w));return v;}
 inline bool smoothCommands=false;
-inline const std::vector<std::string>& commandNames(){static const std::vector<std::string> surface={"/effect","/particle","/sound","/playsound","/list","/help","/terrain","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado"};if(smoothCommands)return surface;static const std::vector<std::string> a={"/effect","/particle","/sound","/playsound","/list","/help","/set","/replace","/sphere","/hsphere","/walls","/poss1","/poss2","/pos1","/pos2","/wand","/undo","/redo","/deselect","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado"};return a;}
+inline const std::vector<std::string>& commandNames(){static const std::vector<std::string> surface={"/effect","/particle","/sound","/playsound","/list","/help","/terrain","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado","/online"};if(smoothCommands)return surface;static const std::vector<std::string> a={"/effect","/particle","/sound","/playsound","/list","/help","/set","/replace","/sphere","/hsphere","/walls","/poss1","/poss2","/pos1","/pos2","/wand","/undo","/redo","/deselect","/gamemode","/gm","/fly","/flyspeed","/giveitem","/status","/estado","/online"};return a;}
 inline const std::vector<std::string>& particles(){static const std::vector<std::string> a={"fire","smoke","water","chi","spark","poison","blood","heal","darkness","dust"};return a;}
 inline const std::vector<std::string>& sounds(){static const std::vector<std::string> a={"attack_left","attack_right","voice","stop"};return a;}
 inline const std::vector<std::string>& targets(){static const std::vector<std::string> a={"me","target","npcs","all"};return a;}
@@ -28,6 +28,7 @@ inline std::vector<std::string> choices(const std::vector<std::string>& w,size_t
  if((c=="/set"||c=="/sphere"||c=="/hsphere"||c=="/walls")&&n==1)return blocks();
  if(c=="/replace"&&(n==1||n==2))return blocks();
  if((c=="/sphere"||c=="/hsphere")&&n==2)return {"1","2","3","5","8","12"};
+ if(c=="/online"&&n==1)return {"join","status","leave"};
  if((c=="/gm"||c=="/gamemode")&&n==1)return {"1","2","3"};
  if((c=="/status"||c=="/estado")&&n==1){auto v=effects();v.push_back("clear");return v;}
  if((c=="/status"||c=="/estado")&&n==2)return {"1","5","10","30","60","target"};

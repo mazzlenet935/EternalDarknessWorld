@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.0.101 LANGUAGES CXX)
+project(EternalDarknessWorld VERSION 0.0.102 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -81,9 +81,24 @@ if(WIN32)
   target_compile_definitions(RenderShaderTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_link_libraries(RenderShaderTests PRIVATE d3dcompiler)
   add_test(NAME RenderShader COMMAND RenderShaderTests)
+  include(FetchContent)
+  FetchContent_Declare(enet GIT_REPOSITORY https://github.com/lsalzman/enet.git GIT_TAG v1.3.18)
+  FetchContent_MakeAvailable(enet)
+  # Client transport from mazzlenet935/EternalNetworkEngine 48ecc84.
+  # Server code in tests/ene is linked only into the loopback test.
+  add_library(EDWClient STATIC src/Online.cpp src/ene/network.cpp)
+  target_include_directories(EDWClient PUBLIC src PRIVATE src/ene ${enet_SOURCE_DIR}/include)
+  target_compile_definitions(EDWClient PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(EDWClient PUBLIC enet ws2_32 winmm)
+  add_executable(OnlineTests tests/OnlineTests.cpp)
+  target_include_directories(OnlineTests PRIVATE src/ene ${enet_SOURCE_DIR}/include)
+  target_compile_definitions(OnlineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(OnlineTests PRIVATE EDWClient)
+  add_test(NAME OnlineDedicated COMMAND OnlineTests)
+  set_tests_properties(OnlineDedicated PROPERTIES TIMEOUT 25)
   add_executable(EternalDarknessWorld WIN32 src/Main.cpp src/VorbisDecoder.cpp)
   target_compile_definitions(EternalDarknessWorld PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(EternalDarknessWorld PRIVATE d3d12 dxgi d3dcompiler user32 gdi32 winmm shell32 windowscodecs ole32 comdlg32)
+  target_link_libraries(EternalDarknessWorld PRIVATE EDWClient d3d12 dxgi d3dcompiler user32 gdi32 winmm shell32 windowscodecs ole32 comdlg32)
   add_custom_command(TARGET EternalDarknessWorld POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/lowpoly" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/lowpoly"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/identity" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/identity"
