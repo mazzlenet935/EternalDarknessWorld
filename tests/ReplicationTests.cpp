@@ -1,5 +1,6 @@
 #include "SharedFeatures.h"
 #include "Online.h"
+#include "ClientConfig.h"
 #include "server/ServerWorld.hpp"
 #include <iostream>
 #include <limits>
@@ -7,6 +8,26 @@ using namespace edw::net;
 using namespace edw::replication;
 #define CHECK(expr) do{ if(!(expr)){std::cerr<<"Failed line "<<__LINE__<<" "<<#expr<<'\n';return 1;} }while(false)
 int main(){
+    namespace packs=edw::packs;
+    auto dir=std::filesystem::temp_directory_path()/("EDW-Packs-"+std::to_string(std::random_device{}()));
+    packs::setup(dir,true);
+    std::ofstream(dir/"Mods"/"a.edwpack")<<"chiRegenPercent=250";
+    std::ofstream(dir/"Shaders"/"a.edwpack")<<"blue=75";
+    std::ofstream(dir/"TexturePacks"/"a.edwpack")<<"terrain8="<<std::string(64,'e');
+    auto local=packs::resolve(dir);CHECK(local.chi==250&&local.light[2]==75&&local.tile.size()==64);
+    packs::Profile remote,wire;remote.chi=125;
+    CHECK(wire.parse(remote.wire())&&!wire.parse("PACK1 999 1 1 1 - 0 0"));
+    CHECK(packs::resolve(dir,&wire).wire()==remote.wire());
+    wire.externalShaders=true;
+    auto mixed=packs::resolve(dir,&wire);CHECK(mixed.chi==125&&mixed.light[2]==75&&mixed.tile=="-");
+    wire.externalTextures=true;CHECK(packs::resolve(dir,&wire).tile==local.tile);
+    std::filesystem::remove_all(dir);
+    edw::graphics::Settings settings,copySettings;
+    std::istringstream prefs("[client]\nquality = 2 # high\nminimap = false\nviewDistance = 9999\n");
+    edw::clientConfig::load(prefs,settings);
+    std::istringstream saved(edw::clientConfig::save(settings));
+    edw::clientConfig::load(saved,copySettings);
+    CHECK(copySettings.quality==2&&!copySettings.map&&copySettings.distance==75);
     State state;
     RemoteState view;
     std::map<uint64_t,std::string> names{{4,"One"},{9,"Two"}};

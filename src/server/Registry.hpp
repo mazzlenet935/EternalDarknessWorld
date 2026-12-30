@@ -22,7 +22,8 @@ inline bool validName(const std::string& value){
 struct Record {
     std::string id,name,bag,user;
     std::array<float,3> pos{.5f,5,.5f};
-    bool admin=false;
+    bool admin=false,builder=false,clothingChanged=false;
+    std::string style,fabric;
     bool dirty=false;
     std::filesystem::path file,access,inventory;
     bool open(const std::filesystem::path& root,const std::filesystem::path& permissions,const edw::accounts::Identity& identity,const std::string& tag)try{
@@ -44,8 +45,18 @@ struct Record {
             }
         }
         admin=std::filesystem::exists(access/"Admins"/id);
-        std::ofstream member(access/"Players"/(id+".txt"));
-        member<<user<<" "<<std::quoted(name)<<" "<<id;member.close();if(!member)return false;
+        builder=std::filesystem::exists(access/"Builders"/id);
+        std::ostringstream member;member<<user<<" "<<std::quoted(name)<<" "<<id;
+        edw::accounts::replace(access/"Players"/(id+".txt"),member.str());
+        std::filesystem::create_directories(root/"Equipment");
+        auto loadPiece=[&](std::string suffix,std::string& data){
+            auto path=root/"Equipment"/(id+suffix);
+            if(std::filesystem::exists(path)&&std::filesystem::file_size(path)<=48000){
+                std::ifstream stream(path,std::ios::binary);
+                data.assign(std::istreambuf_iterator<char>(stream),{});
+            }
+        };
+        loadPiece(".model",style);loadPiece(".fabric",fabric);
         if(std::filesystem::exists(file)){
             std::ifstream in(file,std::ios::binary);
             std::string version,prior;
@@ -68,7 +79,14 @@ struct Record {
         auto temp=file;temp+=".tmp";
         std::ofstream out(temp,std::ios::binary);
         out<<"PLAYER_2 "<<std::quoted(name)<<' '<<std::setprecision(9)<<pos[0]<<' '<<pos[1]<<' '<<pos[2]<<'\n'<<user;
-        try{edw::accounts::replace(inventory,bag.empty()?"EMPTY":bag);}catch(...){return false;}
+        try{
+            if(clothingChanged){
+                auto dir=file.parent_path().parent_path()/"Equipment";
+                edw::accounts::replace(dir/(id+".model"),style);
+                edw::accounts::replace(dir/(id+".fabric"),fabric);
+                clothingChanged=false;
+            }
+            edw::accounts::replace(inventory,bag.empty()?"EMPTY":bag);}catch(...){return false;}
         out.close();
         if(!out||!MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return false;
         dirty=false;return true;

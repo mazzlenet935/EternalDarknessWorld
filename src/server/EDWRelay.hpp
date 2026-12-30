@@ -4,12 +4,13 @@
 #include "Registry.hpp"
 #include "CombatMotion.h"
 #include "SharedFeatures.h"
+#include "ContentPacks.h"
 namespace ene {
 class EDWRelay: public Stability{
     static constexpr uint32_t Version=0x45445703;
     using Frame=std::array<uint8_t,72>;
     struct Player {
-        uint64_t session=0,seen=0,login=0,spoke=0;
+        uint64_t moved=0;float lastPosition[3]{};uint64_t session=0,seen=0,login=0,spoke=0;
         std::string challenge;
         edw::replication::State shared;
         Frame pose{};
@@ -36,11 +37,21 @@ class EDWRelay: public Stability{
     }
 #include "SharedCombat.inl"
 public:
+    edw::packs::Profile content;
+    std::string welcome,worldId;
+    bool whitelist=false,pluginMute=false;
+    unsigned protection=0,idleMinutes=0;
     bool pvp=true,spawnNpcs=true,spawnMonsters=true,chatEnabled=true;
     unsigned attackCooldownMs=230,pvpDamagePercent=100,npcDamagePercent=100,chatCooldownMs=250;
     ServerWorld world;
     std::filesystem::path access,accounts;
     unsigned interval=15;
+    bool allowed(const std::string& uuid)const{
+        std::error_code ec;
+        bool banned=std::filesystem::exists(access/"Banned"/uuid,ec);
+        if(ec||banned)return false;
+        return !whitelist||std::filesystem::exists(access/"Allowed"/uuid,ec)||std::filesystem::exists(access/"Admins"/uuid,ec);
+    }
     void warmup(){prepare();}
     void reset(size_t count){actorsLoaded=false;arena.reset();appliedEdits=lastAI=0;Stability::reset(count);players.assign(count,{});saved=millis();}
     std::string display(size_t slot)const{
@@ -102,10 +113,15 @@ public:
             if(ok&&!accounts.empty())try{identity=edw::accounts::Registry(accounts).find(user,id);}
             catch(...){log("Registro de cuentas no disponible");}
             for(auto& other:players)if(other.session&&(other.record.id==identity.uuid||_stricmp(other.record.name.c_str(),tag.c_str())==0))ok=false;
-            if(!ok||!identity||!p.record.open(world.directory(),access,identity,tag)){
+            if(!ok||!identity||!allowed(identity.uuid)||!p.record.open(world.directory(),access,identity,tag)){
                 log("Login rechazado: nombre duplicado o perfil invalido");enet_peer_disconnect_now(e.peer,Kick);retire(h,i);return;
             }
-            p.session=s.id;
+            p.session=s.id;p.moved=millis();
+            send(e.peer,content.wire());
+            if(!worldId.empty())send(e.peer,"SCOPE "+worldId);
+            if(!welcome.empty()&&welcome.size()<=160&&clean(welcome))send(e.peer,"SYS "+welcome);
+            if(!p.record.style.empty())send(e.peer,"DRESS "+p.record.style);
+            if(!p.record.fabric.empty())send(e.peer,"SEWN "+p.record.fabric);
             for(auto& other:players)if(other.session&&other.session!=s.id){
                 send(e.peer,label(other));
                 other.shared.snapshot([&](const auto& packet){send(e.peer,packet);});
@@ -118,9 +134,18 @@ public:
         }
         if(update){
             std::memcpy(frame.data()+4,&s.id,8);p.pose=frame;p.seen=millis();
+            float xyz[3];std::memcpy(xyz,frame.data()+12,12);
+            for(int j=0;j<3;++j)if(std::abs(xyz[j]-p.lastPosition[j])>.1f){
+                std::memcpy(p.lastPosition,xyz,12);p.moved=millis();break;
+            }
             std::memcpy(p.record.pos.data(),frame.data()+12,12);p.record.dirty=true;
         }else if(auto m=edw::net::features::parse(msg);m.type){
-            p.shared.receive(m,p.session,millis(),[&](const auto& packet){broadcast(h,packet);});
+            if(p.shared.receive(m,p.session,millis(),[&](const auto& packet){broadcast(h,packet);})){
+                if(m.type->key=="LOOK"||m.type->key=="WEAR"){
+                    auto& dst=m.type->key=="LOOK"?p.record.style:p.record.fabric;
+                    if(dst!=m.body){dst=m.body;p.record.dirty=p.record.clothingChanged=true;}
+                }
+            }
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
         }else if(msg.starts_with("VITAL ")&&msg.size()<60){
@@ -133,10 +158,12 @@ public:
             }
         }else if(msg.starts_with("BAG ")&&edw::net::BagRecord{}.read(msg.substr(4))){
             p.record.bag=msg.substr(4);p.record.dirty=true;
-        }else if(chatEnabled&&msg.starts_with("CHAT ")&&msg.size()<=185&&clean(msg.substr(5))&&millis()-p.spoke>=chatCooldownMs){
+        }else if(chatEnabled&&!pluginMute&&msg.starts_with("CHAT ")&&msg.size()<=185&&clean(msg.substr(5))&&millis()-p.spoke>=chatCooldownMs){
             p.spoke=millis();broadcast(h,"CHAT "+std::to_string(s.id)+" "+msg.substr(5));log(p.record.name+" > "+msg.substr(5));
         }else if(msg.starts_with(edw::net::TerrainEdit::prefix)){
-            if(p.seen&&p.record.admin&&world.carve(msg,p.pose.data()))broadcast(h,msg);
+            edw::net::TerrainEdit::Value b{};
+            if(p.seen&&edw::net::TerrainEdit::decode(msg,b)&&
+                (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+b[3]))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
             else send(e.peer,"DIG REJECTED");
         }else if(msg.starts_with("CMD /")&&msg.size()<=184&&clean(msg.substr(4))){
             if(p.record.admin)send(e.peer,msg);else send(e.peer,"SYS Solo administradores");
@@ -153,6 +180,9 @@ public:
             auto& p=players[i];
             if(!at(i).id){if(p.session)retire(h,i);continue;}
             if(!p.session&&now-p.login>6000){enet_peer_disconnect_now(h->peers+i,Timeout);continue;}
+            if(p.session&&idleMinutes&&now>p.moved+idleMinutes*60000ULL){
+                enet_peer_disconnect_now(h->peers+i,Timeout);retire(h,i);continue;
+            }
             if(p.session&&at(i).id==p.session)
                 p.shared.flush(now,[&](const auto& packet){broadcast(h,packet);});
             if(!p.seen||now-p.seen>1500||at(i).id!=p.session)continue;

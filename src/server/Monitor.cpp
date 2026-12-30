@@ -47,7 +47,7 @@ static bool advanced(const std::string& field,const std::string& value){
     if(field=="chatCooldownMs"&&n>=100&&n<=5000){stability.chatCooldownMs=n;return true;}
     return false;
 }
-static void save(){std::ofstream f(configPath);f<<"{\n  \"name\": \""<<name<<"\",\n  \"autosaveSeconds\": "<<stability.interval<<",\n  \"world\": \""<<worldKey<<"\",\n  \"port\": "<<port<<",\n  \"capacity\": "<<capacity<<std::boolalpha<<",\n  \"pvp\": "<<stability.pvp<<",\n  \"spawnNpcs\": "<<stability.spawnNpcs<<",\n  \"spawnMonsters\": "<<stability.spawnMonsters<<",\n  \"chatEnabled\": "<<stability.chatEnabled<<",\n  \"attackCooldownMs\": "<<stability.attackCooldownMs<<",\n  \"pvpDamagePercent\": "<<stability.pvpDamagePercent<<",\n  \"npcDamagePercent\": "<<stability.npcDamagePercent<<",\n  \"chatCooldownMs\": "<<stability.chatCooldownMs<<"\n}\n";if(!f)consoleLog("Could not save Config.json");}
+static void save(){std::ostringstream f;f<<"{\n  \"name\": \""<<name<<"\",\n  \"autosaveSeconds\": "<<stability.interval<<",\n  \"world\": \""<<worldKey<<"\",\n  \"port\": "<<port<<",\n  \"capacity\": "<<capacity<<std::boolalpha<<",\n  \"pvp\": "<<stability.pvp<<",\n  \"spawnNpcs\": "<<stability.spawnNpcs<<",\n  \"spawnMonsters\": "<<stability.spawnMonsters<<",\n  \"chatEnabled\": "<<stability.chatEnabled<<",\n  \"attackCooldownMs\": "<<stability.attackCooldownMs<<",\n  \"pvpDamagePercent\": "<<stability.pvpDamagePercent<<",\n  \"npcDamagePercent\": "<<stability.npcDamagePercent<<",\n  \"chatCooldownMs\": "<<stability.chatCooldownMs<<"\n}\n";try{edw::accounts::replace(configPath,f.str());}catch(...){consoleLog("Could not save Config.json");}}
 static void load(){std::ifstream f(configPath);std::string s((std::istreambuf_iterator<char>(f)),{});std::regex opt(R"opt("([A-Za-z]+)"\s*:\s*(true|false|[0-9]+))opt");
 for(std::sregex_iterator i(s.begin(),s.end(),opt),end;i!=end;++i)advanced((*i)[1].str(),(*i)[2].str());
 std::smatch m;try{if(std::regex_search(s,m,std::regex(R"key("autosaveSeconds"\s*:\s*([0-9]+))key")))stability.interval=std::clamp(std::stoi(m[1]),1,600);if(std::regex_search(s,m,std::regex(R"key("world"\s*:\s*"([a-zA-Z0-9_-]{1,32})")key")))worldKey=m[1];if(std::regex_search(s,m,std::regex("\"port\"\\s*:\\s*([0-9]+)")))port=std::clamp(std::stoi(m[1]),1,65535);if(std::regex_search(s,m,std::regex("\"capacity\"\\s*:\\s*([0-9]+)")))capacity=std::clamp(std::stoi(m[1]),1,128);if(std::regex_search(s,m,std::regex("\"name\"\\s*:\\s*\"([^\"]*)\"")))name=m[1];}catch(...){}}
@@ -61,7 +61,34 @@ static void start(){if(host)return;try{int t=std::stoi(get(intervalBox));if(t<1|
      auto dir=edw::database::world(std::filesystem::path(configPath).parent_path(),worldKey);
      consoleLog("Cuentas: "+stability.accounts.string());consoleLog("Mundo: "+dir.string());
      consoleLog(std::filesystem::exists(dir/"terrain.edw")?"Cargando terreno":"Generando mundo nuevo");
-     opened=stability.world.open(dir,name);
+     namespace packs=edw::packs;
+     auto base=std::filesystem::path(configPath).parent_path();
+     packs::setup(base,true);
+     packs::defaults(base/"server.properties",
+        "# EDW - restart to apply. Config.json controls port, players and combat.\n"
+        "motd=Eternal Darkness World\nwhite-list=false\nplayer-idle-timeout=0\nallow-external-shaders=false\nallow-external-textures=false\n");
+     packs::defaults(dir/"world.properties","# Seed applies only on creation. 0 = random\nlevel-seed=0\nspawn-protection=8\n");
+     for(auto role:{"Allowed","Banned","Admins","Builders","Players"})std::filesystem::create_directories(stability.access/role);
+     packs::defaults(stability.access/"README.txt","Use the UUID from Players. Create empty files named by UUID without extension in Allowed, Banned or Builders. Banned overrides Admins. Reconnect to apply.\n");
+     auto props=packs::read(base/"server.properties"),rules=packs::read(dir/"world.properties");
+     auto plugins=packs::collect(base/"Plugins");
+     stability.content=packs::resolve(base);
+     stability.content.externalShaders=props["allow-external-shaders"]=="true";
+     stability.content.externalTextures=props["allow-external-textures"]=="true";
+     stability.whitelist=props["white-list"]!="false";
+     stability.idleMinutes=packs::number(props["player-idle-timeout"],0,0,1440);
+     stability.protection=packs::number(rules["spawn-protection"],8,0,96);
+     stability.welcome=plugins.contains("welcome")?plugins["welcome"]:props["motd"];
+     stability.pluginMute=plugins["blockChat"]=="true";
+     opened=stability.world.open(dir,name,packs::number(rules["level-seed"],0,0,999999999));
+     if(opened){
+         auto marker=dir/"world.id";std::ifstream in(marker);std::string id;in>>id;in.close();
+         if(id.size()!=36||id.find_first_not_of("0123456789abcdef-")!=id.npos){
+             id=edw::accounts::newId();edw::accounts::replace(marker,id);
+         }
+         stability.worldId=id;
+         consoleLog("Server profiles / whitelist "+std::string(stability.whitelist?"ON":"OFF")+" / Chi "+std::to_string(stability.content.chi)+"%");
+     }
      if(opened){
          consoleLog("Cargando modelos base y simulacion");
          models.clear();
@@ -81,7 +108,7 @@ static void start(){if(host)return;try{int t=std::stoi(get(intervalBox));if(t<1|
  consoleLog("World: "+worldKey);save();lastSample=GetTickCount64();lastRx=lastTx=0;EnableWindow(startBtn,FALSE);EnableWindow(stopBtn,TRUE);for(HWND h:{portBox,capacityBox,nameBox,worldBox,intervalBox})EnableWindow(h,FALSE);consoleLog("Server started on 127.0.0.1:"+std::to_string(port));}
 static void tick(){if(!host)return;ENetEvent e{};for(int i=0;i<256;++i){int rc=enet_host_service(host,&e,0);if(rc<0){consoleLog("Network error");stop();return;}if(!rc)break;stability.event(host,e,consoleLog);}stability.tick(host,consoleLog);auto now=GetTickCount64();if(now-lastSample<1000)return;double dt=(now-lastSample)/1000.0;unsigned rx=host->totalReceivedData,tx=host->totalSentData;std::ostringstream s;s<<"ONLINE   |   "<<host->connectedPeers<<" / "<<capacity<<" players   |   RX "<<(unsigned)((rx-lastRx)/dt)<<" B/s   TX "<<(unsigned)((tx-lastTx)/dt)<<" B/s";SetWindowTextA(statusBox,s.str().c_str());lastSample=now;lastRx=rx;lastTx=tx;int selected=(int)SendMessageA(players,LB_GETCURSEL,0,0);unsigned old=selected>=0&&selected<(int)ids.size()?ids[selected]:~0u;ids.clear();SendMessageA(players,LB_RESETCONTENT,0,0);for(unsigned i=0;i<host->peerCount;++i){auto& p=host->peers[i];if(p.state!=ENET_PEER_STATE_CONNECTED)continue;std::ostringstream row;row<<stability.display(i)<<"  #"<<i<<"  S"<<stability.at(i).id<<(stability.at(i).ready?"":" HANDSHAKE")<<(stability.at(i).warned?" WARNING":"")<<"     RTT "<<p.roundTripTime<<" ms     Loss "<<(100.0*p.packetLoss/ENET_PEER_PACKET_LOSS_SCALE)<<"%";SendMessageW(players,LB_ADDSTRING,0,(LPARAM)wide(row.str()).c_str());if(i==old)SendMessageA(players,LB_SETCURSEL,ids.size(),0);ids.push_back(i);}}
 static HWND control(const char* cls,const char* text,DWORD style,int x,int y,int w,int h,int id=0){HWND v=CreateWindowExW(0,wide(cls).c_str(),wide(text).c_str(),WS_CHILD|WS_VISIBLE|style,x,y,w,h,window,(HMENU)(INT_PTR)id,GetModuleHandleA(nullptr),nullptr);SendMessageA(v,WM_SETFONT,(WPARAM)font,TRUE);return v;}
-static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){switch(msg){case WM_CREATE:window=h;font=CreateFontA(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");bg=CreateSolidBrush(RGB(17,23,33));field=CreateSolidBrush(RGB(30,41,56));control("STATIC","ETERNAL NETWORK ENGINE FOR EDW  |  0.1.3",0,20,15,720,30);control("STATIC","Server name",0,20,58,230,22);control("STATIC","UDP port",0,300,58,100,22);control("STATIC","Capacity",0,430,58,100,22);nameBox=control("EDIT",name.c_str(),WS_BORDER|ES_AUTOHSCROLL,20,82,260,30);portBox=control("EDIT",std::to_string(port).c_str(),WS_BORDER|ES_NUMBER,300,82,110,30);capacityBox=control("EDIT",std::to_string(capacity).c_str(),WS_BORDER|ES_NUMBER,430,82,100,30);control("STATIC","World ID",0,550,58,180,22);worldBox=control("EDIT",worldKey.c_str(),WS_BORDER|ES_AUTOHSCROLL,550,82,185,30);startBtn=control("BUTTON","Start",0,20,125,110,32,1);stopBtn=control("BUTTON","Stop",0,140,125,110,32,2);control("BUTTON","Restart",0,260,125,110,32,3);control("BUTTON","Kick selected",0,380,125,150,32,4);statusBox=control("STATIC","OFFLINE",0,20,175,720,28);control("STATIC","Connected players",0,20,215,720,25);players=control("LISTBOX","",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,20,245,720,104);control("STATIC","Consola   /help",0,20,355,720,25);logBox=control("EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,20,380,720,166);control("STATIC","Autosave (s)",0,550,132,100,22);
+static LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){switch(msg){case WM_CREATE:window=h;font=CreateFontA(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");bg=CreateSolidBrush(RGB(17,23,33));field=CreateSolidBrush(RGB(30,41,56));control("STATIC","ETERNAL NETWORK ENGINE FOR EDW  |  0.1.4",0,20,15,720,30);control("STATIC","Server name",0,20,58,230,22);control("STATIC","UDP port",0,300,58,100,22);control("STATIC","Capacity",0,430,58,100,22);nameBox=control("EDIT",name.c_str(),WS_BORDER|ES_AUTOHSCROLL,20,82,260,30);portBox=control("EDIT",std::to_string(port).c_str(),WS_BORDER|ES_NUMBER,300,82,110,30);capacityBox=control("EDIT",std::to_string(capacity).c_str(),WS_BORDER|ES_NUMBER,430,82,100,30);control("STATIC","World ID",0,550,58,180,22);worldBox=control("EDIT",worldKey.c_str(),WS_BORDER|ES_AUTOHSCROLL,550,82,185,30);startBtn=control("BUTTON","Start",0,20,125,110,32,1);stopBtn=control("BUTTON","Stop",0,140,125,110,32,2);control("BUTTON","Restart",0,260,125,110,32,3);control("BUTTON","Kick selected",0,380,125,150,32,4);statusBox=control("STATIC","OFFLINE",0,20,175,720,28);control("STATIC","Connected players",0,20,215,720,25);players=control("LISTBOX","",WS_BORDER|WS_VSCROLL|LBS_NOTIFY,20,245,720,104);control("STATIC","Consola   /help",0,20,355,720,25);logBox=control("EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,20,380,720,166);control("STATIC","Autosave (s)",0,550,132,100,22);
 intervalBox=control("EDIT",std::to_string(stability.interval).c_str(),WS_BORDER|ES_NUMBER,650,125,85,30);
 consoleBox=control("EDIT","",WS_BORDER|ES_AUTOHSCROLL,20,556,575,32,9);
 control("BUTTON","Ejecutar",0,605,556,135,32,5);

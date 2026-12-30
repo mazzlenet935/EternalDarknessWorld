@@ -26,6 +26,10 @@ static void startSession(const accounts::Identity& r,const proof::Key& key){
     if(!onlineGame.useKey(key))throw std::runtime_error("Busy");
     activeIdentity=r;switchProfile(r.login);
 }
+static void resumeLast()try{
+    proof::Key key;
+    if(auto r=accounts::latest(sessionsPath(),registryPath(),key))startSession(r,key);
+}catch(...){onlineGame.logout();activeIdentity={};user.clear();}
 static bool askKey(HWND hwnd,const std::string& login,proof::Key& key,bool confirm){
     LibraryPrompt pass{confirm?L"Nueva clave | 8 caracteres como minimo":L"Clave actual",L"",false,true};
     if(!promptDialog(hwnd,pass))return false;
@@ -67,9 +71,7 @@ static void authenticate(HWND hwnd,bool create,bool change=false){
         MessageBoxW(hwnd,create||change?L"Usuario ocupado o cuenta modificada.":L"Usuario o clave incorrectos.",L"Cuenta",MB_ICONWARNING);return;
     }
     startSession(r,key);
-    if(MessageBoxW(hwnd,L"Recordar esta sesion durante 30 dias para este usuario de Windows?",L"Cuenta",MB_YESNO|MB_DEFBUTTON2)==IDYES)
-        accounts::remember(sessionsPath(),r,key);
-    else std::filesystem::remove(sessionsPath()/(r.uuid+".session"));
+    accounts::remember(sessionsPath(),r,key);
 }
 static void chooseSession(HWND hwnd,bool forget){
     std::vector<accounts::Identity> saved;
@@ -93,7 +95,7 @@ static void chooseSession(HWND hwnd,bool forget){
     auto path=dir/(saved[pick-1].uuid+".session");
     if(forget){std::filesystem::remove(path);return;}
     proof::Key key;auto r=accounts::restore(path,registryPath(),key);
-    if(r)startSession(r,key);
+    if(r){startSession(r,key);accounts::remember(dir,r,key);}
 }
 static void accountAction(HWND hwnd,int i)try{
     if(i==5&&activeIdentity){

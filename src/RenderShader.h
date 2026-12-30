@@ -1,12 +1,12 @@
 #pragma once
 namespace edw::render {
 inline constexpr const char* shader=R"(
-cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; };
+cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
 P VS(V v) {P o; o.p=v.ui>0.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=v.c; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
+o.c=v.ui>0.5?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.
@@ -192,6 +192,12 @@ float4 PS(P p):SV_TARGET {
     float detail=pixelNoise(floor(p.world.xz*36+p.world.y*12));
     float fade=1.0-saturate(max(length(ddx(uv)),length(ddy(uv)))-.5);
     color*=.84+.24*n+.10*detail*fade;
+    if(packTint.w>0.5){
+      uint2 xy=(uint2)(frac(p.world.xz)*8.0);
+      uint bits=tiles[xy.y/4][xy.y%4];
+      float value=float((bits>>(4*xy.x))&15u)/15.0;
+      color*=lerp(1.0,.5+value,fade);
+    }
   }else if(p.mat>0.5){
     int code=(int)p.mat-1;
     int id=code/8;if(id==8)alpha=.30;else if(id==9)alpha=.56;else if(id==25)alpha=.70; int face=code-id*8; int axis=face/2; int side=face-axis*2;

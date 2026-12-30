@@ -73,6 +73,7 @@
 #include "RenderShader.h"
 #include "AdaptiveMesh.h"
 #include "RenderSettings.h"
+#include "ClientConfig.h"
 #include "Blueprints.h"
 #include "Tailoring.h"
 #include <type_traits>
@@ -131,7 +132,7 @@ public:
         D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};nullView.Format=DXGI_FORMAT_R8G8B8A8_UNORM;nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;nullView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;nullView.Texture2DArray.MipLevels=1;nullView.Texture2DArray.ArraySize=9;device->CreateShaderResourceView(nullptr,&nullView,rpgHeap->GetCPUDescriptorHandleForHeapStart());
         auto previewHandle=rpgHeap->GetCPUDescriptorHandleForHeapStart();previewHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;nullView.Texture2D.MipLevels=1;device->CreateShaderResourceView(nullptr,&nullView,previewHandle);
-        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=20;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_VERTEX;
+        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=32;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
         D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=2;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         param[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;param[1].DescriptorTable={1,&range};param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
@@ -232,17 +233,23 @@ public:
         auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
         const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
-        struct Constants{XMFLOAT4X4 vp;float eye[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;
-        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,20,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
+        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;
+        for(int j=0;j<3;++j)c.tint[j]=packs::active.light[j]*.01f;
+        if(packs::active.tile.size()==64){
+            c.tint[3]=1;
+            for(int j=0;j<64;++j){char digit=packs::active.tile[j];
+                c.tile[j/8]|=uint32_t(digit<='9'?digit-'0':digit-'a'+10)<<((j%8)*4);}
+        }
+        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,32,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
         D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);if(backgroundCount){
             if(studio&&eal::studio()){
                 auto r=dock::layout.get(dock::Viewport);
                 D3D12_RECT area{LONG(w*r.x/1366),LONG(h*(r.y+26)/744),LONG(w*(r.x+r.w)/1366),LONG(h*(r.y+r.h-32)/744)};
                 list->RSSetScissorRects(1,&area);
             }
-            Constants bg{};XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
-            list->SetGraphicsRoot32BitConstants(0,20,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
-            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,20,&c,0);
+            Constants bg=c;XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
+            list->SetGraphicsRoot32BitConstants(0,32,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,32,&c,0);
         }
         if(studio){
             auto r=dock::layout.get(dock::Viewport);
@@ -2118,7 +2125,7 @@ static void drawRenderPanel(std::vector<Vertex>& v,float aspect){
  rect(v,.12f,y-.012f,.085f,.106f,menuLight(bg,.12f,y-.012f,.085f,.106f));rect(v,.535f,y-.012f,.085f,.106f,menuLight(bg,.535f,y-.012f,.085f,.106f));text(v,"-",.15f,y-.041f,.012f,aspect,mint);text(v,"+",.56f,y-.041f,.012f,aspect,mint);text(v,val[i].c_str(),.23f,y-.043f,.008f,aspect,white);}
  rect(v,-.36f,-.68f,.72f,.10f,menuLight(edge,-.36f,-.68f,.72f,.10f));centered(v,"VOLVER",-.706f,.010f,aspect,mint);
 }
-static void persistRenderOptions(){if(!renderOptionsFile.empty()){std::ofstream out(renderOptionsFile);renderOptions.save(out);}}
+static void persistRenderOptions(){if(!renderOptionsFile.empty()){try{std::filesystem::create_directories(renderOptionsFile.parent_path());accounts::replace(renderOptionsFile,clientConfig::save(renderOptions));}catch(...){OutputDebugStringA("EDW: edw-client.toml write failed");}}}
 static void capture(HWND hwnd,bool on);
 using ECCCommand=std::function<void(HWND)>;
 struct Hit{float x,y,w,h;ECCCommand run;int owner=-1;std::function<void(int)> applyColor{};
@@ -2697,8 +2704,11 @@ static void statusList(std::vector<Vertex>& v,const status::State& st,float x,fl
 static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog,bool account=false,size_t body=0,float aspect=1){
     static World portrait;static AvatarCache cache;portrait.player={0,0,0};portrait.facing=account?0.f:3.14159265f;
     static std::vector<Vertex> mesh;mesh.clear();
-    auto appearanceCopy=look;if(account)appearanceCopy.body=body;
-    renderAvatar(mesh,portrait,false,catalog,appearanceCopy,identityLook,cache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,&playerExtra);
+    auto appearanceCopy=look;
+    if(account){appearanceCopy.body=body;appearanceCopy.cloth=0;}
+    auto portraitIdentity=identityLook;
+    if(account)portraitIdentity.part.fill(0);
+    renderAvatar(mesh,portrait,false,catalog,appearanceCopy,portraitIdentity,cache,true,nullptr,0,nullptr,adventure::Empty,adventure::Empty,true,account?nullptr:&playerExtra);
     if(mesh.empty())return;float minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;for(auto& p:mesh){minX=std::min(minX,p.x);maxX=std::max(maxX,p.x);minY=std::min(minY,p.y);maxY=std::max(maxY,p.y);}
     float scale=std::min(142.f/std::max(.01f,maxX-minX),115.f/std::max(.01f,maxY-minY));static std::vector<size_t> order;order.clear();for(size_t i=0;i+2<mesh.size();i+=3)order.push_back(i);
     std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
@@ -3386,7 +3396,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         }return 0;
     }if(captured&&focused&&mode==Mode::Playing){
         RECT r;GetClientRect(hwnd,&r);int cx=r.right/2,cy=r.bottom/2;int dx=GET_X_LPARAM(lp)-cx,dy=GET_Y_LPARAM(lp)-cy;
-        if(dx||dy){ruptureTime=0;ruptureManual=.12f;yaw+=dx*.003f;pitch=std::clamp(pitch+dy*.0025f,-.75f,1.1f);POINT c{cx,cy};ClientToScreen(hwnd,&c);SetCursorPos(c.x,c.y);}
+        if(dx||dy){ruptureTime=0;ruptureManual=.12f;yaw+=dx*.003f*(clientConfig::sensitivity*.01f);pitch=std::clamp(pitch+dy*.0025f*(clientConfig::sensitivity*.01f),-.75f,1.1f);POINT c{cx,cy};ClientToScreen(hwnd,&c);SetCursorPos(c.x,c.y);}
     }return 0;
     case WM_DESTROY:studioAudio::stop();libraryAudio.stop();capture(hwnd,false);PostQuitMessage(0);return 0;
     default:return DefWindowProcW(hwnd,msg,wp,lp);
@@ -4605,17 +4615,37 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{
-        commands::smoothCommands=true;
-        WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
-        RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.3 Multiplayer Core",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
-        if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
         if(!pathLength||pathLength>=32768)throw std::runtime_error("Could not locate game executable");
         auto gameDirectory=std::filesystem::path(exePath).parent_path();
-        appearanceFile=gameDirectory/L"character.edw";renderOptionsFile=gameDirectory/L"render.edw";{std::ifstream in(renderOptionsFile);renderOptions.load(in);}
-
+        appearanceFile=gameDirectory/L"character.edw";
+        renderOptionsFile=gameDirectory/L"config"/L"edw-client.toml";
+        try{
+            auto startup=renderOptionsFile.parent_path()/"edw.toml";
+            if(!std::filesystem::exists(startup)){
+                std::filesystem::create_directories(startup.parent_path());
+                accounts::replace(startup,"[window]\nwidth = 1280\nheight = 720\nmaximized = false\n");
+            }
+            std::ifstream ini(startup);auto window=clientConfig::parse(ini,"window");
+            width=packs::number(window["width"],1280,800,3840);
+            height=packs::number(window["height"],720,540,2160);
+            if(window["maximized"]=="true")show=SW_SHOWMAXIMIZED;
+            std::ifstream input(renderOptionsFile);
+            if(input)clientConfig::load(input,renderOptions);
+            else{
+                auto legacy=gameDirectory/"render.edw";
+                std::ifstream old(legacy);bool migrate=renderOptions.load(old);old.close();
+                persistRenderOptions();
+                if(migrate&&std::filesystem::exists(renderOptionsFile)&&!std::filesystem::exists(gameDirectory/"render.edw.bak"))
+                    std::filesystem::rename(legacy,gameDirectory/"render.edw.bak");
+            }
+        }catch(...){OutputDebugStringA("EDW: config unavailable");}
+        commands::smoothCommands=true;
+        WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
+        RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.4 Server Profiles",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
         assetLibrary.rememberBank(*identityCatalog);
         original::append(*identityCatalog);
@@ -4641,7 +4671,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         atelier::models=&catalog;
         DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);
         bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");
-        titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);
+        titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);titleScreen::resumeLast();
         std::vector<Vertex> v;v.reserve(200000);
         using Clock=std::chrono::steady_clock;
         bool running=true;MSG msg{};
@@ -4700,6 +4730,38 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     continue;
                 }
             }
+            // Keep the profile and all local overrides out of the server save.
+            struct RestoreProfile {
+                creator::Snapshot original;
+                std::filesystem::path path;
+                bool online;
+                ~RestoreProfile(){
+                    packs::active={};
+                    if(online){
+                        look=original.look;identityLook=original.identity;playerExtra=std::move(original.extra);
+                        appearanceFile=path;playerAvatarCache={};
+                    }
+                }
+            } restoreProfile{{look,identityLook,playerExtra},appearanceFile,network};
+            try{
+                auto personal=gameDirectory/L"Profiles"/(titleScreen::user.empty()?std::string("Guest"):titleScreen::activeIdentity.uuid);
+                packs::setup(personal,false);
+                packs::active=packs::resolve(personal,network?&onlineGame.content:nullptr);
+                if(network){
+                    dir/=onlineGame.scope.empty()?"legacy-"+std::to_string(onlineGame.seed()):onlineGame.scope;
+                    std::filesystem::create_directories(dir);
+                    appearanceFile=dir/L"character.edw";
+                    look.cloth=0;identityLook.part.fill(0);playerExtra={};
+                    creator::Snapshot loaded;std::istringstream model(onlineGame.dress);
+                    if(!onlineGame.dress.empty()&&creator::readModel(model,loaded,*identityCatalog)){
+                        auto body=look.body;look=loaded.look;look.body=body;
+                        identityLook=loaded.identity;playerExtra=std::move(loaded.extra);
+                    }
+                    playerAvatarCache={};
+                }
+            }catch(...){
+                onlineGame.command("leave");MessageBoxW(hwnd,L"No se pudo preparar la carpeta del perfil.",L"EDW",MB_ICONWARNING);continue;
+            }
             loading(.25f,"PREPARANDO TERRENO");
             ++worldEpoch;stamp.reset();customNPCs.clear();buildingSite={};selectedPlan=aimedPlan=-1;planPreview.reset();planPlace=false;
             architect=architecture::Editor{};playerCamp=camp::Camp{};bag=adventure::Bag{};playerRpg=rpg::Progression{};
@@ -4714,6 +4776,21 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             atelier::placed=false;atelier::relocate=true;atelier::resetUndo();
             atelier::file=dir/L"tailoring.edw";sewing=tailor::Inventory{};
             {std::ifstream input(atelier::file);if(!sewing.read(input))sewing.start();}
+            if(network&&!onlineGame.scope.empty()){
+                sewing.worn.fill(-1);
+                auto& data=onlineGame.sewn;
+                for(size_t i=0;i+tailor::N+2<=data.size();i+=tailor::N+2){
+                    tailor::Piece piece;piece.shape=(unsigned char)data[i];piece.easeCm=(unsigned char)data[i+1];
+                    std::memcpy(piece.cells.data(),data.data()+i+2,tailor::N);
+                    if(!piece.area()||piece.shape>=tailor::Shapes)continue;
+                    size_t j=0;
+                    for(;j<sewing.stock.size();++j){
+                        auto& p=sewing.stock[j];if(p.shape==piece.shape&&p.easeCm==piece.easeCm&&p.cells==piece.cells)break;
+                    }
+                    if(j==sewing.stock.size()&&j<tailor::limit)sewing.stock.push_back(piece);
+                    if(j<sewing.stock.size())sewing.worn[piece.shape]=int(j);
+                }
+            }
             chatHistory={};auto chatFile=dir/L"chat.edw";{std::ifstream in(chatFile);if(in)chatHistory.load(in);}
             World world(true,true);auto& terrain=*world.terrain;
             auto worldFile=dir/L"world-surface.edw";
@@ -4769,7 +4846,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         }
         activeWorld=&world;loading(.46f,"CARGANDO PERSONAJE E INVENTARIO");
         playerRpg.sync(terrain.xp);
-        auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen,st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
+        auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen*(packs::active.chi*.01f),st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
         applyRpg();
         terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();if(!network||onlineGame.inventory().empty())for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
         auto defeatMob=[&](size_t id){auto& m=terrain.mobs[id];
@@ -4808,7 +4885,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running||!onlineGame.receivedMobs||!onlineGame.ready()){
                 onlineGame.command("leave");
-                if(running)MessageBoxW(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.3.",L"EDW",MB_ICONWARNING);
+                if(running)MessageBoxW(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.4.",L"EDW",MB_ICONWARNING);
                 continue;
             }
         }
@@ -5154,7 +5231,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 };
                 while(accumulator>=1.f/120){
                     float beforeFall=terrain.health;
-                    auto stats=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(stats.chiMax,stats.staminaMax,stats.chiRegen*playerStatus.chiRegen(),stats.staminaRegen*playerStatus.staminaRegen());
+                    auto stats=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(stats.chiMax,stats.staminaMax,stats.chiRegen*(packs::active.chi*.01f)*playerStatus.chiRegen(),stats.staminaRegen*playerStatus.staminaRegen());
                     float move=playerStatus.movement();bool act=playerStatus.canAct(),mobil=playerStatus.canMove();
                     bool leftAllowed=leftItem==adventure::Magic?playerStatus.canSkill():playerStatus.canAttack(),rightAllowed=item==adventure::Magic?playerStatus.canSkill():playerStatus.canAttack();
                     if(!act){guarding=false;cancelHands();world.vx=world.vz=0;world.evasion=fluid::Evasion::None;world.actionTime=0;}

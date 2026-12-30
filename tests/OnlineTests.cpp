@@ -49,6 +49,21 @@ int main(){
     auto path=tmp/"Sessions"/(original.uuid+".session");
     remember(path.parent_path(),original,stored);
     if(restore(path,relay.accounts,reopened).uuid!=original.uuid||!a.useKey(reopened))return 33;
+    proof::Key alt;
+    if(!alt.open("bravo","testing-bravo"))return 57;
+    remember(path.parent_path(),second,alt);
+    if(latest(path.parent_path(),relay.accounts,reopened).uuid!=second.uuid)return 58;
+    std::filesystem::remove(path.parent_path()/(second.uuid+".session"));
+    if(latest(path.parent_path(),relay.accounts,reopened).uuid!=original.uuid)return 59;
+    relay.whitelist=true;
+    if(relay.allowed(second.uuid))return 60;
+    std::filesystem::create_directories(relay.access/"Allowed"/second.uuid);
+    if(!relay.allowed(second.uuid))return 61;
+    std::filesystem::create_directories(relay.access/"Banned"/second.uuid);
+    if(relay.allowed(second.uuid))return 62;
+    std::filesystem::remove(relay.access/"Banned"/second.uuid);
+    relay.whitelist=false;
+    relay.worldId=original.uuid;relay.content.chi=145;
     // Migrate a 0.0.106 save and admin flag once, including revocation.
     auto legacy=tmp/"Server"/"Worlds"/"legacy";
     auto perms=tmp/"Server"/"Permissions"/"legacy";
@@ -76,6 +91,7 @@ int main(){
     if(a.command("join","localhost:65536")!="DIRECCION NO VALIDA")return 3;
     a.command("join",address);b.command("join",address);
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 4;
+    if(a.content.chi!=145||b.scope!=original.uuid)return 63;
     if(a.players().begin()->second.pose.x!=9||b.players().begin()->second.pose.x!=1)return 5;
     if(!pump([&]{return a.receivedMobs&&b.receivedMobs&&a.mobs[0][4]>0;}))return 38;
     pb.x=2.5f;
@@ -155,6 +171,7 @@ int main(){
     a.identify("Renamed");
     a.command("join",address);
     if(!pump([&]{return a.status()=="ONLINE / Test / 1 DE 8";}))return 11;
+    if(a.dress!=model||a.sewn!=garment)return 64;
     if(a.terrainEdits().size()!=1||a.seed()!=seed||a.terrainEdits()[0][2]!=3)return 17;
     if(!a.admin()||a.inventory()!=data||a.position()[0]!=1||a.position()[2]!=3)return 28;
     fake.login("renamed_user","new-password");fake.identify("OtherTag");fake.command("join",address);

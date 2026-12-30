@@ -2,6 +2,7 @@
 #include "AccountCore.h"
 #include <wincrypt.h>
 #include <ctime>
+#include <algorithm>
 #include <cstring>
 namespace edw::accounts {
 inline void remember(const fs::path& dir,const Identity& r,const proof::Key& key){
@@ -15,6 +16,7 @@ inline void remember(const fs::path& dir,const Identity& r,const proof::Key& key
     std::string data(reinterpret_cast<char*>(sealed.pbData),sealed.cbData);
     LocalFree(sealed.pbData);
     replace(dir/(r.uuid+".session"),data);
+    replace(dir/"last.txt",r.uuid);
 }
 inline Identity restore(const fs::path& path,const fs::path& db,proof::Key& key){
     key.clear();
@@ -36,5 +38,19 @@ inline Identity restore(const fs::path& path,const fs::path& db,proof::Key& key)
     auto r=Registry(db).find(key.user,proof::hex(key.pub));
     if(!r||path.filename()!=fs::path(r.uuid+".session")){key.clear();return {};}
     return r;
+}
+
+inline Identity latest(const fs::path& dir,const fs::path& db,proof::Key& key){
+    key.clear();
+    if(!fs::is_directory(dir))return {};
+    std::string last;std::ifstream(dir/"last.txt")>>last;
+    std::vector<fs::path> files;
+    for(auto& e:fs::directory_iterator(dir))if(e.path().extension()==".session"&&e.is_regular_file())files.push_back(e.path());
+    std::sort(files.begin(),files.end(),[&](auto& a,auto& b){
+        bool x=a.stem()==last,y=b.stem()==last;
+        return x!=y?x:fs::last_write_time(a)>fs::last_write_time(b);
+    });
+    for(auto& f:files)try{if(auto r=restore(f,db,key))return r;}catch(...){key.clear();}
+    return {};
 }
 }

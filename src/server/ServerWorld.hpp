@@ -48,7 +48,7 @@ public:
 #endif
         file.clear();edits.clear();
     }
-    bool open(const std::filesystem::path& dir,const std::string& name)try{
+    bool open(const std::filesystem::path& dir,const std::string& name,uint32_t initialSeed=0)try{
         close();title=name.substr(0,36);
         std::filesystem::create_directories(dir);
 #ifdef _WIN32
@@ -56,7 +56,7 @@ public:
         if(lock==INVALID_HANDLE_VALUE)return false;
 #endif
         file=dir/"terrain.edw";
-        if(!std::filesystem::exists(file)){seed=std::random_device{}();return persist();}
+        if(!std::filesystem::exists(file)){seed=initialSeed?initialSeed:std::random_device{}();return persist();}
         std::ifstream in(file);
         std::string magic;size_t n;
         if(!(in>>magic>>seed>>n)||magic!="ENE_WORLD_1"||n>Edit::limit)return false;

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <map>
 #include "RemoteState.h"
+#include "ContentPacks.h"
 #include "WorldJournal.h"
 #include <deque>
 #include <array>
@@ -47,6 +48,8 @@ class Game : public RemoteState {
     unsigned limit=0;
     WorldJournal<TerrainEdit> edits;
 public:
+    packs::Profile content;
+    std::string scope,dress,sewn;
     std::array<std::array<float,10>,6> mobs{};
     bool receivedMobs=false;
     std::deque<std::pair<int,float>> hits;
