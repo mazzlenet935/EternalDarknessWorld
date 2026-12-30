@@ -4683,7 +4683,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.10 Spatial Controls",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.11 Dual Charge",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
         assetLibrary.rememberBank(*identityCatalog);
@@ -4893,7 +4893,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         playerRpg.sync(terrain.xp);
         auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen*(packs::active.chi*.01f),st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
         applyRpg();
-        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;injuries={};bool liftPressed=false;int throwButton=0;float throwHold=0;atelier::liftId=0;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();if(!network||onlineGame.inventory().empty())for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}atelier::rebuild(terrain);applyRpg();
+        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;injuries={};bool liftPressed=false;fluid::ProjectileCharge throwCharge;atelier::liftId=0;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();if(!network||onlineGame.inventory().empty())for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}atelier::rebuild(terrain);applyRpg();
         auto defeatMob=[&](size_t id){auto& m=terrain.mobs[id];
                     if(m.hp<=0){m.statuses.clear();terrain.xp+=2;drops.push_back({items::Yen,m.kind==3?12:4,{m.x+.15f,m.y+.3f,m.z},0,1.2f});if(m.kind==3){int loot[]={210,207,206,202,230,229,218,225};int pick=int(combatRandom.next()*8);drops.push_back({loot[std::clamp(pick,0,7)],1,{m.x-.25f,m.y+.35f,m.z},0,1.2f});}drops.push_back({adventure::Berries,1,{m.x,m.y+.3f,m.z},0,1.2f});
                         auto it=customNPCs.find(id);if(it==customNPCs.end())return;const auto& profile=it->second.second;auto dropGear=[&](int item,int offset){float a=offset*2.39996f;drops.push_back({item,1,{m.x+.45f*std::cos(a),m.y+.35f,m.z+.45f*std::sin(a)},0,1.2f});};
@@ -4930,7 +4930,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running||!onlineGame.receivedMobs||!onlineGame.ready()){
                 onlineGame.command("leave");
-                if(running)gameNotice(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.10.",L"EDW",MB_ICONWARNING);
+                if(running)gameNotice(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.11.",L"EDW",MB_ICONWARNING);
                 continue;
             }
         }
@@ -4965,7 +4965,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         std::string sentStyle,sentFabric;
         std::vector<fluid::MagicBolt> remoteBolts;
         auto respawn=[&](){
-            injuries={};atelier::liftId=0;throwButton=0;throwHold=0;for(auto& obj:drops)obj.lifted=false;
+            injuries={};atelier::liftId=0;throwCharge.reset();for(auto& obj:drops)obj.lifted=false;
             worldNotice=terrain.hunger<=0?"HAS MUERTO DE HAMBRE":"HAS MUERTO";noticeTime=3;
             terrain.health=bag.rpgItems.stats(playerRpg.stats()).healthMax;
             terrain.hunger=20;terrain.hazardTime=0;terrain.hazardType=voxel::Air;
@@ -5065,7 +5065,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(!atelier::commit(terrain,{}))gameNotice(hwnd,L"No se pudo reiniciar la sastreria.",L"EDW",MB_ICONWARNING);
                 ++worldEpoch;stamp.reset();customNPCs.clear();buildingSite={};selectedPlan=aimedPlan=-1;planPreview.reset();planPlace=false;renderPanel=false;architect=architecture::Editor{};playerCamp=camp::Camp{};
                 bag=adventure::Bag{};bag.rpgItems.init();bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;bag.syncStorage(terrain);playerRpg=rpg::Progression{};spiritual.reset();playerStatus.clear();playerGuard={};combatRandom={};guarding=false;meditateRequest=false;look=appearance::Appearance{};identityLook=identity::Selection{};playerExtra={};previousLook=look;previousIdentity=identityLook;history.clear();
-                reconcileRaceActors(terrain);npcVisuals.clear();drops.clear();throwButton=0;throwHold=0;injuries={};atelier::liftId=0;magicBolts.clear();pendingPlacement.reset();cancelHands();
+                reconcileRaceActors(terrain);npcVisuals.clear();drops.clear();throwCharge.reset();injuries={};atelier::liftId=0;magicBolts.clear();pendingPlacement.reset();cancelHands();
                 combatMode=spectator=inventoryOpen=mapOpen=commandOpen=false;campMenu=radialPage=campAction=0;commandLine.clear();commandPending.clear();chatHistory={};{std::ofstream out(chatFile);chatHistory.save(out);}worldEdit={};wandPick=0;previewParticles.clear();
                 brushMode=0;brushBuildSize=brushDestroySize=1;sphereBrush=false;precisionBrush={4,true};brushAnchor.reset();buildAnchor.reset();buildEvents.clear();buildSelected=-1;buildAction=0;enterBuildRequest=false;buildTool=architecture::Select;buildMaterial=voxel::Stone;buildLevel=0;buildGrid=4;
                 mineHeld=placeHeld=placeRequest=leftAimHeld=rightAimHeld=jumpRequest=magicRequest=slashRequest=rollRequest=dodgeRequest=interactRequest=eatRequest=dropRequest=toolToggle=microToggle=false;pendingDrop=0;
@@ -5176,7 +5176,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(terrain.creative)spiritual.reset();
             guarding=false;
             if(!focused||mode!=Mode::Playing||inventoryOpen||mapOpen||commandOpen||campMenu||radialPage||spectator){
-                atelier::liftId=0;liftPressed=false;throwButton=0;throwHold=0;
+                atelier::liftId=0;liftPressed=false;throwCharge.reset();
                 for(auto& obj:drops)if(obj.lifted){obj.lifted=false;obj.vx=obj.vy=obj.vz=0;}
             }
             atelier::aimed=-1;atelier::previewOn=false;

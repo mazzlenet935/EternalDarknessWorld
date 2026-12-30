@@ -220,7 +220,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    float distMoved=std::hypot(m.x-oldX,m.z-oldZ);m.gait+=distMoved/(chase?1.05f:.7f);m.motion+=(std::clamp(distMoved/(dt*std::max(.01f,speed)),0.f,1.f)*(speed>0)-m.motion)*std::min(1.f,dt*9);m.run+=(float(chase)-m.run)*std::min(1.f,dt*6);
  }
 }
-struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;float vx=0,vz=0;bool lifted=false,thrown=false;Vec previous{};};
+struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;float vx=0,vz=0;bool lifted=false,thrown=false;Vec previous{};float launchCharge=0;};
 inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p,float yaw,Bag* bag=nullptr){
  if(!classify(id).transferable()||id==items::Yen)return false;
  int64_t n=1;int loose=id;

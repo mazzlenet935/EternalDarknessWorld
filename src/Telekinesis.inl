@@ -6,7 +6,7 @@ auto origin=aimOrigin(world),dir=fluid::lookDirection(yaw,pitch);
 float force=(190.f+16.f*playerRpg.attributes[rpg::Strength]+10.f*playerRpg.attributes[rpg::Essence])*injuries.grip();
 if(hold&&!liftPressed){
     int j=psi::pick(terrain,drops,origin,dir);
-    if(j>=0){drops[j].lifted=true;drops[j].thrown=false;}
+    if(j>=0){throwCharge.reset();drops[j].lifted=true;drops[j].thrown=false;}
     else if(atelier::aimed>=0){
         for(auto& u:atelier::layout.items)if(u.id==atelier::targetId){
             atelier::liftId=u.id;atelier::ghost=u;break;
@@ -23,13 +23,7 @@ auto sustain=[&](float kg){
     return true;
 };
 for(auto& obj:drops)if(obj.lifted){
-    if(!throwButton){
-        throwButton=mouseDownLeft?1:mouseDownRight?2:0;
-        throwHold=0;
-    }
-    if(throwButton)throwHold+=d;
-    bool launch=(throwButton==1&&mouseUpLeft)||(throwButton==2&&mouseUpRight);
-    float charge=fluid::attackCharge(throwHold);
+    bool launch=throwCharge.update(d,mouseDownLeft,mouseUpLeft,mouseDownRight,mouseUpRight);
     cancelHands();
     world.leftAttack.cancel();world.rightAttack.cancel();
     leftAimHeld=rightAimHeld=false;leftAimPulse=rightAimPulse=0;
@@ -37,14 +31,18 @@ for(auto& obj:drops)if(obj.lifted){
     bool valid=psi::length(psi::diff(obj.p,origin))<=6.5f&&psi::clear(terrain,origin,obj.p)&&sustain(kg);
     if(!valid||launch){
         obj.lifted=false;obj.age=0;
-        // Kinetic energy scales with velocity squared.
-        float speed=valid&&launch?std::min(16.f,std::sqrt(force/kg))*std::sqrt(fluid::chargePower(charge)):0.f;
-        throwButton=0;throwHold=0;
+        float speed=valid&&launch?throwCharge.speed(std::min(16.f,std::sqrt(force/kg))):0.f;
+        obj.launchCharge=speed>0?throwCharge.total():0.f;
+        throwCharge.reset();
         obj.thrown=speed>0&&combatMode&&!network;
         obj.vx=dir.x*speed;obj.vy=dir.y*speed;obj.vz=dir.z*speed;
     }else{
         psi::pull(obj,terrain,psi::advance(origin,dir,2.55f),force,d);
-        worldNotice=throwButton?"TELEQUINESIS / "+std::to_string(int(100*charge))+"% / SUELTA PARA LANZAR":"LANZAR / "+gameControls::label(VK_LBUTTON)+" O "+gameControls::label(VK_RBUTTON);noticeTime=.15f;
+        auto percent=[](float value){return std::to_string(int(100*value))+"%";};
+        worldNotice=throwCharge.active()?
+            "IZQ "+percent(throwCharge.left.value())+" / DER "+percent(throwCharge.right.value())+" / TOTAL "+percent(throwCharge.total()):
+            "LANZAR / "+gameControls::label(VK_LBUTTON)+" + "+gameControls::label(VK_RBUTTON)+" / MAX 200%";
+        noticeTime=.15f;
     }
 }
 if(atelier::liftId){

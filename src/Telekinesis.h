@@ -40,7 +40,9 @@ inline Impact hit(adventure::Drop& obj,const voxel::Terrain& terrain){
             if(m.hp<=0||p.y<m.y-.1f||p.y>m.y+1.9f||std::hypot(p.x-m.x,p.z-m.z)>.42f)continue;
             float hardness=obj.id==adventure::Berries?.15f:adventure::gear(obj.id)?.38f:1.f;
             obj.thrown=false;obj.p=p;obj.vx=obj.vy=obj.vz=0;
-            return {i,std::min(12.f,.5f*mass(obj)*speed*speed*hardness*.065f),advance({},velocity,1/speed)};
+            // Keep the one-hand cap and give the second hand proportional headroom.
+            float limit=12.f*fluid::chargePower(std::max(1.f,obj.launchCharge))/fluid::chargePower(1.f);
+            return {i,std::min(limit,.5f*mass(obj)*speed*speed*hardness*.065f),advance({},velocity,1/speed)};
         }
     }
     return {};

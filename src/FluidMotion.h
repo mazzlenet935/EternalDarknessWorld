@@ -15,6 +15,30 @@ inline float actionSpeed(Evasion a,float p){
 }
 inline float attackCharge(float held){return std::clamp((held-.16f)/.72f,0.f,1.f);}
 inline float chargePower(float charge){return 1.f+1.2f*charge;}
+// Each hand contributes at most one full charge to a single projectile.
+// Releasing one hand banks its contribution until the final release.
+struct ProjectileCharge {
+    struct Hand {
+        bool held=false;
+        float seconds=0;
+        float value()const{return attackCharge(seconds);}
+        void update(float dt,bool press,bool release){
+            if(press)held=true;
+            if(held)seconds=std::min(1.f,seconds+dt);
+            if(release)held=false;
+        }
+    } left,right;
+    void reset(){*this=ProjectileCharge{};}
+    bool active()const{return left.held||right.held;}
+    float total()const{return left.value()+right.value();}
+    float speed(float base)const{return base*std::sqrt(chargePower(total()));}
+    bool update(float dt,bool pressL,bool releaseL,bool pressR,bool releaseR){
+        bool started=active()||pressL||pressR;
+        left.update(dt,pressL,releaseL);
+        right.update(dt,pressR,releaseR);
+        return started&&!active();
+    }
+};
 struct Attack{
     float time=-1,charge=0,heading=0,pitch=0,heldTime=0;
     bool impacted=false,charging=false,spell=false,previousHeld=false;

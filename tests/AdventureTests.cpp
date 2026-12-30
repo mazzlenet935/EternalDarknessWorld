@@ -7,6 +7,19 @@ using namespace edw::adventure;
 using namespace edw::voxel;
 int main(){
  {
+    fluid::ProjectileCharge shot;
+    if(shot.update(.9f,true,false,false,false)||shot.total()!=1.f)return 122;
+    float single=shot.speed(10.f);
+    if(shot.update(.52f,false,true,true,false)||std::abs(shot.total()-1.5f)>.001f)return 123;
+    if(shot.update(.5f,false,false,false,false)||shot.total()!=2.f)return 124;
+    if(!shot.update(.01f,false,false,false,true)||shot.speed(10.f)<=single)return 125;
+    shot.reset();
+    if(shot.active()||shot.total()!=0||shot.update(.01f,false,true,false,true))return 126;
+    if(!shot.update(.01f,true,true,false,false)||shot.speed(10.f)!=10.f)return 127;
+    shot.reset();
+    if(shot.update(1.f,true,false,true,false)||!shot.update(.01f,false,true,false,true)||shot.total()!=2.f)return 128;
+ }
+ {
     World stage(true,true);auto& floor=*stage.terrain;
     body::Injuries wounds;
     wounds.hurt(body::Legs,5,20);wounds.hurt(body::Arms,4,20);
