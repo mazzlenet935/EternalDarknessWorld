@@ -1,8 +1,40 @@
 #include "ProceduralMotion.h"
+#include "InventoryPlane.h"
+#include "CameraMotion.h"
 #include <iostream>
 using namespace edw;
 using namespace edw::procedural;
 int main(){
+    {
+        constexpr auto girl=locomotion(true),boy=locomotion(false);
+        static_assert(girl.walk==2&&girl.run==3&&girl.fly==5&&girl.sneak==8&&girl.sneaking==9);
+        static_assert(boy.walk==13&&boy.run==14&&boy.fly==16&&boy.sneak==18&&boy.sneaking==19);
+        World player(true);
+        int impulses=0;
+        for(int i=0;i<18;++i){
+            bool jump=player.prepareJump(i==0,true,1.f/120);
+            if(i==9&&player.takeoffBlend()<.99f)return 31;
+            if(jump){if(i<10||i>13)return 32;++impulses;}
+        }
+        if(impulses!=1)return 33;
+        player.grounded=false;
+        if(!player.prepareJump(true,true,1.f/120))return 34;
+        for(float aspect:{1.f,1.333f,1.778f,2.37f})for(float distance:{.02f,1.f,5.f,12.1f})
+        for(auto mode:{fluid::CameraMode::First,fluid::CameraMode::Behind,fluid::CameraMode::Front}){
+            fluid::CameraRig camera;camera.distance=distance;
+            auto view=camera.view(player,mode,1.6f,.61f);
+            spatial::Frame plane;
+            plane.setup(view.eye,view.target,aspect,.63707f,mode==fluid::CameraMode::First);
+            for(float x:{-.97f,0.f,.90f,.97f})for(float y:{-.97f,0.f,.91f,.97f}){
+                auto delta=blank::sub(plane.point(x,y),view.eye);
+                float z=plane.dot(delta,plane.forward)*plane.tanY;
+                float u=plane.dot(delta,plane.side)/(z*aspect),v=plane.dot(delta,plane.up)/z;
+                if(std::abs(u)>=1||std::abs(v)>=1)return 35;
+                auto mouse=plane.local(u,v);
+                if(std::abs(mouse.first-x)>.0001f||std::abs(mouse.second-y)>.0001f)return 36;
+            }
+        }
+    }
     World w(true);appearance::Appearance a;
     auto rest=solve(w,a);auto neutral=aimDirection(w);
     w.leftArm=1;w.rightArm=0;w.aimYaw=.37f;w.aimPitch=.43f;

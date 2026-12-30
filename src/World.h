@@ -19,7 +19,18 @@ struct World {
     static constexpr float Gravity=13.5f,JumpHeight=2.2f;
     bool airJumpUsed=false,jumpWasDown=false,jumpChain=false;
     float jumpOriginY=0;
-    void resetJump(){vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;vx=vz=0;evasion=fluid::Evasion::None;actionTime=actionCooldown=0;actionBlend=lowProfile=crouchBlend=landingBlend=0;feet={};leftAttack.cancel();rightAttack.cancel();magic=slash=0;}
+    static constexpr float prepDuration=.10f;
+    float windup=0;
+    float takeoffBlend()const{return windup>0?std::min(1.f,(prepDuration-windup)*16.f):0.f;}
+    bool prepareJump(bool pressed,bool allowed,float dt){
+        if(!allowed||flying||evading()){windup=0;return false;}
+        if(!grounded){windup=0;return pressed;}
+        if(pressed&&windup<=0)windup=prepDuration;
+        if(windup<=0)return false;
+        windup=std::max(0.f,windup-dt);
+        return windup<=0;
+    }
+    void resetJump(){windup=0;vy=0;grounded=true;airJumpUsed=jumpWasDown=jumpChain=false;vx=vz=0;evasion=fluid::Evasion::None;actionTime=actionCooldown=0;actionBlend=lowProfile=crouchBlend=landingBlend=0;feet={};leftAttack.cancel();rightAttack.cancel();magic=slash=0;}
     float gaitPhase{}, motionBlend{}, runBlend{}, airBlend{}, airTime{}, aimYaw{},aimPitch{},leftArm{},rightArm{},motionTime{};
     std::vector<Box> obstacles;
     std::unique_ptr<voxel::Terrain> terrain;

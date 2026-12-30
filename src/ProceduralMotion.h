@@ -126,19 +126,53 @@ inline void reachArm(lowpoly::Matrices& m,const appearance::Appearance& a,int up
 inline const identity::Motion* findMotion(const identity::Catalog* bank,const std::string& name,bool combat=false){
     if(bank)for(auto& m:bank->motions)if(m.name==name&&m.allowed(combat))return &m;return nullptr;
 }
+// One-based IDs match the ECC bank, independent of translated labels.
+struct Locomotion {int walk,run,fly,sneak,sneaking;};
+inline constexpr Locomotion locomotion(bool female){
+    return female?Locomotion{2,3,5,8,9}:Locomotion{13,14,16,18,19};
+}
+inline const identity::Motion* baseClip(const identity::Catalog* bank,int id,bool combat){
+    if(!bank||id<1||size_t(id)>bank->motions.size())return nullptr;
+    auto& clip=bank->motions[id-1];
+    return clip.allowed(combat)?&clip:nullptr;
+}
+inline float crouchWeight(const World& w){
+    return std::max(w.crouchBlend,w.takeoffBlend())*(1.f-w.airBlend);
+}
 inline float authoredWeight(const World& w){
     if(w.evasion==fluid::Evasion::Slide)return std::min(fluid::smooth(w.actionProgress()/.10f),fluid::smooth((1-w.actionProgress())/.12f));
-    return w.grounded&&!w.evading()?w.crouchBlend:0.f;
+    return w.grounded&&!w.evading()?crouchWeight(w):0.f;
 }
 inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr,const identity::Catalog* bank=nullptr){
     auto pose=gait(w);float authored=0;
     if(w.evasion==fluid::Evasion::Slide){
         if(auto* clip=findMotion(bank,"Running Slide",w.combatMode)){authored=authoredWeight(w);pose=blank::blend(pose,clip->sample(w.actionProgress()*(clip->length-.0001f)),authored);}
-    }else if(w.grounded&&!w.evading()&&w.crouchBlend>.001f){
-        std::string prefix=lowpoly::femaleBody(a.body)?"Default Girl ":"Default Boy ";
-        auto* idle=findMotion(bank,prefix+"sneak",w.combatMode);auto* walk=findMotion(bank,prefix+"sneaking",w.combatMode);
-        if(idle&&walk){authored=w.crouchBlend;auto crouch=blank::blend(idle->sample(0),walk->sample(w.gaitPhase*walk->length),w.motionBlend);
-            pose=blank::blend(pose,crouch,authored);}
+    }else if(bank&&!w.evading()){
+        auto ids=locomotion(lowpoly::femaleBody(a.body));
+        auto sample=[&](int id,bool stride){
+            auto c=baseClip(bank,id,w.combatMode);
+            return c?c->sample(stride?w.gaitPhase*c->length:w.motionTime):pose;
+        };
+        auto clips=sample(1,false);
+        float moving=w.motionBlend*(1-w.takeoffBlend());
+        if(moving>.001f){
+            auto cycle=sample(ids.walk,true);
+            if(w.runBlend>.001f)cycle=blank::blend(cycle,sample(ids.run,true),w.runBlend);
+            clips=blank::blend(clips,cycle,moving);
+        }
+        float crouch=crouchWeight(w);
+        if(crouch>.001f){
+            auto low=sample(ids.sneak,false);
+            if(moving>.001f)low=blank::blend(low,sample(ids.sneaking,true),moving);
+            clips=blank::blend(clips,low,crouch);
+        }
+        float air=w.flying?1.f:w.airBlend;
+        if(air>.001f)clips=blank::blend(clips,sample(ids.fly,false),air);
+        // Keep head tracking, contact IK and combat on top of the authored stride.
+        auto head=pose[8].rotation;
+        pose=blank::blend(pose,clips,.94f);
+        pose[8].rotation.x+=head.x*.94f;pose[8].rotation.y+=head.y*.94f;
+        authored=.70f+.30f*crouch;
     }
     auto m=zora::fittedPose(pose,a);
     if(w.grounded&&!w.flying&&!w.evading()){

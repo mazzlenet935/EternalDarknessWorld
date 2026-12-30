@@ -24,8 +24,21 @@ auto piece=[&](int slot,float y,const char* title){
         name=std::string(adventure::name(id))+" "+std::to_string(variant);
         if(n<16&&identityCatalog&&variant>0&&size_t(variant)<=identityCatalog->parts[n].size())
             name=identityCatalog->parts[n][variant-1].name;
-    }else if(slot==4&&look.hair)name="PEINADO "+std::to_string(look.hair);
-    rpgRect(v,46,y,438,68,navy);rpgRect(v,46,y,4,68,id?jade:thread);
+    }else{
+        if(slot==4&&look.hair)name="PEINADO "+std::to_string(look.hair);
+        if(identityCatalog)for(auto& layer:playerExtra.layers){
+            if(layer.face||!layer.choice||layer.slot>=identity::partSlots)continue;
+            if(layer.slot!=size_t(slot)&&!(slot==1&&layer.slot==3)&&!(slot==8&&layer.slot==9))continue;
+            auto& parts=identityCatalog->parts[layer.slot];
+            if(layer.choice<=parts.size()){name=parts[layer.choice-1].name;break;}
+        }
+        if(name=="LIBRE")for(auto pick:sewing.installedIds()){
+            constexpr int garmentSlot[]={0,1,8,1,2,-1};
+            int n=int(pick-tailor::Inventory::pickBase);
+            if(garmentSlot[n]==slot)name=std::string("SASTRERIA / ")+tailor::labels[n];
+        }
+    }
+    rpgRect(v,46,y,438,68,navy);rpgRect(v,46,y,4,68,name!="LIBRE"?jade:thread);
     item(id,55,y+3,64,62,3,slot);rpgHit(46,y,438,68,3,slot);
     rpgText(v,title,138,y+6,2.55f,aspect,jade);rpgValue(v,130,y+27,342,37,name,aspect);
 };
