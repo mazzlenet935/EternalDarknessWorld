@@ -1,5 +1,5 @@
 #pragma once
-#include <array>
+#include "../WorldJournal.h"
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -20,18 +20,15 @@ class ServerWorld {
 #ifdef _WIN32
     HANDLE lock=INVALID_HANDLE_VALUE;
 #endif
-    using Brush=std::array<float,4>;
-    std::vector<Brush> edits;
+    using Edit=edw::net::TerrainEdit;
+    edw::net::WorldJournal<Edit> edits;
     uint32_t seed=12345;
-    static bool valid(const Brush& b){
-        return b[0]>=-48&&b[0]<48&&b[2]>=-48&&b[2]<48&&b[1]>=-97&&b[1]<=6&&b[3]>=.5f&&b[3]<=3;
-    }
     bool persist(){
         if(file.empty())return true;
         auto tmp=file;tmp+=".tmp";
         std::ofstream out(tmp);
-        out<<"ENE_WORLD_1 "<<seed<<" "<<edits.size()<<"\n"<<std::setprecision(9);
-        for(auto& b:edits)out<<b[0]<<" "<<b[1]<<" "<<b[2]<<" "<<b[3]<<"\n";
+        out<<"ENE_WORLD_1 "<<seed<<" "<<edits.entries().size()<<"\n"<<std::setprecision(9);
+        for(auto& b:edits.entries())out<<b[0]<<" "<<b[1]<<" "<<b[2]<<" "<<b[3]<<"\n";
         out.close();if(!out)return false;
 #ifdef _WIN32
         return MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
@@ -40,7 +37,7 @@ class ServerWorld {
 #endif
     }
 public:
-    const auto& changes()const{return edits;}
+    const auto& changes()const{return edits.entries();}
     std::filesystem::path directory()const{return file.parent_path();}
     std::string title="Eternal Server";
     ~ServerWorld(){close();}
@@ -62,24 +59,24 @@ public:
         if(!std::filesystem::exists(file)){seed=std::random_device{}();return persist();}
         std::ifstream in(file);
         std::string magic;size_t n;
-        if(!(in>>magic>>seed>>n)||magic!="ENE_WORLD_1"||n>128)return false;
-        edits.resize(n);
-        for(auto& b:edits)if(!(in>>b[0]>>b[1]>>b[2]>>b[3])||!valid(b))return false;
+        if(!(in>>magic>>seed>>n)||magic!="ENE_WORLD_1"||n>Edit::limit)return false;
+        for(size_t i=0;i<n;++i){
+            Edit::Value b{};
+            if(!(in>>b[0]>>b[1]>>b[2]>>b[3])||!edits.commit(b,[]{return true;}))return false;
+        }
         return true;
     }catch(...){close();return false;}
     template<class Send> void snapshot(size_t capacity,Send send){
         send("WORLD "+std::to_string(seed)+" "+std::to_string(capacity)+" "+title);
-        for(auto& b:edits)send("DIG "+std::string(reinterpret_cast<const char*>(b.data()),16));
+        edits.replay(send);
         send("EDW/3 READY");
     }
     bool carve(const std::string& msg,const unsigned char* pose){
-        if(msg.size()!=20||msg.compare(0,4,"DIG ")||edits.size()>=128)return false;
-        Brush b;float p[3];
-        std::memcpy(b.data(),msg.data()+4,16);std::memcpy(p,pose+12,12);
-        if(!valid(b)||std::hypot(b[0]-p[0],b[1]-p[1],b[2]-p[2])>14)return false;
-        edits.push_back(b);
-        if(persist())return true;
-        edits.pop_back();return false;
+        Edit::Value b{};float p[3];
+        if(!Edit::decode(msg,b))return false;
+        std::memcpy(p,pose+12,12);
+        if(!(std::hypot(b[0]-p[0],b[1]-p[1],b[2]-p[2])<=14))return false;
+        return edits.commit(b,[&]{return persist();});
     }
 };
 }

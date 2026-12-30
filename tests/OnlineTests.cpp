@@ -85,6 +85,7 @@ int main(){
     a.outfit(model);a.garments(garment);a.hands(edw::adventure::Magic,0);
     auto equipped=[&]{return b.roster().size()==2&&b.outfits[a.localId()]==model&&b.fabrics[a.localId()]==garment&&b.equipment[a.localId()].first==edw::adventure::Magic;};
     if(!pump(equipped))return 50;
+    if(a.publish("LIFE","1")||a.publish("CAST","0 0 0 0 0 1 1")||a.publish("unknown","x"))return 54;
     a.swing(1.570796f,0,0,true,-1);
     if(!pump([&]{return !b.hits.empty();})||b.hits.front().first!=-1||b.hits.front().second<=0)return 40;
     if(b.casts.size()!=1||b.casts.front().id!=a.localId()||b.casts.front().side!=-1||!a.casts.empty())return 51;
@@ -119,12 +120,16 @@ int main(){
     if(!a.carve(1,5,3,1)||!pump([&]{return a.terrainEdits().size()==1&&b.terrainEdits().size()==1;}))return 14;
     if(!a.carve(40,5,40,1)||!pump([&]{return a.rejected();}))return 15;
     auto seed=a.seed();
+    a.vitals(15,20,false);
+    auto lifeKnown=[&]{return b.health.contains(a.localId())&&b.health.at(a.localId())==.75f;};
+    if(!pump(lifeKnown))return 55;
     b.command("leave");
     if(!pump([&]{return a.players().empty();})||a.status()!="ONLINE / Test / 1 DE 8")return 7;
     b.command("join",address);
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 8;
     if(a.players().begin()->first==first)return 9;
     if(!pump(equipped)||!b.casts.empty())return 52;
+    if(!pump(lifeKnown))return 56;
     a.garments("");a.hands(0,0);
     if(!pump([&]{return b.fabrics[a.localId()].empty()&&!b.equipment[a.localId()].first;}))return 53;
     a.command("leave");b.command("leave");

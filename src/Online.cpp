@@ -1,4 +1,5 @@
 #include "Online.h"
+#include "SharedFeatures.h"
 #include "NetIdentity.h"
 #include <algorithm>
 #include <array>
@@ -88,15 +89,17 @@ bool Game::sendText(const std::string& line){
     if(!synced||line.empty()||line.size()>180||line[0]=='/')return false;
     ene::send(link->server,"CHAT "+line);return true;
 }
-void Game::garments(const std::string& data){
-    if(synced&&data.size()<=48000)ene::send(link->server,"WEAR "+data);
+bool Game::publish(std::string_view key,const std::string& payload){
+    if(!synced)return false;
+    for(auto& c:features::channels.entries)if(c.key==key){
+        if(c.flow!=replication::Flow::Cosmetic||!c.accepts(payload))return false;
+        ene::send(link->server,std::string(key)+" "+payload);return true;
+    }
+    return false;
 }
-void Game::outfit(const std::string& model){
-    if(synced&&model.size()<=48000&&model.starts_with("EDW_MODEL_8 "))ene::send(link->server,"LOOK "+model);
-}
-void Game::hands(int right,int left){
-    if(synced)ene::send(link->server,"HANDS "+std::to_string(right)+" "+std::to_string(left));
-}
+void Game::garments(const std::string& data){publish("WEAR",data);}
+void Game::outfit(const std::string& model){publish("LOOK",model);}
+void Game::hands(int right,int left){publish("HANDS",std::to_string(right)+" "+std::to_string(left));}
 void Game::swing(float yaw,float pitch,float charge,bool spell,int side){
     if(synced)ene::send(link->server,"SWING "+std::to_string(int(spell))+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(charge)+" "+std::to_string(side));
 }
@@ -118,7 +121,7 @@ std::string Game::command(const std::string& action,const std::string& address){
                 if(enet_host_service(link->host,&evt,10)>0&&evt.type==ENET_EVENT_TYPE_RECEIVE)enet_packet_destroy(evt.packet);
             }
         }
-        link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
+        link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
     }
     if(action=="status")return state.empty()?"MODO INDIVIDUAL":state;
     if(action!="join"||address.empty())
@@ -126,7 +129,7 @@ std::string Game::command(const std::string& action,const std::string& address){
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
         if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
-        stage=0;outfits.clear();fabrics.clear();equipment.clear();casts.clear();health.clear();hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
+        stage=0;static_cast<RemoteState&>(*this)={};hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
@@ -141,9 +144,9 @@ std::string Game::command(const std::string& action,const std::string& address){
     }catch(const std::exception&){return "ERROR AL INICIAR ENE";}
 }
 bool Game::carve(float x,float y,float z,float radius){
-    if(!synced||edits.size()>=128||radius<.5f||radius>3.f)return false;
-    float brush[]={x,y,z,radius};
-    ene::send(link->server,"DIG "+std::string(reinterpret_cast<char*>(brush),16));
+    TerrainEdit::Value brush{x,y,z,radius};
+    if(!synced||edits.full()||!TerrainEdit::valid(brush))return false;
+    ene::send(link->server,TerrainEdit::encode(brush));
     return true;
 }
 void Game::tick(Pose local,float elapsed){
@@ -152,7 +155,7 @@ void Game::tick(Pose local,float elapsed){
     while(!speech.empty()&&speech.front().age>=6)speech.pop_front();
     auto& l=*link;
     auto now=millis();
-    auto fail=[&](){link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
+    auto fail=[&](){link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
     ENetEvent e{};
     for(int n=0;n<128;++n){
         int result=enet_host_service(l.host,&e,0);
@@ -173,25 +176,8 @@ void Game::tick(Pose local,float elapsed){
             if(ok){mobs=next;receivedMobs=true;}
         }
         enet_packet_destroy(e.packet);
-        if((msg.starts_with("LOOK ")||msg.starts_with("WEAR "))&&msg.size()<=48026){
-            uint64_t who=0;auto end=msg.data()+msg.size();
-            auto r=std::from_chars(msg.data()+5,end,who);
-            if(r.ec==std::errc{}&&r.ptr<end&&*r.ptr==' '&&who!=l.self&&names.contains(who))
-                (msg[0]=='W'?fabrics:outfits)[who]=msg.substr(size_t(r.ptr-msg.data())+1);
-        }
-        if(msg.starts_with("HANDS ")){
-            uint64_t who;int right,left;std::istringstream in(msg.substr(6));
-            if(in>>who>>right>>left&&names.contains(who)&&who!=l.self)equipment[who]={right,left};
-        }
-        if(msg.starts_with("CAST ")&&casts.size()<64){
-            Cast c{};std::istringstream in(msg.substr(5));
-            if(in>>c.id>>c.x>>c.y>>c.z>>c.yaw>>c.pitch>>c.charge>>c.side&&c.id!=l.self&&names.contains(c.id)
-              &&std::abs(c.x)<=10000&&std::abs(c.y)<=10000&&std::abs(c.z)<=10000&&std::isfinite(c.yaw)
-              &&std::abs(c.pitch)<=1.58f&&c.charge>=0&&c.charge<=1&&(c.side==1||c.side==-1))casts.push_back(c);
-        }
-        if(msg.starts_with("LIFE ")){
-            uint64_t who;float ratio;std::istringstream in(msg.substr(5));
-            if(in>>who>>ratio&&names.contains(who)&&ratio>=0&&ratio<=1)health[who]=ratio;
+        if(auto m=features::parse(msg);m.type){
+            features::apply(*this,m,l.self,names);continue;
         }
         if(msg.starts_with("HURT ")){
             int source;float value;std::istringstream in(msg.substr(5));
@@ -221,7 +207,7 @@ void Game::tick(Pose local,float elapsed){
             uint64_t who=0;const char* end=msg.data()+msg.size();
             auto res=std::from_chars(msg.data()+5,end,who);
             if(res.ec!=std::errc{}||!who)continue;
-            if(msg.starts_with("LEFT ")){outfits.erase(who);fabrics.erase(who);equipment.erase(who);health.erase(who);actors.erase(who);names.erase(who);continue;}
+            if(msg.starts_with("LEFT ")){features::forget(*this,who);names.erase(who);continue;}
             if(res.ptr==end||*res.ptr!=' '||end-res.ptr>181)continue;
             std::string text(res.ptr+1,end);
             if(msg.starts_with("NAME ")){if(names.size()<128)names[who]=text;}
@@ -237,13 +223,7 @@ void Game::tick(Pose local,float elapsed){
             std::getline(in>>std::ws,serverName);
         }
         if(limit&&msg=="DIG REJECTED")denied=true;
-        if(limit&&msg.size()==20&&msg.starts_with("DIG ")){
-            if(edits.size()>=128)return fail();
-            std::array<float,4> b;
-            std::memcpy(b.data(),msg.data()+4,16);
-            if(!(b[0]>=-48&&b[0]<48&&b[2]>=-48&&b[2]<48&&b[1]>=-97&&b[1]<=6&&b[3]>=.5f&&b[3]<=3))return fail();
-            edits.push_back(b);
-        }
+        else if(limit&&msg.starts_with(TerrainEdit::prefix)&&!edits.receive(msg))return fail();
         if(l.self&&limit&&msg=="EDW/3 READY"){synced=l.ready=true;l.last=millis();}
         if(l.ready&&msg=="ENE/2 PONG")l.last=millis();
         if(!l.ready||!update||!names.contains(id)||id==l.self)continue;

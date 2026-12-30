@@ -55,8 +55,9 @@
         if(magic){
             int side=1;in>>side;
             std::ostringstream out;
-            out<<"CAST "<<p.session<<' '<<a[0]<<' '<<a[1]<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<(side<0?-1:1);
-            broadcast(host,out.str());
+            out<<a[0]<<' '<<a[1]<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<(side<0?-1:1);
+            p.shared.publish(edw::net::features::channel("CAST"),p.session,out.str(),now,
+                [&](const auto& packet){broadcast(host,packet);});
         }
         const auto count=mobs.size();
         std::vector<size_t> slots;

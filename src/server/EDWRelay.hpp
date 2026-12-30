@@ -3,14 +3,15 @@
 #include "ServerWorld.hpp"
 #include "Registry.hpp"
 #include "CombatMotion.h"
+#include "SharedFeatures.h"
 namespace ene {
 class EDWRelay: public Stability{
     static constexpr uint32_t Version=0x45445703;
     using Frame=std::array<uint8_t,72>;
     struct Player {
         uint64_t session=0,seen=0,login=0,spoke=0;
-        std::string challenge,outfit,equipment,garments;
-        uint64_t lastLook=0,lastWear=0;
+        std::string challenge;
+        edw::replication::State shared;
         Frame pose{};
         Record record;
         float hp=20;bool immune=false;uint64_t lastAttack=0;
@@ -107,9 +108,7 @@ public:
             p.session=s.id;
             for(auto& other:players)if(other.session&&other.session!=s.id){
                 send(e.peer,label(other));
-                if(!other.outfit.empty())send(e.peer,other.outfit);
-                if(!other.garments.empty())send(e.peer,other.garments);
-                if(!other.equipment.empty())send(e.peer,other.equipment);
+                other.shared.snapshot([&](const auto& packet){send(e.peer,packet);});
             }
             broadcast(h,label(p));log("ONLINE "+tag+" "+identity.uuid.substr(0,12));
             send(e.peer,p.record.admin?"ROLE 1":"ROLE 0");
@@ -120,19 +119,8 @@ public:
         if(update){
             std::memcpy(frame.data()+4,&s.id,8);p.pose=frame;p.seen=millis();
             std::memcpy(p.record.pos.data(),frame.data()+12,12);p.record.dirty=true;
-        }else if(msg.starts_with("LOOK EDW_MODEL_8 ")&&msg.size()<=48005&&(!p.lastLook||millis()-p.lastLook>=200)){
-            p.lastLook=millis();
-            p.outfit="LOOK "+std::to_string(p.session)+" "+msg.substr(5);
-            broadcast(h,p.outfit);
-        }else if(msg.starts_with("WEAR ")&&msg.size()<=48005&&(!p.lastWear||millis()-p.lastWear>=200)){
-            p.lastWear=millis();p.garments="WEAR "+std::to_string(p.session)+" "+msg.substr(5);
-            broadcast(h,p.garments);
-        }else if(msg.starts_with("HANDS ")&&msg.size()<40){
-            int right,left;std::istringstream in(msg.substr(6));
-            if(in>>right>>left&&edw::adventure::validItem(right)&&edw::adventure::validItem(left)){
-                auto packet="HANDS "+std::to_string(p.session)+" "+std::to_string(right)+" "+std::to_string(left);
-                if(p.equipment!=packet){p.equipment=packet;broadcast(h,packet);}
-            }
+        }else if(auto m=edw::net::features::parse(msg);m.type){
+            p.shared.receive(m,p.session,millis(),[&](const auto& packet){broadcast(h,packet);});
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
         }else if(msg.starts_with("VITAL ")&&msg.size()<60){
@@ -140,13 +128,14 @@ public:
             std::istringstream in(msg.substr(6));
             if(in>>hp>>maximum>>immune&&hp>=0&&hp<=maximum&&maximum>=1&&maximum<=10000){
                 p.hp=hp;p.immune=p.record.admin&&immune;
-                broadcast(h,"LIFE "+std::to_string(p.session)+" "+std::to_string(hp/maximum));
+                p.shared.publish(edw::net::features::channel("LIFE"),p.session,std::to_string(hp/maximum),
+                    millis(),[&](const auto& packet){broadcast(h,packet);});
             }
         }else if(msg.starts_with("BAG ")&&edw::net::BagRecord{}.read(msg.substr(4))){
             p.record.bag=msg.substr(4);p.record.dirty=true;
         }else if(chatEnabled&&msg.starts_with("CHAT ")&&msg.size()<=185&&clean(msg.substr(5))&&millis()-p.spoke>=chatCooldownMs){
             p.spoke=millis();broadcast(h,"CHAT "+std::to_string(s.id)+" "+msg.substr(5));log(p.record.name+" > "+msg.substr(5));
-        }else if(msg.starts_with("DIG ")){
+        }else if(msg.starts_with(edw::net::TerrainEdit::prefix)){
             if(p.seen&&p.record.admin&&world.carve(msg,p.pose.data()))broadcast(h,msg);
             else send(e.peer,"DIG REJECTED");
         }else if(msg.starts_with("CMD /")&&msg.size()<=184&&clean(msg.substr(4))){
@@ -164,6 +153,8 @@ public:
             auto& p=players[i];
             if(!at(i).id){if(p.session)retire(h,i);continue;}
             if(!p.session&&now-p.login>6000){enet_peer_disconnect_now(h->peers+i,Timeout);continue;}
+            if(p.session&&at(i).id==p.session)
+                p.shared.flush(now,[&](const auto& packet){broadcast(h,packet);});
             if(!p.seen||now-p.seen>1500||at(i).id!=p.session)continue;
             for(size_t j=0;j<players.size();++j){
                 if(i==j||!players[j].session||players[j].session!=at(j).id)continue;
