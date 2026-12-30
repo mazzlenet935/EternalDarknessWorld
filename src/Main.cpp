@@ -440,7 +440,28 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
 static appearance::Appearance look,previousLook;
 static identity::Selection identityLook,previousIdentity;
 static std::unique_ptr<identity::Catalog> identityCatalog;
-static std::filesystem::path easPath(){return workshop::root/("eas-clip-"+std::to_string(eas::state.clip)+".edanim");}
+static std::map<int,identity::Motion> easOriginals;
+static std::filesystem::path easPath(int i){return workshop::root/("eas-clip-"+std::to_string(i)+".edanim");}
+static const identity::Motion& originalClip(int i){
+    auto it=easOriginals.find(i);
+    return it==easOriginals.end()?identityCatalog->motions[i]:it->second;
+}
+static void applySavedClip(int i,const identity::Motion& clip){
+    auto& live=identityCatalog->motions[i];
+    easOriginals.try_emplace(i,live);
+    live=clip;
+}
+static void loadSavedClips(){
+    std::error_code ec;
+    for(std::filesystem::directory_iterator it(workshop::root,ec),end;!ec&&it!=end;it.increment(ec)){
+        auto file=it->path().filename().wstring();
+        if(!file.starts_with(L"eas-clip-")||!file.ends_with(L".edanim"))continue;
+        int i=-1;std::wistringstream in(file.substr(9));
+        if(!(in>>i)||i<0||size_t(i)>=identityCatalog->motions.size()||it->path().filename()!=easPath(i).filename())continue;
+        std::ifstream f(it->path());eas::Draft saved;saved.motion=originalClip(i);
+        if(f&&saved.read(f))applySavedClip(i,saved.motion);
+    }
+}
 static void selectEasClip(int index){
     auto& a=eas::state;
     a.choose(index,int(identityCatalog->motions.size()));
@@ -449,9 +470,9 @@ static void selectEasClip(int index){
     auto [it,fresh]=eas::drafts.try_emplace(a.clip);
     eas::draft=&it->second;
     if(fresh){
-        auto& original=identityCatalog->motions[a.clip];
+        auto& original=originalClip(a.clip);
         eas::draft->motion=original;
-        std::ifstream f(easPath());
+        std::ifstream f(easPath(a.clip));
         if(f){eas::Draft loaded;loaded.motion=original;if(loaded.read(f))*eas::draft=std::move(loaded);}
     }
     if(a.bone>=eas::draft->rig.count||eas::draft->rig.deleted[a.bone])a.bone=0;
@@ -2114,7 +2135,7 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
  for(int i=0;i<n;++i){float x,y;radialPosition(i,n,aspect,x,y);float w=.44f/aspect;rect(v,x-w*.5f,y+.08f,w,.16f,menuLight(edge,x-w*.5f,y+.08f,w,.16f,radialPage==2&&selectedPlan==i));const char* label=radialPage==1?labels1[i]:building::recipes[i].name;float scale=.0075f;text(v,label,x-float(strlen(label))*3*scale/aspect,y+.023f,scale,aspect,white);
  if(radialPage==2){auto r=building::recipes[i];auto cost=std::to_string(r.wood)+" T / "+std::to_string(r.stone)+" P / "+std::to_string(r.fiber)+" F";text(v,cost.c_str(),x-float(cost.size())*3*.0055f/aspect,y-.028f,.0055f,aspect,mint);}}
  }
- if(!radialPage&&selectedPlan>=0){centered(v,building::recipes[selectedPlan].name,.81f,.012f,aspect,mint);centered(v,planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.75f,.007f,aspect,white);}
+ if(!radialPage&&selectedPlan>=0){centered(v,(std::string("CONSTRUCCION / ")+building::recipes[selectedPlan].name).c_str(),.81f,.012f,aspect,mint);centered(v,planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.75f,.007f,aspect,white);}
  if(!radialPage&&selectedPlan<0&&aimedPlan>=0&&size_t(aimedPlan)<buildingSite.plans.size()){auto& p=buildingSite.plans[size_t(aimedPlan)];if(!p.complete()){auto r=p.required();std::string a=std::string(building::recipes[p.type].name)+" / TRONCOS "+std::to_string(p.paid[0])+"/"+std::to_string(r[0])+"  PIEDRA "+std::to_string(p.paid[1])+"/"+std::to_string(r[1])+"  FIBRA "+std::to_string(p.paid[2])+"/"+std::to_string(r[2]);centered(v,a.c_str(),.78f,.008f,aspect,mint);centered(v,"E APORTAR / MANTEN E CONSTRUIR",.72f,.010f,aspect,white);}}
 
 }
@@ -2764,7 +2785,9 @@ static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Cat
     }
     if(rpgDragKind>=0){int id=rpgSource(rpgDragKind,rpgDragIndex);if(id){// Selected item is kept across backpack tabs.
         if(rpgPressed&&!floatingBag.dragging){float x=rpg::FloatingBag::localX(rpgMouseX,width),y=rpg::FloatingBag::localY(rpgMouseY,height);itemIcon(v,id,rpgX(x-18),rpgY(y-18),38/836.f,38/470.5f);}
-        rpgRect(v,25,8,530,62,navy);rpgText(v,std::string("SELECCION: ")+adventure::name(id),34,15,3,aspect,gold);
+        auto cls=adventure::classify(id);
+        rpgRect(v,25,8,530,85,navy);
+        rpgText(v,cls.label()+(cls.transferable()?"":" / INTRANSFERIBLE"),34,65,2.35f,aspect,light);rpgText(v,std::string("SELECCION: ")+adventure::name(id),34,15,3,aspect,gold);
         if(auto def=items::get(id)){std::string detail=items::rarityName(def->rarity);if(id>=items::InstanceBase)detail+=" / #"+std::to_string((id-items::InstanceBase)/items::Count);switch(def->kind){case items::Kind::Health:detail+=" / VIDA +"+std::to_string(def->power);break;case items::Kind::Chi:detail+=" / CHI +"+std::to_string(def->power);break;case items::Kind::Stamina:detail+=" / ESTAMINA +"+std::to_string(def->power);break;case items::Kind::Ring:detail+=" / CRITICO Y CHI";break;case items::Kind::Rune:detail+=" / DANO Y REGEN CHI";break;case items::Kind::Talisman:detail+=" / DEFENSA Y RESIST.";break;default:detail+=" / OBJETO RPG";break;}rpgText(v,detail,34,40,2.6f,aspect,rarityColor(id));}}}
     if(!rpgNotice.empty()){rpgRect(v,610,910,465,27,navy);rpgText(v,rpgNotice,620,912,3,aspect,gold);}
     // Scale art, text, item sprites and hit rectangles together around screen center.
@@ -3128,7 +3151,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp=='H')eas::camera.bones=!eas::camera.bones;
                 else if(wp=='R'||wp=='T'||wp=='Y'||wp=='U')easTool(wp=='R'?0:wp=='T'?1:wp=='Y'?2:3);
                 else if(wp==VK_DELETE)easDelete();
-                else if(wp=='S'&&keys[VK_CONTROL])saveEasClip();
+                else if(wp=='S'&&keys[VK_CONTROL])saveEasClip(hwnd);
                 return 0;
             }
             if(wp==VK_F11){if(mode==Mode::Library)closeLibrary(hwnd);else openLibrary(hwnd);}
@@ -3995,7 +4018,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             if(identityLook.motion&&identityLook.motion<=motions.size()){
                 const auto& selected=motions[identityLook.motion-1];
                 label(1006,255,340,25,selected.name,cyan);
-                label(1006,282,340,25,num(selected.length)+" S",white);
+                label(1006,282,340,25,num(selected.length)+" S / "+selected.category(),white);
             }
             step(313,"ESTADO",states::labels[actionChoice],[](int d){
                 actionChoice=(actionChoice+states::Count+d)%states::Count;
@@ -4404,7 +4427,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             button(1252,5,106,29,"CERRAR",[](HWND){animationWorkspace(false);});
             return;
         }
-        button(895,5,162,29,eas::draft&&eas::draft->dirty?"GUARDAR *":"GUARDAR",[](HWND){saveEasClip();},eas::draft&&eas::draft->dirty);
+        button(895,5,162,29,eas::draft&&eas::draft->dirty?"GUARDAR *":"GUARDAR",[](HWND hwnd){saveEasClip(hwnd);},eas::draft&&eas::draft->dirty);
         button(1064,5,175,29,"RESTAURAR",[](HWND hwnd){restoreEasClip(hwnd);});
         button(1252,5,106,29,"CERRAR",[](HWND){animationWorkspace(false);});
         return;
@@ -4613,7 +4636,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.6 Shared Workshop",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.7 Categories",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");
         assetLibrary.rememberBank(*identityCatalog);
@@ -4626,7 +4649,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         for(size_t i=0;i<identity::partSlots;++i)for(auto& part:identityCatalog->parts[i])
             if(identity::dualColor(i,part))original::assignChannels(part);
         libraryGameDirectory=gameDirectory;
-        workshop::init(gameDirectory);
+        workshop::init(gameDirectory);loadSavedClips();
         {std::ifstream saved(appearanceFile);creator::Snapshot active;
             if(creator::readModel(saved,active,*identityCatalog)){
                 look=active.look;identityLook=active.identity;playerExtra=std::move(active.extra);
@@ -4860,7 +4883,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running||!onlineGame.receivedMobs||!onlineGame.ready()){
                 onlineGame.command("leave");
-                if(running)gameNotice(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.6.",L"EDW",MB_ICONWARNING);
+                if(running)gameNotice(hwnd,L"No se recibieron los NPC. Actualiza el servidor a 0.1.7.",L"EDW",MB_ICONWARNING);
                 continue;
             }
         }
@@ -4908,6 +4931,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             pump();if(!running||mode==Mode::Menu)break;
             auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;chatHistory.tick(elapsed);
             const auto& netLook=(mode==Mode::Creator||(mode==Mode::Library&&libraryReturn==Mode::Creator))?previousLook:look;
+            world.combatMode=combatMode;
             onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing,world.gaitPhase,
                 world.motionBlend,world.runBlend,world.airBlend,world.crouchBlend,world.vy,
                 uint8_t(netLook.body),uint8_t(netLook.skin),net::motion(world),std::remainder(yaw-world.facing,6.2831853f),pitch},elapsed);
@@ -5460,7 +5484,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(mode==Mode::Build&&noticeTime>0){centered(v,worldNotice.c_str(),.68f,.009f,aspect,white);noticeTime=std::max(0.f,noticeTime-elapsed);}if((mode==Mode::Playing&&!inventoryOpen)||mode==Mode::Build)overlayHud(v,aspect);
             if(mode==Mode::Playing&&atelier::previewOn){
-                std::string instruction=std::string(atelier::views[atelier::choice])+"  /  J CAMBIAR   Q COLOCAR   ESC CANCELAR";
+                std::string instruction=adventure::fixtureClass(atelier::choice).label()+" / "+atelier::views[atelier::choice]+"  /  J CAMBIAR   Q COLOCAR   ESC CANCELAR";
                 rect(v,-.49f,-.20f,.98f,.083f,atelier::panel);
                 centered(v,instruction.c_str(),-.22f,std::min(.007f,aspect*.0034f),aspect,atelier::validSpot?atelier::cyan:Color{1,.45f,.4f});
             }

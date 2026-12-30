@@ -123,8 +123,8 @@ inline void reachArm(lowpoly::Matrices& m,const appearance::Appearance& a,int up
     k=pivot(m,lower,a);f=pivot(m,hand,a);orient(m,lower,k,blank::sub(f,k),blank::sub(wrist,k),weight);
     f=pivot(m,hand,a);orient(m,hand,f,blank::vector(m[hand],{0,-1,0}),blank::sub(target,f),weight*.65f);
 }
-inline const identity::Motion* findMotion(const identity::Catalog* bank,const std::string& name){
-    if(bank)for(auto& m:bank->motions)if(m.name==name)return &m;return nullptr;
+inline const identity::Motion* findMotion(const identity::Catalog* bank,const std::string& name,bool combat=false){
+    if(bank)for(auto& m:bank->motions)if(m.name==name&&m.allowed(combat))return &m;return nullptr;
 }
 inline float authoredWeight(const World& w){
     if(w.evasion==fluid::Evasion::Slide)return std::min(fluid::smooth(w.actionProgress()/.10f),fluid::smooth((1-w.actionProgress())/.12f));
@@ -133,10 +133,10 @@ inline float authoredWeight(const World& w){
 inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,const voxel::Terrain* terrain=nullptr,const identity::Catalog* bank=nullptr){
     auto pose=gait(w);float authored=0;
     if(w.evasion==fluid::Evasion::Slide){
-        if(auto* clip=findMotion(bank,"Running Slide")){authored=authoredWeight(w);pose=blank::blend(pose,clip->sample(w.actionProgress()*(clip->length-.0001f)),authored);}
+        if(auto* clip=findMotion(bank,"Running Slide",w.combatMode)){authored=authoredWeight(w);pose=blank::blend(pose,clip->sample(w.actionProgress()*(clip->length-.0001f)),authored);}
     }else if(w.grounded&&!w.evading()&&w.crouchBlend>.001f){
         std::string prefix=lowpoly::femaleBody(a.body)?"Default Girl ":"Default Boy ";
-        auto* idle=findMotion(bank,prefix+"sneak");auto* walk=findMotion(bank,prefix+"sneaking");
+        auto* idle=findMotion(bank,prefix+"sneak",w.combatMode);auto* walk=findMotion(bank,prefix+"sneaking",w.combatMode);
         if(idle&&walk){authored=w.crouchBlend;auto crouch=blank::blend(idle->sample(0),walk->sample(w.gaitPhase*walk->length),w.motionBlend);
             pose=blank::blend(pose,crouch,authored);}
     }

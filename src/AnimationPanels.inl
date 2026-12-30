@@ -194,8 +194,16 @@ if(id==dock::Inspector){
     if(libraryMode){
         button(8,42,294,30,std::string("<  ")+library::labels[editor.folder],[](HWND){eas::edit.folder=-1;});
         for(int i=0;i<int(assetLibrary.entries.size());++i)if(int(assetLibrary.entries[i].category)==editor.folder)indices.push_back(i);
-    }else label(10,40,290,28,"ANIMACIONES",gold);
-    int total=libraryMode?int(indices.size()):int(identityCatalog->motions.size());
+    }else{
+        button(8,42,294,30,studio.filter<0?"TODAS / FILTRAR":identity::motionLabels[studio.filter],[](HWND hwnd){
+            int pick=eternalDialog::selectRow(hwnd,L"EAS / Filtrar animaciones",
+                {L"Todas",L"Movimiento",L"Combate",L"Interaccion",L"Habilidad activa",L"Pasiva"});
+            if(pick){eas::state.filter=pick-2;eas::state.page=0;}
+        },studio.filter>=0);
+        for(int i=0;i<int(identityCatalog->motions.size());++i)
+            if(studio.filter<0||int(identityCatalog->motions[i].kind)==studio.filter)indices.push_back(i);
+    }
+    int total=int(indices.size());
     int& page=libraryMode?editor.libraryPage:studio.page;
     int pagesCount=std::max(1,(total+13)/14);
     page=std::clamp(page,0,pagesCount-1);
@@ -209,7 +217,12 @@ if(id==dock::Inspector){
                 else if(asset.preview==library::Preview::Motion)selectEasClip(int(asset.index));
                 else easTell(asset.name);
             },editor.dragAsset==index);
-        }else button(8,79+34*j,295,31,identityCatalog->motions[k].name,[k](HWND){selectEasClip(k);},studio.clip==k);
+        }else{
+            int clip=indices[k];
+            button(8,79+34*j,295,31,identityCatalog->motions[clip].name,[clip](HWND){
+                int page=eas::state.page;selectEasClip(clip);eas::state.page=page;
+            },studio.clip==clip);
+        }
     }
     if(!total)label(10,90,292,32,"CARPETA VACIA",muted,true);
     button(9,562,80,29,"<",[libraryMode](HWND){--(libraryMode?eas::edit.libraryPage:eas::state.page);});
@@ -217,7 +230,7 @@ if(id==dock::Inspector){
     button(223,562,80,29,">",[libraryMode](HWND){++(libraryMode?eas::edit.libraryPage:eas::state.page);});
     if(libraryMode)label(10,608,291,35,editor.folder==library::Sounds?"ARRASTRA AL TIMELINE":"IMAGEN A VISTA 3D",cyan,true);
     else{
-        label(10,604,292,24,eas::draft?eas::draft->rig.name(studio.bone):"",cyan,true);
+        label(10,604,292,24,eas::draft?std::string(identityCatalog->motions[studio.clip].category())+" / "+eas::draft->rig.name(studio.bone):"",cyan,true);
         if(motion){
             auto pose=eas::draft->joint(studio.bone,studio.sampleTime(duration));
             int c=editor.tool==1?1:editor.tool==3?2:0;

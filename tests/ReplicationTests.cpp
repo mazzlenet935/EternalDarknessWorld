@@ -1,5 +1,6 @@
 #include "SharedFeatures.h"
 #include "Online.h"
+#include "NetMotion.h"
 #include "ClientConfig.h"
 #include "server/ServerWorld.hpp"
 #include <iostream>
@@ -8,6 +9,12 @@ using namespace edw::net;
 using namespace edw::replication;
 #define CHECK(expr) do{ if(!(expr)){std::cerr<<"Failed line "<<__LINE__<<" "<<#expr<<'\n';return 1;} }while(false)
 int main(){
+    {edw::World local,remote;
+     for(bool mode:{true,false}){
+        local.combatMode=mode;
+        edw::net::animate(remote,edw::net::motion(local));
+        CHECK(remote.combatMode==mode&&!remote.leftAttack.active());
+     }}
     namespace packs=edw::packs;
     auto dir=std::filesystem::temp_directory_path()/("EDW-Packs-"+std::to_string(std::random_device{}()));
     packs::setup(dir,true);

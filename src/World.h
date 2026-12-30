@@ -15,6 +15,7 @@ struct Input { float forward{}, side{}, yaw{}; bool sprint{}, jump{}; float pitc
 struct World {
     Vec player{0,0,0}; float vy{}, facing{}, walk{}, magic{}, slash{};
     bool grounded=true;
+    bool combatMode=false;
     static constexpr float Gravity=13.5f,JumpHeight=2.2f;
     bool airJumpUsed=false,jumpWasDown=false,jumpChain=false;
     float jumpOriginY=0;

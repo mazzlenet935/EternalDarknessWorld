@@ -34,7 +34,8 @@ struct Player {
         if(!id&&action==Afk)id=e.actions[Idle];
         if(!id&&action==Sneak)id=e.actions[Crouch];
         if(!id&&action==Fall)id=e.actions[Jump];
-        if(!id||id>bank.motions.size()){assigned=false;current=0;state=action;return nullptr;}
+        if(!id||id>bank.motions.size()||!bank.motions[id-1].allowed(w.combatMode)){assigned=false;current=0;state=action;return nullptr;}
+        if(current&&current<=bank.motions.size()&&!bank.motions[current-1].allowed(w.combatMode))assigned=false;
         if(current!=id||state!=action){prior=shown;elapsed=0;current=id;state=action;}
         else elapsed+=dt;
         const auto& clip=bank.motions[id-1];

@@ -16,6 +16,7 @@ inline dock::Box canvas(int id){
 }
 struct Studio {
     bool active=false,playing=false,loop=true,scrubbing=false;
+    int filter=-1;
     int bone=15,scroll=0,page=0,rate=2,clip=0;
     static constexpr int rows=19,fps=30;
     static constexpr float speeds[]={.25f,.5f,1.f,1.5f,2.f};

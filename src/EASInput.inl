@@ -52,19 +52,29 @@ static void easUndo(bool redo){
     if(e.left==0)easSelect(a.bone);
     easTell(redo?"REHECHO":"DESHECHO");
 }
-static void saveEasClip(){
+static void saveEasClip(HWND hwnd){
     if(!eas::draft)return;
-    auto path=easPath(),tmp=path;tmp+=L".tmp";
+    int i=eas::state.clip;
+    auto choice=eternalDialog::selectRow(hwnd,L"EAS / Categoria de la animacion",
+        {L"Movimiento",L"Combate  /  Solo en modo combate",L"Interaccion",L"Habilidad activa",L"Pasiva"});
+    if(!choice)return;
+    auto old=eas::draft->motion.kind;
+    eas::draft->motion.kind=identity::MotionKind(choice-1);
+    auto path=easPath(i),tmp=path;tmp+=L".tmp";
     std::ofstream out(tmp);eas::draft->write(out);out.close();
     if(!out||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
+        eas::draft->motion.kind=old;
         easTell("NO SE PUDO GUARDAR");return;
     }
-    eas::draft->dirty=false;easTell("COPIA EAS GUARDADA");
+    applySavedClip(i,eas::draft->motion);
+    eas::draft->dirty=false;
+    eas::state.filter=-1;eas::state.page=i/14;
+    easTell(std::string("GUARDADA / ")+eas::draft->motion.category());
 }
 static void restoreEasClip(HWND hwnd){
     if(!eas::draft||gameNotice(hwnd,L"Restaurar las claves y la jerarquia originales de este clip? Guarda para confirmar el cambio en disco.",L"EAS",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
     auto& a=eas::state;
-    easRecord();if(a.bone>=eas::base)a.bone=0;*eas::draft={};eas::draft->motion=identityCatalog->motions[a.clip];eas::draft->dirty=true;
+    easRecord();if(a.bone>=eas::base)a.bone=0;*eas::draft={};eas::draft->motion=originalClip(a.clip);eas::draft->dirty=true;
     a.choose(a.clip,int(identityCatalog->motions.size()));a.folded.fill(false);a.tree();eas::camera.selected=false;
 }
 static void easTool(int index){

@@ -12,9 +12,12 @@ inline Action motion(const World& w){
         out[5]=(h.active()?1:0)|(h.charging?2:0)|(h.spell?4:0);
     };
     hand(w.leftAttack,a.hands.data());hand(w.rightAttack,a.hands.data()+6);
+    // Bit 3 is independent of attack phases, including when both hands are idle.
+    if(w.combatMode)a.hands[5]|=8;
     return a;
 }
 inline void animate(World& w,const Action& a){
+    w.combatMode=(a.hands[5]&8)!=0;
     w.evasion=fluid::Evasion(a.evasion<=3?a.evasion:0);
     w.actionTime=a.progress/255.f*fluid::duration(w.evasion);w.actionBlend=a.blend/255.f;
     w.lowProfile=a.low/255.f;w.leftArm=a.left/255.f;w.rightArm=a.right/255.f;

@@ -5,7 +5,7 @@ enum class MotionState{Idle,Walk,Run,Attack};
 inline const identity::Motion* clip(const identity::Catalog& bank,bool female,MotionState state){
  const char* suffix=state==MotionState::Idle?"idle":state==MotionState::Walk?"walk":state==MotionState::Run?"run":"attack";
  std::string preferred=std::string(female?"Default Girl ":"Default Boy ")+suffix;
- for(auto& m:bank.motions)if(m.name==preferred)return &m;
+ for(auto& m:bank.motions)if(m.name==preferred&&m.allowed(state==MotionState::Attack))return &m;
  // There is no separate male attack clip in this bank; the skeleton is shared.
  if(state==MotionState::Attack)for(auto& m:bank.motions)if(m.name=="Default Girl attack")return &m;
  return nullptr;

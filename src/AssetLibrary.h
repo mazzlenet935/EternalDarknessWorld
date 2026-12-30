@@ -2,7 +2,8 @@
 #include "BuildingMaterials.h"
 #include "Identity.h"
 #include "GarmentMaterials.h"
-#include "ItemArchitecture.h"
+#include "Adventure.h"
+#include "Blueprints.h"
 #include <cctype>
 #include <system_error>
 #include <set>
@@ -247,11 +248,21 @@ public:
             add(cat,p.name,identity::armor(p)&&identity::armorSocket(i,p)<identity::ArmorSocketCount?identity::armorLabels[identity::armorSocket(i,p)]:identity::partLabels[i],generated?"GENERADO C++":"BANCO",generated?fs::path{}:bank/"parts.edb",false,Preview::Part,i,index);
         }
         for(size_t i=0;i<c.motions.size();++i)
-            add(Animations,c.motions[i].name,"CLIP DE ANIMACION","BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
+            add(Animations,c.motions[i].name,c.motions[i].category(),"BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
         for(size_t i=0;i<c.voices.size();++i)for(size_t j=0;j<3;++j){const char* types[]={"MAGIA","ATAQUE","VISTA PREVIA"};add(Sounds,c.voices[i].name+" / "+types[j],"VOZ","BANCO",bank/"voices.edb",false,Preview::Voice,j,i);}
         for(int i=0;i<craft::count;++i){auto& m=craft::catalog[i];add(Materials,m.name,m.group,"CONSTRUCCION",{},false,Preview::Material,0,size_t(craft::first+i));}
         for(int i=1;i<materials::count;++i)add(Fabrics,materials::get(i).name,materials::shapeName(materials::get(i).shape),"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
-        for(int i=0;i<items::CatalogCount;++i)add(Items,items::catalog[i].name,items::rarityName(items::catalog[i].rarity),"RPG",game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
+        for(int i=0;i<items::CatalogCount;++i)add(Items,items::catalog[i].name,adventure::classify(items::Base+i).label(),items::rarityName(items::catalog[i].rarity),game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
+        for(int i=adventure::Pick;i<adventure::ItemCount;++i){
+            auto cls=adventure::classify(i);
+            add(Items,adventure::name(i),cls.label(),cls.transferable()?"BASE":"INTRANSFERIBLE",{},false,Preview::Item,0,size_t(i));
+        }
+        for(int i=0;i<building::Count;++i){
+            auto type=i<=building::Floor?"BASES":i<=building::Frame?"MUROS Y MARCOS":"TECHOS Y ESCALERAS";
+            add(WorldAssets,building::recipes[i].name,adventure::Classification{adventure::Construction,type}.label(),"PLANO",{},false,Preview::None,10,i);
+        }
+        const char* fixtures[]={"MESA DE SASTRERIA","MANIQUI HOMBRE","MANIQUI MUJER"};
+        for(int i=0;i<3;++i)add(WorldAssets,fixtures[i],adventure::fixtureClass(i).label(),"COLOCABLE",{},false,Preview::None,11,i);
         for(const auto* n:{"character.jpg","backpack.jpg","physical.jpg","chi.jpg","resources.jpg","elemental.jpg","advanced.jpg","items.jpg","status-icons.png"})add(Textures,n,"HUD RPG","ARCHIVO",game/"assets"/"rpg"/n,true);
         for(const auto* f:{"faces.edb","parts.edb","motions.edb","extended.edb","voices.edb","credits.json"})add(Other,f,"BANCO DEL JUEGO","ARCHIVO",bank/f,true);
         add(WorldAssets,"WORLD.EDW","MUNDO GUARDADO","ARCHIVO",game/"world.edw",true);

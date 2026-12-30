@@ -15,8 +15,12 @@ int main(){
  if(!t.place(h,Stone,true,4)||t.integrity({-1,5,0})!=64.f/4096)return 6;
  Bag b;b.assign(1,Sword);b.select(-1);if(b.selected!=8||b.item()!=Campfire)return 7;
  std::stringstream ss;b.save(ss);Bag c;if(!c.load(ss)||c.selected!=8||c.hot[1]!=Sword)return 8;
- b.tab=Weapons;if(b.items(t).size()!=2)return 9;
- t.creative=false;b.tab=Blocks;for(int id:b.items(t))if(t.stock[id]<=0)return 10;
+ b.tab=Weapons;if(b.items(t)!=std::vector<int>{Sword})return 9;
+ b.tab=Skills;if(b.items(t)!=std::vector<int>{Magic}||classify(Magic).transferable())return 101;
+ std::vector<Drop> denied;if(dropSelected(t,denied,Magic,{},0)||!denied.empty())return 102;
+ for(int i=0;i<items::CatalogCount;++i)if(category(items::Base+i)==All)return 103;
+ if(category(items::Base+10)!=Drinks||category(items::Base+11)!=Objects||category(Stone)!=Materials)return 104;
+ t.creative=false;b.tab=Materials;for(int id:b.items(t))if(t.stock[id]<=0)return 10;
  populate(t);if(t.mobs.size()!=12)return 11;
  int hostile=0;for(auto& m:t.mobs)hostile+=m.kind==3;if(hostile!=6)return 12;
  t.mobs.resize(1); auto& m=t.mobs[0];m={4,5,4,0,20,3};float hp=t.health;

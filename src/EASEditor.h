@@ -140,7 +140,7 @@ struct Draft {
         remove(b,c,index);return put(b,c,t,value);
     }
     void write(std::ostream& f)const{
-        f<<"EDW_EAS_4 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<'\n';
+        f<<"EDW_EAS_5 "<<std::quoted(motion.name)<<' '<<std::setprecision(9)<<motion.length<<' '<<int(motion.kind)<<'\n';
         f<<std::quoted(background)<<'\n';
         for(Vec v:{plane.center,plane.right,plane.up})f<<v.x<<' '<<v.y<<' '<<v.z<<' ';
         f<<plane.size<<'\n';
@@ -155,7 +155,11 @@ struct Draft {
     }
     bool read(std::istream& f){
         std::string tag,name;float length;
-        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_4"&&tag!="EDW_EAS_3"&&tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
+        if(!(f>>tag>>std::quoted(name)>>length)||(tag!="EDW_EAS_5"&&tag!="EDW_EAS_4"&&tag!="EDW_EAS_3"&&tag!="EDW_EAS_2"&&tag!="EDW_EAS_1")||name!=motion.name||length!=motion.length)return false;
+        if(tag=="EDW_EAS_5"){
+            int k;if(!(f>>k)||k<0||k>=int(identity::MotionKind::Count))return false;
+            motion.kind=identity::MotionKind(k);tag="EDW_EAS_4";
+        }
         bool modern=tag!="EDW_EAS_1";
         if((tag=="EDW_EAS_4"||tag=="EDW_EAS_3")&&(!(f>>std::quoted(background))||background.size()>32768))return false;
         if(tag=="EDW_EAS_4"){

@@ -119,7 +119,21 @@ inline void retargetContacts(blank::Pose& p,std::string_view name,float phase,co
         p[arm+1].rotation={elbow,0,0};
     }
 }
+enum class MotionKind {Movement,Combat,Interaction,Skill,Passive,Count};
+inline constexpr const char* motionLabels[]={"MOVIMIENTO","COMBATE","INTERACCION","HABILIDAD","PASIVA"};
+inline MotionKind inferKind(std::string name){
+    for(char& c:name)if(c>='A'&&c<='Z')c+=32;
+    auto has=[&](const char* word){return name.find(word)!=std::string::npos;};
+    if(has("attack")||has("punch")||has("slash")||has("kick")||has("combat")||has("sword")||has("guard")||has("fight")||has("ataque"))return MotionKind::Combat;
+    if(has("passive")||has("pasiva"))return MotionKind::Passive;
+    if(has("cast")||has("magic")||has("skill")||has("spell"))return MotionKind::Skill;
+    if(has("interact")||has("sit")||has("drink")||has("eat ")||has("wave")||has("dance")||has("emote")||has("sleep")||has("use item"))return MotionKind::Interaction;
+    return MotionKind::Movement;
+}
 struct Motion{std::string name;float length;std::vector<Track> tracks;
+    MotionKind kind=inferKind(name);
+    bool allowed(bool combat)const{return combat||kind!=MotionKind::Combat;}
+    const char* category()const{return motionLabels[int(kind)];}
     blank::Pose sample(float seconds)const{
         blank::Pose p{};float t=std::fmod(std::max(0.f,seconds),length);
         for(auto& tr:tracks){auto& k=tr.keys;Vec v=k.front().value;
@@ -309,4 +323,5 @@ inline void reflect(Triangle& t){
     std::swap(t.points[1],t.points[2]);
 }
 }
+
 

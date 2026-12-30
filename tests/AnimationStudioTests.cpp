@@ -140,6 +140,7 @@ int main(){
     if(sample.decode({1,2,3})||!audio.wave(1,1).empty())return 21;
     eas::Draft clip;
     clip.motion={"EAS demo",1.f,{}};
+    clip.motion.kind=identity::MotionKind::Combat;
     clip.put(15,1,0,{1,0,0});
     clip.put(15,1,.5f,{3,0,0});
     if(clip.retime(15,1,0,1)!=1||std::abs(clip.sample(.75f)[15].position.x-2)>.001f)return 22;
@@ -149,6 +150,7 @@ int main(){
     clip.write(saved);
     eas::Draft reopened;reopened.motion={"EAS demo",1.f,{}};
     if(!reopened.read(saved)||reopened.dirty||reopened.rig.parent[15]!=21||reopened.sample(.5f)[15].position.x!=1)return 25;
+    if(reopened.motion.allowed(false)||!reopened.motion.allowed(true))return 113;
     reopened.remove(15,1,0);
     if(reopened.track(15,1)>=0||!reopened.rig.attach(15,-1))return 26;
     reopened.rig.erase(15);
