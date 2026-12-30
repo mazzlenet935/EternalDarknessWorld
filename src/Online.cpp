@@ -1,4 +1,5 @@
 #include "Online.h"
+#include "NetIdentity.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -16,16 +17,16 @@ uint64_t millis(){
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 constexpr uint16_t Port=27015;
-constexpr uint32_t Version=0x45445702;
-// EDW/2, little-endian Windows, ten IEEE-754 floats. No struct padding on wire.
-using Frame=std::array<uint8_t,54>;
+constexpr uint32_t Version=0x45445703;
+// EDW/3, little-endian Windows, ten IEEE-754 floats. No struct padding on wire.
+using Frame=std::array<uint8_t,72>;
 Frame frame(uint64_t id,const Pose& p){
     Frame data{};
     const float values[]={p.x,p.y,p.z,p.yaw,p.phase,p.motion,p.run,p.air,p.crouch,p.vy};
     std::memcpy(data.data(),&Version,4);
     std::memcpy(data.data()+4,&id,8);
     std::memcpy(data.data()+12,values,40);
-    data[52]=p.body; data[53]=p.skin;
+    data[52]=p.body; data[53]=p.skin;std::memcpy(data.data()+54,&p.action,18);
     return data;
 }
 bool decode(const ENetPacket& packet,uint64_t& id,Pose& p){
@@ -36,7 +37,7 @@ bool decode(const ENetPacket& packet,uint64_t& id,Pose& p){
     for(float f:v)if(!std::isfinite(f)||std::abs(f)>10000)return false;
     for(int i=4;i<=8;++i)if(v[i]<0||v[i]>1)return false;
     if(std::abs(v[9])>500||packet.data[53]>=8)return false;
-    p={v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],packet.data[52],packet.data[53]};
+    p={v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],packet.data[52],packet.data[53]};std::memcpy(&p.action,packet.data+54,18);
     return true;
 }
 void transmit(ENetPeer* peer,const Frame& data){
@@ -68,10 +69,36 @@ struct Game::Link {
         enet_host_destroy(host);
     }
 };
-Game::Game()=default;
+struct Game::Account{proof::Key key;};
+Game::Game():account(std::make_unique<Account>()){}
+std::string Game::login(const std::string& user,const std::string& password){
+    if(link||!account->key.open(user,password))return {};
+    return proof::hex(account->key.pub);
+}
+void Game::logout(){if(!link){account->key.clear();tag.clear();}}
+bool Game::approve(const std::string& line){
+    if(!synced||!privileged||line.size()>180)return false;
+    ene::send(link->server,"CMD "+line);return true;
+}
+bool Game::sendText(const std::string& line){
+    if(!synced||line.empty()||line.size()>180||line[0]=='/')return false;
+    ene::send(link->server,"CHAT "+line);return true;
+}
+void Game::inventory(const std::string& data){
+    if(synced&&!data.empty()&&data.size()<=60000){
+        ene::send(link->server,"BAG "+data);enet_host_flush(link->host);
+    }
+}
 Game::~Game()=default;
 std::string Game::command(const std::string& action,const std::string& address){
     if(action=="leave"&&address.empty()){
+        if(link&&synced){
+            enet_peer_disconnect_later(link->server,0);
+            auto start=millis();ENetEvent evt{};
+            while(millis()-start<250&&link->server->state!=ENET_PEER_STATE_DISCONNECTED){
+                if(enet_host_service(link->host,&evt,10)>0&&evt.type==ENET_EVENT_TYPE_RECEIVE)enet_packet_destroy(evt.packet);
+            }
+        }
         link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
     }
     if(action=="status")return state.empty()?"MODO INDIVIDUAL":state;
@@ -79,13 +106,15 @@ std::string Game::command(const std::string& action,const std::string& address){
         return "/ONLINE JOIN IP:PUERTO  /ONLINE STATUS  /ONLINE LEAVE";
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
+        if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
+        approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
         next->host=enet_host_create(nullptr,1,2,0,0);
         if(!next->host)return "ERROR UDP / REVISA EL PUERTO";
-        next->host->maximumPacketSize=1024;
-        next->host->maximumWaitingData=65536;
+        next->host->maximumPacketSize=65536;
+        next->host->maximumWaitingData=262144;
         next->server=enet_host_connect(next->host,&addr,2,Version);
         if(!next->server)return "NO SE PUDO CONECTAR";
         link=std::move(next);
@@ -100,6 +129,8 @@ bool Game::carve(float x,float y,float z,float radius){
 }
 void Game::tick(Pose local,float elapsed){
     if(!link)return;
+    for(auto& b:speech)b.age+=elapsed;
+    while(!speech.empty()&&speech.front().age>=6)speech.pop_front();
     auto& l=*link;
     auto now=millis();
     auto fail=[&](){link.reset();actors.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
@@ -114,7 +145,7 @@ void Game::tick(Pose local,float elapsed){
         if(e.type==ENET_EVENT_TYPE_DISCONNECT)return fail();
         if(e.type!=ENET_EVENT_TYPE_RECEIVE)continue;
         std::string msg;
-        if(!e.channelID&&e.packet->dataLength<=64)
+        if(!e.channelID&&e.packet->dataLength<=65536)
             msg.assign(reinterpret_cast<char*>(e.packet->data),e.packet->dataLength);
         enet_packet_destroy(e.packet);
         if(msg=="ENE/2 WELCOME")ene::send(e.peer,"ENE/2 HELLO");
@@ -122,6 +153,32 @@ void Game::tick(Pose local,float elapsed){
             auto end=msg.data()+msg.size();
             auto r=std::from_chars(msg.data()+14,end,l.self);
             if(r.ec!=std::errc{}||r.ptr!=end||!l.self)return fail();
+        }
+        if(l.self&&!l.ready&&msg.starts_with("PROVE ")){
+            auto response=account->key.sign(msg.substr(6),tag);
+            if(response.empty())return fail();
+            ene::send(e.peer,"AUTH "+response);self=l.self;
+        }
+        if(l.ready&&privileged&&msg.starts_with("CMD /")&&msg.size()<=184&&approved.size()<8)approved.push_back(msg.substr(4));
+        if(msg=="ROLE 1"||msg=="ROLE 0")privileged=msg.back()=='1';
+        if(!l.ready&&msg.starts_with("SPAWN ")&&msg.size()>=18){
+            std::memcpy(spawn.data(),msg.data()+6,12);initialBag=msg.substr(18);
+            for(auto f:spawn)if(!std::isfinite(f)||std::abs(f)>10000)return fail();
+        }
+        if(msg.starts_with("SYS ")&&msg.size()<=184)messages.push_back(msg.substr(4));
+        if(msg.starts_with("CHAT ")||msg.starts_with("NAME ")||msg.starts_with("LEFT ")){
+            uint64_t who=0;const char* end=msg.data()+msg.size();
+            auto res=std::from_chars(msg.data()+5,end,who);
+            if(res.ec!=std::errc{}||!who)continue;
+            if(msg.starts_with("LEFT ")){actors.erase(who);names.erase(who);continue;}
+            if(res.ptr==end||*res.ptr!=' '||end-res.ptr>181)continue;
+            std::string text(res.ptr+1,end);
+            if(msg.starts_with("NAME ")){if(names.size()<128)names[who]=text;}
+            else if(names.contains(who)){
+                messages.push_back(name(who)+": "+text);
+                if(speech.size()>=96)speech.pop_front();
+                speech.push_back({who,text,0});
+            }
         }
         if(l.self&&!l.ready&&msg.starts_with("WORLD ")){
             std::istringstream in(msg.substr(6));
@@ -136,9 +193,9 @@ void Game::tick(Pose local,float elapsed){
             if(!(b[0]>=-48&&b[0]<48&&b[2]>=-48&&b[2]<48&&b[1]>=-97&&b[1]<=6&&b[3]>=.5f&&b[3]<=3))return fail();
             edits.push_back(b);
         }
-        if(l.self&&limit&&msg=="EDW/2 READY"){synced=l.ready=true;l.last=millis();}
+        if(l.self&&limit&&msg=="EDW/3 READY"){synced=l.ready=true;l.last=millis();}
         if(l.ready&&msg=="ENE/2 PONG")l.last=millis();
-        if(!l.ready||!update||!id||id==l.self)continue;
+        if(!l.ready||!update||!names.contains(id)||id==l.self)continue;
         if(!actors.contains(id)&&actors.size()>=127)continue;
         auto& a=actors[id];
         if(!a.seen||std::hypot(a.pose.x-p.x,a.pose.y-p.y,a.pose.z-p.z)>4)a.pose=p;
@@ -160,7 +217,7 @@ void Game::tick(Pose local,float elapsed){
     if(now-l.sent>=50){
         l.sent=now;
         local.yaw=std::remainder(local.yaw,6.2831853f);
-        if(l.ready)transmit(l.server,frame(l.self,local));
+        if(l.ready&&elapsed>=0)transmit(l.server,frame(l.self,local));
     }
     enet_host_flush(l.host);
     if(l.ready)state="ONLINE / "+serverName+" / "+std::to_string(actors.size()+1)+" DE "+std::to_string(limit);

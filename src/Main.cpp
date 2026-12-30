@@ -24,6 +24,9 @@
 #include <climits>
 #include "World.h"
 #include "Online.h"
+#include "NetMotion.h"
+#include "NetBag.h"
+#include "Database.h"
 #include "GameTag.h"
 #include "Saves.h"
 #include "RpgFoundation.h"
@@ -1682,12 +1685,12 @@ static void remoteAvatars(std::vector<Vertex>& v,const World& world,const lowpol
         replica.facing=replica.aimYaw=p.yaw;
         replica.gaitPhase=p.phase;replica.motionBlend=p.motion;replica.runBlend=p.run;
         replica.localForward=p.motion;replica.motionTime=identityClock;
-        replica.airBlend=p.air;replica.grounded=p.air<.4f;replica.vy=p.vy;replica.crouchBlend=p.crouch;
+        replica.airBlend=p.air;replica.grounded=p.air<.4f;replica.vy=p.vy;replica.crouchBlend=p.crouch;net::animate(replica,p.action);
         appearance::Appearance app{};
         app.body=p.body<catalog.bodies.size()?p.body:0;app.skin=p.skin;
         renderAvatar(v,replica,false,catalog,app,identity::Selection{},caches[id],false,world.terrain.get(),
                      0,nullptr,adventure::Empty,adventure::Empty,false,nullptr,1);
-        box(v,{p.x,p.y+2.18f,p.z},{.095f,.095f,.095f},{.16f,.91f,.85f},identityClock);
+
     }
 }
 static void npcAvatars(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,Vec eye,Vec forward,float aspect,float dt){
@@ -2195,7 +2198,7 @@ static bool librarySound(const library::Entry& e){auto ext=library::lower(librar
 static void playLibrarySound(const library::Entry* e){if(e&&librarySound(*e)){if(e->preview==library::Preview::Voice)libraryAudio.wave(identityCatalog->voices[e->index].sounds[e->slot]);else libraryAudio.play(e->path);}}
 static void playLibraryEntry(){playLibrarySound(selectedLibraryEntry());}
 static void refreshLibrary(){++libraryRevision;libraryAudio.stop();assetLibrary.refresh(libraryGameDirectory,*identityCatalog);libraryView.update(assetLibrary);libraryHits.clear();}
-struct LibraryPrompt{std::wstring caption,value;bool account=false;};
+struct LibraryPrompt{std::wstring caption,value;bool account=false,password=false;};
 static INT_PTR CALLBACK libraryPromptProc(HWND dialog,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_INITDIALOG){
         auto data=reinterpret_cast<LibraryPrompt*>(lp);
@@ -2206,7 +2209,7 @@ static INT_PTR CALLBACK libraryPromptProc(HWND dialog,UINT msg,WPARAM wp,LPARAM 
                 x,y,cx,cy,dialog,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
             SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);return h;
         };
-        auto edit=control(L"EDIT",data->value.c_str(),ES_AUTOHSCROLL,12,13,w-24,29,101);
+        auto edit=control(L"EDIT",data->value.c_str(),ES_AUTOHSCROLL|(data->password?ES_PASSWORD:0),12,13,w-24,29,101);
         control(L"BUTTON",data->account?L"Aceptar":L"Guardar",BS_DEFPUSHBUTTON,w-210,54,94,27,IDOK);
         control(L"BUTTON",L"Cancelar",BS_PUSHBUTTON,w-106,54,94,27,IDCANCEL);
         SendMessageW(edit,EM_SETLIMITTEXT,160,0);SetFocus(edit);SendMessageW(edit,EM_SETSEL,0,-1);return FALSE;
@@ -2219,7 +2222,7 @@ static INT_PTR CALLBACK libraryPromptProc(HWND dialog,UINT msg,WPARAM wp,LPARAM 
             MessageBoxW(dialog,L"Usa de 1 a 25 caracteres en una sola linea.",L"Gamertag",MB_ICONWARNING);
             SetFocus(GetDlgItem(dialog,101));return TRUE;
         }
-        data->value=value;
+        data->value=value;SecureZeroMemory(value,sizeof value);
         EndDialog(dialog,IDOK);return TRUE;
     }
     if(msg==WM_CLOSE||(msg==WM_COMMAND&&LOWORD(wp)==IDCANCEL)){EndDialog(dialog,IDCANCEL);return TRUE;}
@@ -2950,6 +2953,7 @@ static void capture(HWND hwnd,bool on){
     else{ClipCursor(nullptr);ReleaseCapture();ShowCursor(TRUE);}
 }
 #include "MainMenu.inl"
+#include "OnlineHud.inl"
 static void closeOnline(HWND hwnd,bool confirm){
     if(confirm){
         if(!onlineGame.active()&&serverAddress.empty())return;
@@ -3015,7 +3019,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(!fresh&&commandOpen){if(wp==VK_LEFT&&commandCaret){--commandCaret;commandChoice=0;}else if(wp==VK_RIGHT&&commandCaret<commandLine.size()){++commandCaret;commandChoice=0;}else if(wp==VK_DELETE&&commandCaret<commandLine.size()){commandLine.erase(commandCaret,1);chatHistory.edit();commandChoice=0;}return 0;}
         if(fresh){
             if(inventoryOpen&&mode==Mode::Playing){if(wp==VK_ESCAPE||wp=='I'){rpgClose(hwnd,wp=='I');return 0;}if(wp!=VK_INSERT&&wp!=VK_F11&&wp!=VK_F3)return 0;}
-            if(commandOpen){if(wp==VK_LEFT){if(commandCaret)--commandCaret;commandChoice=0;}else if(wp==VK_RIGHT){commandCaret=std::min(commandLine.size(),commandCaret+1);commandChoice=0;}else if(wp==VK_HOME){commandCaret=0;commandChoice=0;}else if(wp==VK_END){commandCaret=commandLine.size();commandChoice=0;}else if(wp==VK_DELETE){if(commandCaret<commandLine.size()){commandLine.erase(commandCaret,1);chatHistory.edit();}commandChoice=0;}else if(wp==VK_TAB){auto options=commands::suggestAt(commandLine,commandCaret);if(!options.empty())commandChoice=(std::min(commandChoice,options.size()-1)+((GetKeyState(VK_SHIFT)&0x8000)?options.size()-1:1))%options.size();}else if(wp==VK_UP||wp==VK_DOWN){chatHistory.browse(commandLine,wp==VK_UP?-1:1);commandCaret=commandLine.size();commandChoice=0;}else if(wp==VK_ESCAPE){commandOpen=false;commandLine.clear();std::fill(std::begin(keys),std::end(keys),false);capture(hwnd,mode==Mode::Playing&&!inventoryOpen);}else if(wp==VK_RETURN){if(chatHistory.submit(commandLine))commandPending=commandLine;commandOpen=false;std::fill(std::begin(keys),std::end(keys),false);capture(hwnd,mode==Mode::Playing&&!inventoryOpen);}return 0;}
+            if(commandOpen){if(wp==VK_LEFT){if(commandCaret)--commandCaret;commandChoice=0;}else if(wp==VK_RIGHT){commandCaret=std::min(commandLine.size(),commandCaret+1);commandChoice=0;}else if(wp==VK_HOME){commandCaret=0;commandChoice=0;}else if(wp==VK_END){commandCaret=commandLine.size();commandChoice=0;}else if(wp==VK_DELETE){if(commandCaret<commandLine.size()){commandLine.erase(commandCaret,1);chatHistory.edit();}commandChoice=0;}else if(wp==VK_TAB){auto options=commands::suggestAt(commandLine,commandCaret);if(!options.empty())commandChoice=(std::min(commandChoice,options.size()-1)+((GetKeyState(VK_SHIFT)&0x8000)?options.size()-1:1))%options.size();}else if(wp==VK_UP||wp==VK_DOWN){chatHistory.browse(commandLine,wp==VK_UP?-1:1);commandCaret=commandLine.size();commandChoice=0;}else if(wp==VK_ESCAPE){commandOpen=false;commandLine.clear();std::fill(std::begin(keys),std::end(keys),false);capture(hwnd,mode==Mode::Playing&&!inventoryOpen);}else if(wp==VK_RETURN){if(chatHistory.submit(commandLine,onlineGame.ready()))commandPending=commandLine;commandOpen=false;std::fill(std::begin(keys),std::end(keys),false);capture(hwnd,mode==Mode::Playing&&!inventoryOpen);}return 0;}
             if(mode==Mode::Paused&&renderPanel){if(wp==VK_ESCAPE||wp==VK_RETURN)renderPanel=false;return 0;}
             if(mode==Mode::Playing&&selectedPlan>=0&&!inventoryOpen&&!radialPage){if(wp=='R'){planRotation=(planRotation+1)%4;return 0;}if(wp==VK_ESCAPE){selectedPlan=-1;planPreview.reset();return 0;}}
             if((mode==Mode::Playing||mode==Mode::Build)&&!inventoryOpen){
@@ -3175,7 +3179,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
       for(int i=0;i<7;++i){float top=.55f-i*.165f;if(hitBox(x,y,.12f,top-.012f,.085f,.106f)||hitBox(x,y,.535f,top-.012f,.085f,.106f)){renderOptions.change(i,x>.4f?1:-1);persistRenderOptions();break;}}return 0;}
       if(mode==Mode::Menu){titleScreen::activate(hwnd,titleScreen::hit(x,y));return 0;}
       if(hitBox(x,y,-.36f,-.29f,.72f,.12f)){
-          onlineGame.command("leave");mode=Mode::Menu;titleScreen::reset();capture(hwnd,false);
+          mode=Mode::Menu;titleScreen::reset();capture(hwnd,false);
           std::fill(std::begin(keys),std::end(keys),false);return 0;
       }
       if(hitBox(x,y,-.36f,.19f,.72f,.12f)){mode=Mode::Playing;capture(hwnd,true);}
@@ -4518,7 +4522,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.105 Worlds",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.106 Dedicated",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4580,7 +4584,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running)break;
             bool network=!titleScreen::endpoint.empty();
-            auto dir=network?gameDirectory/L"Online":titleScreen::chosen;
+            auto dir=network?database::profile(titleScreen::user)/L"Online":titleScreen::chosen;
             if(dir.empty())continue;
             auto loading=[&](float progress,const char* task){titleScreen::loading(renderer,v,progress,task);};
             loading(.06f,network?"CONECTANDO CON ENE":"ABRIENDO MUNDO");
@@ -4595,15 +4599,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 MessageBoxW(hwnd,L"Mundo en uso o carpeta no disponible.",L"EDW",MB_ICONERROR);continue;
             }
             if(network){
+                if(titleScreen::user.empty()){MessageBoxW(hwnd,L"Inicia sesion en Cuenta.",L"EDW",MB_OK);continue;}
+                onlineGame.identify(library::nameOf(std::filesystem::path(titleScreen::tag)));
                 onlineGame.command("join",titleScreen::endpoint);
                 while(running&&onlineGame.active()&&!onlineGame.ready()){
                     pump();if(!running||mode!=Mode::Playing)break;
-                    onlineGame.tick({.5f,5,.5f},.01f);
+                    onlineGame.tick({.5f,5,.5f},-1.f);
                     loading(.14f,"RECIBIENDO MUNDO DEL SERVIDOR");Sleep(5);
                 }
                 if(!running||!onlineGame.ready()||mode!=Mode::Playing){
                     onlineGame.command("leave");
-                    if(running&&mode==Mode::Playing)MessageBoxW(hwnd,L"No se pudo cargar el mundo. Comprueba la direccion y ENE 0.0.5.",L"EDW",MB_ICONWARNING);
+                    if(running&&mode==Mode::Playing)MessageBoxW(hwnd,L"No se pudo cargar el mundo. Revisa ENE for EDW, la cuenta y el gamertag duplicado.",L"EDW",MB_ICONWARNING);
                     continue;
                 }
             }
@@ -4632,7 +4638,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     terrain.surfaceField.carve({b[0],b[1],b[2]},b[3]);
                 }
             };
-            if(network){terrain.seed=onlineGame.seed();syncTerrain();}
+            if(network){
+                terrain.seed=onlineGame.seed();syncTerrain();
+                auto spawn=onlineGame.position();
+                world.player={spawn[0],spawn[1],spawn[2]};
+                if(!onlineGame.inventory().empty()){
+                    net::BagRecord saved;
+                    if(!saved.read(onlineGame.inventory())){onlineGame.command("leave");MessageBoxW(hwnd,L"Inventario no valido.",L"EDW",MB_ICONWARNING);continue;}
+                    bag=std::move(saved.bag);terrain.stock=saved.stock;terrain.food=saved.food;
+                    buildingSite.starter=true;
+                }
+            }
             else
         {std::ifstream in(worldFile);
             if(in&&terrain.load(in)){
@@ -4668,7 +4684,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         playerRpg.sync(terrain.xp);
         auto applyRpg=[&](){auto st=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(st.chiMax,st.staminaMax,st.chiRegen,st.staminaRegen);world.movementMultiplier=st.movePercent/100.f;terrain.health=std::clamp(terrain.health,0.f,st.healthMax);};
         applyRpg();
-        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
+        terrain.creative=false;spectator=false;world.flying=false;reconcileRaceActors(terrain);std::vector<adventure::Drop> drops;auto bagFile=dir/L"inventory.edw";{std::ifstream in(bagFile);if(!network)bag.load(in);bag.rpgItems.init();if(!network||onlineGame.inventory().empty())for(auto& id:bag.hot)if(adventure::block(id)||id==adventure::Campfire)id=adventure::Empty;if(!buildingSite.starter){bag.rpgItems.grant(building::materialIds[0],64);bag.rpgItems.grant(building::materialIds[1],36);bag.rpgItems.grant(building::materialIds[2],32);buildingSite.starter=true;}bag.syncStorage(terrain);}buildingSite.sync(terrain);atelier::place(world);applyRpg();
         auto defeatMob=[&](size_t id){auto& m=terrain.mobs[id];
                     if(m.hp<=0){m.statuses.clear();terrain.xp+=2;drops.push_back({items::Yen,m.kind==3?12:4,{m.x+.15f,m.y+.3f,m.z},0,1.2f});if(m.kind==3){int loot[]={210,207,206,202,230,229,218,225};int pick=int(combatRandom.next()*8);drops.push_back({loot[std::clamp(pick,0,7)],1,{m.x-.25f,m.y+.35f,m.z},0,1.2f});}drops.push_back({adventure::Berries,1,{m.x,m.y+.3f,m.z},0,1.2f});
                         auto it=customNPCs.find(id);if(it==customNPCs.end())return;const auto& profile=it->second.second;auto dropGear=[&](int item,int offset){float a=offset*2.39996f;drops.push_back({item,1,{m.x+.45f*std::cos(a),m.y+.35f,m.z+.45f*std::sin(a)},0,1.2f});};
@@ -4677,7 +4693,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         if(!outfit&&profile.look.cloth)dropGear(adventure::gearId(16,int(profile.look.cloth),int(profile.look.clothColor)),0);
                         if(drops.size()>512)drops.erase(drops.begin(),drops.begin()+int(drops.size()-512));}
         };
-        auto saveWorld=[&]()->bool{if(network)return true;playerRpg.sync(terrain.xp);applyRpg();
+        std::string previousBag;
+        auto sendBag=[&](){
+            auto data=net::pack(bag,terrain);
+            if(data!=previousBag){onlineGame.inventory(data);previousBag=std::move(data);}
+        };
+        auto saveWorld=[&]()->bool{if(network){sendBag();return true;}playerRpg.sync(terrain.xp);applyRpg();
             auto btmp=bagFile;btmp+=L".tmp";{std::ofstream b(btmp);bag.save(b);b.close();if(!b)return false;}
             auto tmp=worldFile;tmp+=L".tmp";{std::ofstream out(tmp);if(!terrain.save(out))return false;out<<world.player.x<<' '<<world.player.y<<' '<<world.player.z<<'\n';world.vitals.save(out);out<<"EDW_MODE_1 "<<(spectator?3:terrain.creative?2:1)<<' '<<world.flySpeed<<'\n';playerRpg.save(out);spiritual.save(out);if(!adventure::saveActors(out,terrain,playerStatus))return false;
             out<<"EDW_TEMPLATES_1 "<<customNPCs.size()<<'\n';
@@ -4700,7 +4721,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             field.mesh(nearTiles[i].first,nearTiles[i].second);
             if(i%8==7){
                 loading(.66f+.24f*float(i+1)/nearTiles.size(),"PREPARANDO MALLAS CERCANAS");
-                if(network)onlineGame.tick({world.player.x,world.player.y,world.player.z},.01f);
+                if(network)onlineGame.tick({world.player.x,world.player.y,world.player.z},-1.f);
             }
         }
         loading(.94f,"PREPARANDO ESCENA");
@@ -4710,6 +4731,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         float mineCooldown=0,simulationClock=0,saveClock=0,noticeTime=0,mapClock=2;std::array<voxel::Block,48*48> mapTiles{};std::string worldNotice;
         struct PendingPlacement{voxel::Hit hit;voxel::Block type;bool micro;int size;float remaining;};
         std::optional<PendingPlacement> pendingPlacement;
+        float bagTimer=1;bool wasAdmin=false;
         int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Playing;capture(hwnd,focused);
         auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;
         while(running){
@@ -4718,7 +4740,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             const auto& netLook=(mode==Mode::Creator||(mode==Mode::Library&&libraryReturn==Mode::Creator))?previousLook:look;
             onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing,world.gaitPhase,
                 world.motionBlend,world.runBlend,world.airBlend,world.crouchBlend,world.vy,
-                uint8_t(netLook.body),uint8_t(netLook.skin)},elapsed);
+                uint8_t(netLook.body),uint8_t(netLook.skin),net::motion(world)},elapsed);
             if(network){
                 if(!onlineGame.ready()){
                     if(mode==Mode::Creator){look=previousLook;identityLook=previousIdentity;}
@@ -4726,6 +4748,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     MessageBoxW(hwnd,L"Conexion con el servidor interrumpida.",L"EDW",MB_ICONINFORMATION);
                     break;
                 }
+                if(wasAdmin&&!onlineGame.admin()){
+                    spectator=terrain.creative=world.flying=false;worldEdit.wand=false;
+                }
+                wasAdmin=onlineGame.admin();
+                bagTimer+=elapsed;if(bagTimer>=1){sendBag();bagTimer=0;}
+                for(auto& message:onlineGame.takeChat())chatHistory.add(message);
                 syncTerrain();
                 if(onlineGame.rejected()){chatHistory.add("SERVIDOR / EDICION RECHAZADA",true);}
             }
@@ -4762,6 +4790,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     eas::camera.move(dt,float(keys['W']-keys['S']),float(keys['D']-keys['A']),float(keys['E']-keys['Q']),keys[VK_SHIFT]);
                 previewYaw=eas::camera.yaw-eas::Camera::pi;previewPitch=-eas::camera.pitch;
             }
+            bool authorizedCommand=false;
+            if(network&&commandPending.empty()&&!onlineGame.approved.empty()){
+                commandPending=onlineGame.approved.front();onlineGame.approved.pop_front();authorizedCommand=true;
+            }
+            if(network&&!commandPending.empty()&&commandPending.front()!='/'){
+                onlineGame.sendText(commandPending);commandPending.clear();
+            }
             if(!commandPending.empty()){
                 bool slashCommand=commandPending.front()=='/';std::istringstream in(commandPending);std::string cmd,extra;in>>cmd;cmd=commands::lower(cmd);worldNotice=commandPending.front()=='/'?"COMANDO NO VALIDO":"TU: "+commandPending;commandPending.clear();
                 if(cmd=="/online"){
@@ -4773,6 +4808,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     else if(action=="leave"&&network)break;
                     else if(action=="join"&&!network)worldNotice="DIRECCION NO VALIDA";
                     else worldNotice=onlineGame.command(action,address);
+                }
+                else if(network&&slashCommand&&(!authorizedCommand||!onlineGame.admin())){
+                    if(!authorizedCommand&&onlineGame.approve(in.str())){slashCommand=false;worldNotice.clear();}
+                    else worldNotice="SOLO ADMINISTRADORES";
                 }
                 else if(cmd=="/gamemode"||cmd=="/gm"){int gm;if(in>>gm&&gm>=1&&gm<=3&&!(in>>extra)){spectator=gm==3;terrain.creative=gm!=1;if(gm!=2)worldEdit.wand=false;world.flying=spectator;world.resetJump();magicBolts.clear();worldNotice=gm==1?"SUPERVIVENCIA":gm==2?"CREATIVO":"ESPECTADOR";if(spectator){cameraZoom.remainder=0;cameraMode=fluid::CameraMode::First;cameraRig.ready=false;}else if(world.collides(world.player.x,world.player.y,world.player.z)){world.player.y=terrain.floorBelow(world.player.x,float(voxel::Top),world.player.z);cameraRig.ready=false;}if(spectator&&mode==Mode::Build){mode=Mode::Playing;capture(hwnd,true);}}}
                 else if(cmd=="/help"||cmd=="/list"){
@@ -5126,6 +5165,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     for(auto& m:terrain.mobs)if(m.hp>0&&entityVisible(world,m.x,m.y,m.z))rect(v,mx+(m.x-voxel::Min)*ww/96-.004f,my-(m.z-voxel::Min)*hh/96+.004f,.008f,.012f,m.kind==3||m.angry?Color{1,.25f,.3f}:mint);
                     rect(v,mx+(world.player.x-voxel::Min)*ww/96-.004f,my-(world.player.z-voxel::Min)*hh/96+.004f,.008f,.012f,white);
                 }
+                if(network&&showHud&&!inventoryOpen&&!mapOpen)onlineLabels(v,aspect,view*projection,world);
                 if(renderOptions.labels&&showHud&&!inventoryOpen&&!mapOpen){size_t n=0;for(auto& m:terrain.mobs){size_t id=n++;if(m.hp<=0||id>=npcVisuals.size()||!npcVisuals[id].drawn||std::hypot(m.x-world.player.x,m.z-world.player.z)>14)continue;
                     auto q=XMVector4Transform(XMVectorSet(m.x,id<npcVisuals.size()&&npcVisuals[id].labelY>m.y?npcVisuals[id].labelY:m.y+2.25f,m.z,1),view*projection);float w=XMVectorGetW(q);
                     if(w<=.1f)continue;float x=XMVectorGetX(q)/w,y=XMVectorGetY(q)/w;if(std::abs(x)>.97f||std::abs(y)>.94f)continue;
@@ -5156,6 +5196,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.925f,.009f,aspect,white);
                 std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
             renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
+        }
+        if(network&&onlineGame.ready()){
+            sendBag();onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing},.01f);
         }
         onlineGame.command("leave");atelier::save();
         if(!saveWorld()){

@@ -78,6 +78,7 @@ float4 PS(P p):SV_TARGET {
     return float4(lerp(p.c.r*float3(.98,.97,.94),float3(.16,.27,.30),coverage),1);
   }
   if(p.mat>990.5&&p.mat<991.5)return float4(lerp(p.c,float3(.065,.085,.13),p.fog*.85),.28);
+  if(p.mat==-15)return float4(p.c,saturate(p.fabric.x));
   if(p.mat==-10)return float4(p.c,.63);
   if(p.mat==-11)return float4(p.c,.86);
   if(p.mat==-14){

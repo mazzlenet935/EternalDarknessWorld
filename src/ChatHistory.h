@@ -30,10 +30,10 @@ struct History {
   if(messages.size()>Limit)messages.pop_front();
   scroll=0;
  }
- bool submit(const std::string& line){
+ bool submit(const std::string& line,bool online=false){
   if(line.empty()||line.size()>MaxInput||line.find_first_not_of(" \t")==std::string::npos)return false;
   if(sent.empty()||sent.back()!=line){sent.push_back(line);if(sent.size()>Limit)sent.pop_front();}
-  add(line.front()=='/'?line:"TU: "+line);
+  if(!online||line.front()=='/')add(line.front()=='/'?line:"TU: "+line);
   begin();return true;
  }
  void tick(float dt){for(auto& m:messages)m.age=std::min(60.f,m.age+std::max(0.f,dt));}

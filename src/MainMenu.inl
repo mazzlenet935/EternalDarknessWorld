@@ -13,13 +13,15 @@ constexpr Button home[]={
 };
 constexpr Button account[]={
     {.01f,.24f,.31f,"HOMBRE"},{.34f,.24f,.31f,"MUJER"},
-    {.01f,-.04f,.64f,""},{.01f,-.32f,.31f,"GUARDAR"},{.34f,-.32f,.31f,"VOLVER"}
+    {.01f,-.04f,.64f,""},{.01f,-.32f,.31f,"GUARDAR"},{.34f,-.32f,.31f,"VOLVER"},
+    {-.66f,-.51f,.58f,"INICIAR SESION"},{.01f,-.51f,.64f,"CREAR CUENTA"}
 };
 static auto buttons(){return page==Home?home:account;}
 static int listHit(float,float);
+static int options();
 static int hit(float x,float y){
     if(page==StoryList||page==ServerList)return listHit(x,y);
-    for(int i=0;i<5;++i){auto b=buttons()[i];if(hitBox(x,y,b.x,b.y,b.w,.135f))return i;}
+    for(int i=0;i<options();++i){auto b=buttons()[i];if(hitBox(x,y,b.x,b.y,b.w,.135f))return i;}
     return -1;
 }
 static void load(const std::filesystem::path& path){
@@ -123,6 +125,8 @@ static void landscape(std::vector<Vertex>& v,float aspect){
 }
 static void reset();
 #include "Lists.inl"
+#include "Account.inl"
+static int options(){return page==Account?(user.empty()?7:6):5;}
 static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& catalog){
     landscape(v,aspect);
     if(onlinePanel){overlayHud(v,aspect);return;}
@@ -134,19 +138,19 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.0.105",-.88f,.007f,aspect,jade);
+        centered(v,"0.0.106",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.36f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
-        centered(v,"CUENTA",.58f,.017f,aspect,gold);
+        centered(v,(user.empty()?std::string("CUENTA"):"CUENTA / "+user).c_str(),.58f,.011f,aspect,gold);
         rect(v,-.66f,.39f,.58f,.90f,{.065f,.14f,.18f});
         rpgPortrait(v,catalog,true,body,aspect);
         text(v,"AVATAR",.01f,.36f,.009f,aspect,jade);
         text(v,"GAMERTAG",.01f,.064f,.009f,aspect,jade);
         text(v,"CLIC PARA EDITAR  /  MAX 25",.01f,-.202f,.006f,aspect,paper);
     }
-    for(int i=0;i<5;++i){
-        auto b=buttons()[i];bool focus=i==(hover>=0?hover:selected);
+    for(int i=0;i<options();++i){
+        auto b=buttons()[i];if(i==5&&!user.empty())b.label="CERRAR SESION";bool focus=i==(hover>=0?hover:selected);
         bool chosen=page==Account&&i<2&&int(lowpoly::femaleBody(body))==i;
         rect(v,b.x,b.y,b.w,.135f,focus?gold:chosen?jade:Color{.18f,.31f,.35f});
         rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,focus?Color{.14f,.30f,.32f}:chosen?Color{.09f,.23f,.26f}:ink);
@@ -161,6 +165,7 @@ static void activate(HWND hwnd,int i){
     hover=-1;
     if(browsing()){listAction(hwnd,i);return;}
     if(page==Account){
+        if(i>=5){authenticate(hwnd,i==6);return;}
         if(i<2)body=size_t(i);
         else if(i==2)edit(hwnd);
         else if(i==3&&!save())MessageBoxW(hwnd,L"No se pudo guardar el perfil.",L"Cuenta",MB_ICONERROR);
@@ -168,7 +173,7 @@ static void activate(HWND hwnd,int i){
         return;
     }
     if(i==0)browse(hwnd,StoryList);
-    if(i==1)browse(hwnd,ServerList);
+    if(i==1&&signedIn(hwnd))browse(hwnd,ServerList);
     if(i==2)renderPanel=true;
     if(i==3){page=Account;draft=tag;body=look.body;selected=int(lowpoly::femaleBody(body));}
     if(i==4)DestroyWindow(hwnd);
@@ -177,9 +182,9 @@ static void key(HWND hwnd,WPARAM wp){
     if(renderPanel){if(wp==VK_ESCAPE||wp==VK_RETURN)reset();return;}
     if(wp==VK_ESCAPE){if(page!=Home)reset();else DestroyWindow(hwnd);}
     else if(wp==VK_RETURN)activate(hwnd,browsing()&&selected<4?7:selected);
-    else if(wp==VK_F2&&(page==Home||page==ServerList))onlinePanel=commandOpen=replaceAddress=true;
+    else if(wp==VK_F2&&(page==Home||page==ServerList)&&signedIn(hwnd))onlinePanel=commandOpen=replaceAddress=true;
     else if(wp==VK_UP||wp==VK_LEFT||wp==VK_DOWN||wp==VK_RIGHT||wp==VK_TAB){
-        hover=-1;int count=browsing()?11:5;
+        hover=-1;int count=browsing()?11:options();
         do{selected=(selected+((wp==VK_UP||wp==VK_LEFT)?count-1:1))%count;}
         while(browsing()&&((selected<4&&first+selected>=int(entries.size()))||(page==StoryList&&selected==6)));
         if(browsing()&&selected<4)current=first+selected;
