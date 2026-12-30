@@ -1,5 +1,5 @@
 #pragma once
-#include "NetIdentity.h"
+#include "AccountCore.h"
 #include "NetBag.h"
 #include "GameTag.h"
 #include <filesystem>
@@ -25,25 +25,24 @@ struct Record {
     bool admin=false;
     bool dirty=false;
     std::filesystem::path file,access;
-    bool open(const std::filesystem::path& root,const std::filesystem::path& permissions,const std::filesystem::path& users,const std::string& key,const std::string& tag,const std::string& login)try{
-        user=login;access=permissions;
-        if(access.empty())return false;
-        if(users.empty())return false;
-        std::filesystem::create_directories(users);
-        auto binding=users/("user-"+user+".txt");
-        if(!std::filesystem::exists(binding)){
-            auto tmp=users/("new-"+key+".tmp");
-            std::ofstream out(tmp);out<<key;out.close();
-            if(!out||!MoveFileExW(tmp.c_str(),binding.c_str(),MOVEFILE_WRITE_THROUGH))return false;
-        }
-        std::ifstream auth(binding);std::string expected;
-        if(!(auth>>expected)||expected!=key)return false;
-        id=key;name=tag;
+    bool open(const std::filesystem::path& root,const std::filesystem::path& permissions,const edw::accounts::Identity& identity,const std::string& tag)try{
+        if(!identity||permissions.empty())return false;
+        user=identity.login;access=permissions;id=identity.uuid;name=tag;
         std::filesystem::create_directories(root/"Players");
         file=root/"Players"/(id+".edw");
         std::filesystem::create_directories(access/"Players");
+        if(identity.legacyKey!="-"){
+            auto old=root/"Players"/(identity.legacyKey+".edw");
+            if(!std::filesystem::exists(file)&&std::filesystem::exists(old))
+                std::filesystem::copy_file(old,file);
+            auto oldAdmin=access/"Admins"/identity.legacyKey;
+            if(std::filesystem::exists(oldAdmin)){
+                std::filesystem::create_directories(access/"Admins"/id);
+                std::filesystem::remove(oldAdmin);
+            }
+        }
         admin=std::filesystem::exists(access/"Admins"/id);
-        std::ofstream member(access/"Players"/("user-"+user+".txt"));
+        std::ofstream member(access/"Players"/(id+".txt"));
         member<<user<<" "<<std::quoted(name)<<" "<<id;member.close();if(!member)return false;
         if(std::filesystem::exists(file)){
             std::ifstream in(file,std::ios::binary);

@@ -1,4 +1,5 @@
 #include "Online.h"
+#include "SavedSessions.h"
 #include "Saves.h"
 #include "server/EDWRelay.hpp"
 #include "NetMotion.h"
@@ -24,7 +25,19 @@ int main(){
     relay.accounts=tmp/"Database"/"Accounts";
     relay.access=tmp/"Server"/"Permissions"/"test";
     Game a,b;
-    if(a.login("alpha","testing-alpha").empty()||b.login("bravo","testing-bravo").empty())return 18;
+    using namespace edw::accounts;
+    auto firstKey=a.login("alpha","testing-alpha"),secondKey=b.login("bravo","testing-bravo");
+    if(firstKey.empty()||secondKey.empty())return 18;
+    std::filesystem::create_directories(relay.accounts);
+    std::ofstream(relay.accounts/"user-alpha.txt")<<firstKey;
+    auto original=Registry(relay.accounts).find("alpha",firstKey);
+    auto second=Registry(relay.accounts).update({},"bravo",secondKey);
+    if(!original||!second||original.uuid==second.uuid||Registry(relay.accounts).update({},"alpha",secondKey))return 31;
+    proof::Key stored,reopened;
+    if(!stored.open("alpha","testing-alpha"))return 32;
+    auto path=tmp/"Sessions"/(original.uuid+".session");
+    remember(path.parent_path(),original,stored);
+    if(restore(path,relay.accounts,reopened).uuid!=original.uuid||!a.useKey(reopened))return 33;
     a.identify("Alpha");b.identify("Bravo");
     Pose pa{1,5,3},pb{9,5,3};
     auto address="127.0.0.1:"+std::to_string(server->address.port);
@@ -77,15 +90,20 @@ int main(){
     fake.login("alpha","wrong-password");fake.identify("Alpha");
     fake.command("join",address);
     if(!pump([&]{fake.tick({},.005f);return !fake.active();}))return 26;
-    if(a.login("alpha","testing-alpha").empty())return 27;
+    auto nextKey=a.login("renamed_user","new-password");
+    if(nextKey.empty())return 27;
+    auto changed=Registry(relay.accounts).update(original,"renamed_user",nextKey);
+    if(changed.uuid!=original.uuid||Registry(relay.accounts).find("alpha",firstKey)||restore(path,relay.accounts,reopened))return 34;
     a.identify("Renamed");
     a.command("join",address);
     if(!pump([&]{return a.status()=="ONLINE / Test / 1 DE 8";}))return 11;
     if(a.terrainEdits().size()!=1||a.seed()!=seed||a.terrainEdits()[0][2]!=3)return 17;
     if(!a.admin()||a.inventory()!=data||a.position()[0]!=1||a.position()[2]!=3)return 28;
-    relay.console(server.get(),"/admin del Renamed",log);
+    fake.login("renamed_user","new-password");fake.identify("OtherTag");fake.command("join",address);
+    if(!pump([&]{fake.tick({},.005f);return !fake.active();})||!a.admin()||!a.players().empty())return 35;
+    relay.console(server.get(),"/admin del @renamed_user",log);
     if(!pump([&]{return !a.admin();}))return 29;
     if(!std::filesystem::exists(tmp/"Database"/"Accounts"/"user-alpha.txt")||
-       !std::filesystem::exists(relay.access/"Players"/"user-alpha.txt"))return 30;
+       !std::filesystem::exists(relay.access/"Players"/(original.uuid+".txt")))return 30;
     return 0;
 }

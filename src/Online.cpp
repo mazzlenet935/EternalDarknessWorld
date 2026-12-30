@@ -75,6 +75,10 @@ std::string Game::login(const std::string& user,const std::string& password){
     if(link||!account->key.open(user,password))return {};
     return proof::hex(account->key.pub);
 }
+bool Game::useKey(const proof::Key& key){
+    if(link||key.user.empty())return false;
+    account->key.clear();account->key=key;tag.clear();return true;
+}
 void Game::logout(){if(!link){account->key.clear();tag.clear();}}
 bool Game::approve(const std::string& line){
     if(!synced||!privileged||line.size()>180)return false;

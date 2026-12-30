@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 
+namespace proof {struct Key;}
 namespace edw::net {
 struct Action {
     uint8_t evasion{},progress{},blend{},low{},left{},right{};
@@ -48,6 +49,7 @@ public:
     std::string command(const std::string& action,const std::string& address="");
     void tick(Pose local,float elapsed);
     std::string login(const std::string& user,const std::string& password);
+    bool useKey(const proof::Key&);
     void logout();
     void identify(std::string name){tag=std::move(name);}
     bool approve(const std::string& line);

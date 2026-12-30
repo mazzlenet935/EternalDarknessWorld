@@ -27,6 +27,7 @@
 #include "NetMotion.h"
 #include "NetBag.h"
 #include "Database.h"
+#include "SavedSessions.h"
 #include "GameTag.h"
 #include "Saves.h"
 #include "RpgFoundation.h"
@@ -4526,7 +4527,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.0.106 Dedicated",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.0 Account Core",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         wchar_t exePath[32768]{};
         DWORD pathLength=GetModuleFileNameW(nullptr,exePath,32768);
@@ -4588,7 +4589,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running)break;
             bool network=!titleScreen::endpoint.empty();
-            auto dir=network?database::profile(titleScreen::user)/L"Online":titleScreen::chosen;
+            auto dir=network?database::profile(titleScreen::current.uuid)/L"Online":titleScreen::chosen;
             if(dir.empty())continue;
             auto loading=[&](float progress,const char* task){titleScreen::loading(renderer,v,progress,task);};
             loading(.06f,network?"CONECTANDO CON ENE":"ABRIENDO MUNDO");

@@ -14,7 +14,8 @@ constexpr Button home[]={
 constexpr Button account[]={
     {.01f,.24f,.31f,"HOMBRE"},{.34f,.24f,.31f,"MUJER"},
     {.01f,-.04f,.64f,""},{.01f,-.32f,.31f,"GUARDAR"},{.34f,-.32f,.31f,"VOLVER"},
-    {-.66f,-.51f,.58f,"INICIAR SESION"},{.01f,-.51f,.64f,"CREAR CUENTA"}
+    {-.66f,-.51f,.58f,"INICIAR SESION"},{.01f,-.51f,.64f,"CREAR CUENTA"},
+    {-.66f,-.67f,.42f,"CAMBIAR CUENTA"},{-.22f,-.67f,.42f,"OLVIDAR SESION"},{.22f,-.67f,.43f,"USUARIO Y CLAVE"}
 };
 static auto buttons(){return page==Home?home:account;}
 static int listHit(float,float);
@@ -126,7 +127,7 @@ static void landscape(std::vector<Vertex>& v,float aspect){
 static void reset();
 #include "Lists.inl"
 #include "Account.inl"
-static int options(){return page==Account?(user.empty()?7:6):5;}
+static int options(){return page==Account?(user.empty()?9:10):5;}
 static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& catalog){
     landscape(v,aspect);
     if(onlinePanel){overlayHud(v,aspect);return;}
@@ -138,9 +139,9 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.0.106",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.0",-.88f,.007f,aspect,jade);
     }else{
-        rect(v,-.74f,.68f,1.48f,1.36f,ink);
+        rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
         centered(v,(user.empty()?std::string("CUENTA"):"CUENTA / "+user).c_str(),.58f,.011f,aspect,gold);
         rect(v,-.66f,.39f,.58f,.90f,{.065f,.14f,.18f});
@@ -165,7 +166,7 @@ static void activate(HWND hwnd,int i){
     hover=-1;
     if(browsing()){listAction(hwnd,i);return;}
     if(page==Account){
-        if(i>=5){authenticate(hwnd,i==6);return;}
+        if(i>=5){accountAction(hwnd,i);return;}
         if(i<2)body=size_t(i);
         else if(i==2)edit(hwnd);
         else if(i==3&&!save())MessageBoxW(hwnd,L"No se pudo guardar el perfil.",L"Cuenta",MB_ICONERROR);

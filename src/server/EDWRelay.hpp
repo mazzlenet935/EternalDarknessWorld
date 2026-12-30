@@ -56,7 +56,7 @@ public:
             bool kick=op.starts_with("kick "),enable=op.starts_with("admin set ");
             auto target=op.substr(kick?5:10);
             for(size_t i=0;i<players.size();++i){
-                auto& p=players[i];if(!p.session||(lower(p.record.name)!=target&&"@"+p.record.user!=target))continue;
+                auto& p=players[i];if(!p.session||((target.starts_with("@")?"@"+p.record.user:lower(p.record.name))!=target))continue;
                 if(kick){enet_peer_disconnect_now(host->peers+i,Kick);retire(host,i);log("Kick "+target);return;}
                 if(!p.record.role(enable)){log("Error al guardar permisos");return;}
                 send(host->peers+i,enable?"ROLE 1":"ROLE 0");log(line);return;
@@ -90,8 +90,11 @@ public:
             auto user=cut==msg.npos?std::string{}:msg.substr(101,cut-101);
             auto tag=cut==msg.npos?std::string{}:msg.substr(cut+1);
             bool ok=!id.empty()&&validName(tag)&&proof::valid(user);
-            for(auto& other:players)if(other.session&&(other.record.id==id||_stricmp(other.record.name.c_str(),tag.c_str())==0))ok=false;
-            if(!ok||!p.record.open(world.directory(),access,accounts,id,tag,user)){
+            edw::accounts::Identity identity;
+            if(ok&&!accounts.empty())try{identity=edw::accounts::Registry(accounts).find(user,id);}
+            catch(...){log("Registro de cuentas no disponible");}
+            for(auto& other:players)if(other.session&&(other.record.id==identity.uuid||_stricmp(other.record.name.c_str(),tag.c_str())==0))ok=false;
+            if(!ok||!p.record.open(world.directory(),access,identity,tag)){
                 log("Login rechazado: nombre duplicado o perfil invalido");enet_peer_disconnect_now(e.peer,Kick);retire(h,i);return;
             }
             p.session=s.id;
