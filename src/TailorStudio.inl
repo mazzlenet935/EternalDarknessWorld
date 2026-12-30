@@ -297,7 +297,7 @@ static void ui(std::vector<Vertex>& v,float aspect){
     };
     auto btn=[&](int id,std::string s,float x,float y,float w,bool on=false,float h=.083f){
         buttons.push_back({x,y+h*.5f,w,h,id});
-        rect(v,x,y+h*.5f,w,h,on?Color{.14f,.33f,.35f}:Color{.085f,.131f,.18f});
+        rect(v,x,y+h*.5f,w,h,menuLight({.085f,.131f,.18f},x,y+h*.5f,w,h,on));
         if(on)rect(v,x,y+h*.5f,.005f,h,gold);
         label(s,x,y,w,on?gold:white);
     };
@@ -348,7 +348,7 @@ static void ui(std::vector<Vertex>& v,float aspect){
     for(int i=0;i<8;++i){
         float x=.59f+i*.05f;
         buttons.push_back({x,.202f,.046f,.081f,40+i});
-        rect(v,x,.202f,.046f,.081f,i==dye?white:panel);
+        rect(v,x,.202f,.046f,.081f,menuLight(i==dye?gold:panel,x,.202f,.046f,.081f,i==dye));
         rect(v,x+.004f,.194f,.038f,.065f,threadColor(i+1,true));
     }
     label("3 / APLICAR",.59f,.059f,.39f,cyan);
@@ -572,3 +572,4 @@ static bool input(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     return true;
 }
 }
+

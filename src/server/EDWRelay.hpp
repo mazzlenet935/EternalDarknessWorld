@@ -9,7 +9,8 @@ class EDWRelay: public Stability{
     using Frame=std::array<uint8_t,72>;
     struct Player {
         uint64_t session=0,seen=0,login=0,spoke=0;
-        std::string challenge;
+        std::string challenge,outfit,equipment,garments;
+        uint64_t lastLook=0,lastWear=0;
         Frame pose{};
         Record record;
         float hp=20;bool immune=false;uint64_t lastAttack=0;
@@ -104,7 +105,12 @@ public:
                 log("Login rechazado: nombre duplicado o perfil invalido");enet_peer_disconnect_now(e.peer,Kick);retire(h,i);return;
             }
             p.session=s.id;
-            for(auto& other:players)if(other.session&&other.session!=s.id)send(e.peer,label(other));
+            for(auto& other:players)if(other.session&&other.session!=s.id){
+                send(e.peer,label(other));
+                if(!other.outfit.empty())send(e.peer,other.outfit);
+                if(!other.garments.empty())send(e.peer,other.garments);
+                if(!other.equipment.empty())send(e.peer,other.equipment);
+            }
             broadcast(h,label(p));log("ONLINE "+tag+" "+identity.uuid.substr(0,12));
             send(e.peer,p.record.admin?"ROLE 1":"ROLE 0");
             send(e.peer,"SPAWN "+std::string(reinterpret_cast<const char*>(p.record.pos.data()),12)+p.record.bag);
@@ -114,6 +120,19 @@ public:
         if(update){
             std::memcpy(frame.data()+4,&s.id,8);p.pose=frame;p.seen=millis();
             std::memcpy(p.record.pos.data(),frame.data()+12,12);p.record.dirty=true;
+        }else if(msg.starts_with("LOOK EDW_MODEL_8 ")&&msg.size()<=48005&&(!p.lastLook||millis()-p.lastLook>=200)){
+            p.lastLook=millis();
+            p.outfit="LOOK "+std::to_string(p.session)+" "+msg.substr(5);
+            broadcast(h,p.outfit);
+        }else if(msg.starts_with("WEAR ")&&msg.size()<=48005&&(!p.lastWear||millis()-p.lastWear>=200)){
+            p.lastWear=millis();p.garments="WEAR "+std::to_string(p.session)+" "+msg.substr(5);
+            broadcast(h,p.garments);
+        }else if(msg.starts_with("HANDS ")&&msg.size()<40){
+            int right,left;std::istringstream in(msg.substr(6));
+            if(in>>right>>left&&edw::adventure::validItem(right)&&edw::adventure::validItem(left)){
+                auto packet="HANDS "+std::to_string(p.session)+" "+std::to_string(right)+" "+std::to_string(left);
+                if(p.equipment!=packet){p.equipment=packet;broadcast(h,packet);}
+            }
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
         }else if(msg.starts_with("VITAL ")&&msg.size()<60){

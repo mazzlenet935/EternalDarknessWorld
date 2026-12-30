@@ -51,7 +51,7 @@ static void drawList(std::vector<Vertex>& v,float aspect){
         bool focus=enabled&&i==(hover>=0?hover:selected);
         bool active=i<4&&first+i==current;
         rect(v,b.x,b.y,b.w,.135f,focus?gold:active?jade:Color{.13f,.25f,.30f});
-        rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,active||focus?Color{.10f,.24f,.27f}:ink);
+        rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,uiLight(ink,enabled&&i==hover,active||(enabled&&hover<0&&i==selected)));
         if(i<4){
             auto& e=entries[first+i];
             name(v,wide(e.label),online?-.32f:0,b.y-.066f,online?.47f:1.23f,aspect);

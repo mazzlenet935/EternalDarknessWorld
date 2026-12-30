@@ -139,7 +139,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.1.1",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.2",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
@@ -154,7 +154,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         auto b=buttons()[i];if(i==5&&!user.empty())b.label="CERRAR SESION";bool focus=i==(hover>=0?hover:selected);
         bool chosen=page==Account&&i<2&&int(lowpoly::femaleBody(body))==i;
         rect(v,b.x,b.y,b.w,.135f,focus?gold:chosen?jade:Color{.18f,.31f,.35f});
-        rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,focus?Color{.14f,.30f,.32f}:chosen?Color{.09f,.23f,.26f}:ink);
+        rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,uiLight(ink,i==hover,chosen||(hover<0&&selected==i)));
         if(page==Account&&i==2){name(v,draft,b.x+b.w*.5f,b.y-.067f,b.w-.05f,aspect);continue;}
         float size=std::min(.010f,b.w*aspect/(6.f*float(strlen(b.label))+10.f));
         text(v,b.label,b.x+b.w*.5f-3*float(strlen(b.label))*size/aspect,b.y-.067f+3.5f*size,size,aspect,focus?gold:chosen?jade:paper);

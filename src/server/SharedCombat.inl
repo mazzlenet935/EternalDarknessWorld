@@ -52,6 +52,12 @@
         p.lastAttack=now;prepare();
         auto& mobs=arena->terrain->mobs;
         auto& a=p.record.pos;arena->player={a[0],a[1],a[2]};
+        if(magic){
+            int side=1;in>>side;
+            std::ostringstream out;
+            out<<"CAST "<<p.session<<' '<<a[0]<<' '<<a[1]<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<(side<0?-1:1);
+            broadcast(host,out.str());
+        }
         const auto count=mobs.size();
         std::vector<size_t> slots;
         if(pvp)for(size_t j=0;j<players.size();++j)if(j!=slot&&live(players[j],now)){

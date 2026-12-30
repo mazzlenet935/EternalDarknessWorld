@@ -20,6 +20,7 @@ struct Pose {
     float x{},y{},z{},yaw{},phase{},motion{},run{},air{},crouch{},vy{};
     uint8_t body{},skin{};Action action{};
 };
+struct Cast {uint64_t id;float x,y,z,yaw,pitch,charge;int side;};
 struct Actor {
     Pose pose{},target{};
     uint64_t seen{};
@@ -50,7 +51,15 @@ public:
     std::deque<std::pair<int,float>> hits;
     std::deque<int> defeated;
     int stage=0;
-    void swing(float yaw,float pitch,float charge,bool spell);
+    void swing(float yaw,float pitch,float charge,bool spell,int side=1);
+    void garments(const std::string& data);
+    std::map<uint64_t,std::string> fabrics;
+    void outfit(const std::string& model);
+    void hands(int right,int left);
+    std::map<uint64_t,std::string> outfits;
+    std::map<uint64_t,std::pair<int,int>> equipment;
+    std::deque<Cast> casts;
+    const auto& roster()const{return names;}
     void vitals(float hp,float maximum,bool immune);
     Game();
     ~Game();

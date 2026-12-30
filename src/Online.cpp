@@ -88,8 +88,17 @@ bool Game::sendText(const std::string& line){
     if(!synced||line.empty()||line.size()>180||line[0]=='/')return false;
     ene::send(link->server,"CHAT "+line);return true;
 }
-void Game::swing(float yaw,float pitch,float charge,bool spell){
-    if(synced)ene::send(link->server,"SWING "+std::to_string(int(spell))+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(charge));
+void Game::garments(const std::string& data){
+    if(synced&&data.size()<=48000)ene::send(link->server,"WEAR "+data);
+}
+void Game::outfit(const std::string& model){
+    if(synced&&model.size()<=48000&&model.starts_with("EDW_MODEL_8 "))ene::send(link->server,"LOOK "+model);
+}
+void Game::hands(int right,int left){
+    if(synced)ene::send(link->server,"HANDS "+std::to_string(right)+" "+std::to_string(left));
+}
+void Game::swing(float yaw,float pitch,float charge,bool spell,int side){
+    if(synced)ene::send(link->server,"SWING "+std::to_string(int(spell))+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(charge)+" "+std::to_string(side));
 }
 void Game::vitals(float hp,float maximum,bool immune){
     if(synced)ene::send(link->server,"VITAL "+std::to_string(hp)+" "+std::to_string(maximum)+" "+std::to_string(int(immune)));
@@ -117,7 +126,7 @@ std::string Game::command(const std::string& action,const std::string& address){
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
         if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
-        stage=0;health.clear();hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
+        stage=0;outfits.clear();fabrics.clear();equipment.clear();casts.clear();health.clear();hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
@@ -164,6 +173,22 @@ void Game::tick(Pose local,float elapsed){
             if(ok){mobs=next;receivedMobs=true;}
         }
         enet_packet_destroy(e.packet);
+        if((msg.starts_with("LOOK ")||msg.starts_with("WEAR "))&&msg.size()<=48026){
+            uint64_t who=0;auto end=msg.data()+msg.size();
+            auto r=std::from_chars(msg.data()+5,end,who);
+            if(r.ec==std::errc{}&&r.ptr<end&&*r.ptr==' '&&who!=l.self&&names.contains(who))
+                (msg[0]=='W'?fabrics:outfits)[who]=msg.substr(size_t(r.ptr-msg.data())+1);
+        }
+        if(msg.starts_with("HANDS ")){
+            uint64_t who;int right,left;std::istringstream in(msg.substr(6));
+            if(in>>who>>right>>left&&names.contains(who)&&who!=l.self)equipment[who]={right,left};
+        }
+        if(msg.starts_with("CAST ")&&casts.size()<64){
+            Cast c{};std::istringstream in(msg.substr(5));
+            if(in>>c.id>>c.x>>c.y>>c.z>>c.yaw>>c.pitch>>c.charge>>c.side&&c.id!=l.self&&names.contains(c.id)
+              &&std::abs(c.x)<=10000&&std::abs(c.y)<=10000&&std::abs(c.z)<=10000&&std::isfinite(c.yaw)
+              &&std::abs(c.pitch)<=1.58f&&c.charge>=0&&c.charge<=1&&(c.side==1||c.side==-1))casts.push_back(c);
+        }
         if(msg.starts_with("LIFE ")){
             uint64_t who;float ratio;std::istringstream in(msg.substr(5));
             if(in>>who>>ratio&&names.contains(who)&&ratio>=0&&ratio<=1)health[who]=ratio;
@@ -196,7 +221,7 @@ void Game::tick(Pose local,float elapsed){
             uint64_t who=0;const char* end=msg.data()+msg.size();
             auto res=std::from_chars(msg.data()+5,end,who);
             if(res.ec!=std::errc{}||!who)continue;
-            if(msg.starts_with("LEFT ")){health.erase(who);actors.erase(who);names.erase(who);continue;}
+            if(msg.starts_with("LEFT ")){outfits.erase(who);fabrics.erase(who);equipment.erase(who);health.erase(who);actors.erase(who);names.erase(who);continue;}
             if(res.ptr==end||*res.ptr!=' '||end-res.ptr>181)continue;
             std::string text(res.ptr+1,end);
             if(msg.starts_with("NAME ")){if(names.size()<128)names[who]=text;}

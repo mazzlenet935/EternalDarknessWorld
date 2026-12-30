@@ -80,8 +80,14 @@ int main(){
     if(!pump([&]{return a.receivedMobs&&b.receivedMobs&&a.mobs[0][4]>0;}))return 38;
     pb.x=2.5f;
     if(!pump([&]{return a.players().begin()->second.target.x==2.5f;}))return 39;
-    a.swing(1.570796f,0,0,false);
+    std::string model="EDW_MODEL_8 test";
+    std::string garment(7682,'\0');garment.back()=42;
+    a.outfit(model);a.garments(garment);a.hands(edw::adventure::Magic,0);
+    auto equipped=[&]{return b.roster().size()==2&&b.outfits[a.localId()]==model&&b.fabrics[a.localId()]==garment&&b.equipment[a.localId()].first==edw::adventure::Magic;};
+    if(!pump(equipped))return 50;
+    a.swing(1.570796f,0,0,true,-1);
     if(!pump([&]{return !b.hits.empty();})||b.hits.front().first!=-1||b.hits.front().second<=0)return 40;
+    if(b.casts.size()!=1||b.casts.front().id!=a.localId()||b.casts.front().side!=-1||!a.casts.empty())return 51;
     b.vitals(18,20,false);
     if(!pump([&]{return a.health.contains(b.localId())&&a.health.at(b.localId())<1;}))return 41;
     // Engage the same neutral NPC from both clients' shared scene.
@@ -118,6 +124,9 @@ int main(){
     b.command("join",address);
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 8;
     if(a.players().begin()->first==first)return 9;
+    if(!pump(equipped)||!b.casts.empty())return 52;
+    a.garments("");a.hands(0,0);
+    if(!pump([&]{return b.fabrics[a.localId()].empty()&&!b.equipment[a.localId()].first;}))return 53;
     a.command("leave");b.command("leave");
     if(!pump([&]{return !server->connectedPeers;}))return 10;
     if(!relay.flush()||!std::filesystem::exists(relay.world.directory()/"Entities"/"npcs.edw"))return 42;
