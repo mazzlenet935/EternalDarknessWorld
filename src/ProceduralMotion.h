@@ -162,7 +162,8 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
         }
         float crouch=crouchWeight(w);
         if(crouch>.001f){
-            auto low=sample(ids.sneak,false);
+            auto* stance=findMotion(bank,lowpoly::femaleBody(a.body)?"Default Girl sneak":"Default Boy sneak",w.combatMode);
+            auto low=stance?stance->sample(0):sample(ids.sneak,false);
             if(moving>.001f)low=blank::blend(low,sample(ids.sneaking,true),moving);
             clips=blank::blend(clips,low,crouch);
         }
@@ -170,8 +171,10 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
         if(air>.001f)clips=blank::blend(clips,sample(ids.fly,false),air);
         // Keep head tracking, contact IK and combat on top of the authored stride.
         auto head=pose[8].rotation;
-        pose=blank::blend(pose,clips,.94f);
-        pose[8].rotation.x+=head.x*.94f;pose[8].rotation.y+=head.y*.94f;
+        // Keep the authored contact pose exact at the end of a crouch.
+        float mix=.94f+.06f*crouch;
+        pose=crouch>=1.f?clips:blank::blend(pose,clips,mix);
+        pose[8].rotation.x+=head.x*mix;pose[8].rotation.y+=head.y*mix;
         authored=.70f+.30f*crouch;
     }
     auto m=zora::fittedPose(pose,a);
