@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <map>
 #include "RemoteState.h"
+#include "Fixtures.h"
 #include "ContentPacks.h"
 #include "WorldJournal.h"
 #include <deque>
@@ -24,7 +25,7 @@ static_assert(sizeof(Action)==18);
 struct Bubble{uint64_t id;std::string text;float age;};
 struct Pose {
     float x{},y{},z{},yaw{},phase{},motion{},run{},air{},crouch{},vy{};
-    uint8_t body{},skin{};Action action{};
+    uint8_t body{},skin{};Action action{};float lookOffset{},lookPitch{};
 };
 struct Actor {
     Pose pose{},target{};
@@ -51,6 +52,12 @@ class Game : public RemoteState {
     WorldJournal<TerrainEdit> edits;
 public:
     std::map<uint64_t,unsigned> latency;
+    fixtures::Layout layout;
+    bool layoutChanged=false;
+    std::map<uint64_t,float> fighting;
+    std::array<float,6> mobFight{};
+    void placeFixture(const fixtures::Unit& u);
+    void removeFixture(uint64_t id);
     packs::Profile content;
     std::string scope,dress,sewn;
     std::array<std::array<float,10>,6> mobs{};
@@ -58,7 +65,7 @@ public:
     std::deque<std::pair<int,float>> hits;
     std::deque<int> defeated;
     int stage=0;
-    void swing(float yaw,float pitch,float charge,bool spell,int side=1);
+    void swing(float yaw,float pitch,float charge,bool spell,int side=1,bool peaceful=false);
     bool publish(std::string_view key,const std::string& payload);
     void garments(const std::string& data);
     void outfit(const std::string& model);

@@ -1,8 +1,12 @@
 // Native world fixtures and pattern workspace, sharing one tailoring inventory.
 namespace atelier {
 using namespace edw::tailor;
-static std::array<voxel::DynamicBox,3> stations{};
-static bool placed=false,relocate=false,drag=false,spin=false;
+static edw::fixtures::Layout layout;
+static std::filesystem::path layoutPath;
+static int choice=-1;
+static uint64_t targetId=0;
+static edw::fixtures::Unit ghost;
+static bool previewOn=false,validSpot=false,confirmPlace=false,removeRequest=false,drag=false,spin=false;
 static int aimed=-1,viewId=0,page=0,tool=0,dye=1,fabric=0,down=-1,hover=-1,join=-1,lastX=0,lastY=0;
 static float angle=0,zoom=1,pan=0,panX=0;
 static int sizeId=1;
@@ -27,42 +31,37 @@ static bool save(){
     return true;
 }
 static void remember(){if(undo.size()>=24)undo.erase(undo.begin());undo.push_back(sewing);}
-static void sync(voxel::Terrain& t){if(placed)for(auto b:stations)t.dynamicBoxes.push_back(b);}
-static bool place(World& w){
-    auto& t=*w.terrain;buildingSite.sync(t);
-    auto p=w.player;auto next=stations;
-    for(int attempt=0;attempt<8;++attempt){
-        float a=yaw+attempt*original::pi*.25f;
-        int dx=int(std::round(std::sin(a))),dz=int(std::round(std::cos(a)));
-        bool flip=std::abs(std::sin(a))>std::abs(std::cos(a));
-        bool ok=true;float y0=0;
-        for(int i=0;i<3;++i){
-            float offset=i==0?0:i==1?-1.65f:1.65f;
-            float x=p.x+dx*3.f+(flip?0:offset),z=p.z+dz*3.f+(flip?offset:0);
-            float y=t.surfaceField.floorBelow(x,p.y+1,z);
-            if(!i)y0=y;
-            auto& b=next[i];b={x,y,z,i?.56f:2.f,i?1.9f:.91f,i?.54f:1.18f,0};
-            if(std::abs(y-p.y)>1.6f||std::abs(y-y0)>.35f)ok=false;
-            for(float sx:{-.49f,0.f,.49f})for(float sz:{-.49f,0.f,.49f}){
-                float px=x+sx*b.w,pz=z+sz*b.d;
-                if(std::abs(t.surfaceField.floorBelow(px,y+.4f,pz)-y)>.12f||t.solidAt(px,y+.2f,pz)||t.solidAt(px,y+.8f,pz))ok=false;
-            }
-            for(auto q:t.dynamicBoxes)if(std::abs(x-q.x)<(q.w+b.w)*.5f&&std::abs(z-q.z)<(q.d+b.d)*.5f&&y+b.h>q.y&&q.y+q.h>y+.01f)ok=false;
-        }
-        if(ok){stations=next;placed=true;sync(t);return true;}
-    }
-    sync(t);return false;
+static void resetFixtures(){
+    layout={};choice=aimed=-1;previewOn=confirmPlace=removeRequest=false;targetId=0;
+}
+static void sync(voxel::Terrain& t){layout.append(t);}
+static void rebuild(voxel::Terrain& t){buildingSite.sync(t);sync(t);}
+static bool commit(voxel::Terrain& t,edw::fixtures::Layout next)try{
+    accounts::replace(layoutPath,next.encode(true));
+    layout=std::move(next);rebuild(t);return true;
+}catch(...){return false;}
+static void previewSpot(const World& w){
+    auto& t=*w.terrain;auto p=w.player;
+    float range=std::clamp(2.9f-pitch*1.6f,1.7f,4.1f);
+    float x=std::round((p.x+std::sin(yaw)*range)*4)*.25f,z=std::round((p.z+std::cos(yaw)*range)*4)*.25f;
+    ghost={0,choice,x,t.surfaceField.floorBelow(x,p.y+1,z),z};
+    auto b=ghost.box();
+    previewOn=true;
+    validSpot=std::abs(p.y-ghost.y)<=1.6f&&layout.space(ghost)&&ghost.supported(t);
+    for(auto& q:t.dynamicBoxes)if(std::abs(b.x-q.x)<(q.w+b.w)*.5f&&std::abs(b.z-q.z)<(q.d+b.d)*.5f&&b.y+b.h>q.y&&q.y+q.h>b.y+.01f)validSpot=false;
 }
 static int target(const World& w){
-    if(!placed||combatMode||spectator||selectedPlan>=0)return -1;
+    targetId=0;
+    if(layout.items.empty()||choice>=0||combatMode||spectator||selectedPlan>=0)return -1;
     auto p=aimOrigin(w),dir=fluid::lookDirection(yaw,pitch);
     surfaceworld::Point o{p.x,p.y,p.z},d{dir.x,dir.y,dir.z};
     float range=4.8f;auto hit=w.terrain->surfaceField.ray(o,d,range);
     if(hit.hit)range=building::distance(o,hit.p)+.03f;
     int result=-1;
-    for(int i=0;i<3;++i){
-        float k=building::rayBox(o,d,stations[i],range,.075f);
-        if(k>=0&&k<range){range=k;result=i;}
+    for(auto& item:layout.items){
+        auto bounds=item.box();
+        float k=building::rayBox(o,d,bounds,range,.075f);
+        if(k>=0&&k<range){range=k;result=item.kind;targetId=item.id;}
     }
     return result;
 }
@@ -145,6 +144,7 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         }
         block(.84f,.9f,0,.15f,.025f,1.05f,gold);
         for(int i=0;i<=30;++i)block(.792f,.926f,.45f-i*.03f,i%5?.035f:.066f,.003f,.006f,panel);
+        if(!editor)return;
         block(.793f,.93f,.45f-.15f*cloth.easeCm,.085f,.005f,.022f,{.77f,.05f,.14f});
         if(editor)for(int i=0;i<=6;++i){
             float z=.45f-.15f*i;
@@ -202,18 +202,19 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
     if(!editor||tilt>-.2f){block(0,0,0,.65f,.05f,.56f,{.19f,.23f,.28f});block(0,.05f,0,.59f,.018f,.51f,gold);}
     auto& body=models->bodies[id-1];
     float scale=blank::modelScale*(editor?sizes[sizeId]:1.f);
-    auto at=[&](Vec p,int bone){p=posePoint(p,bone,id==1,pose);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
+    auto at=[&](Vec p,int bone){p=posePoint(p,bone,id==1,editor?pose:0);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
     for(auto& t:body){
         Vec p[3];
         for(int i=0;i<3;++i)p[i]=anatomy::rest(t.bone,t.points[i]);
         auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
         face(at(p[0],t.bone),at(p[1],t.bone),at(p[2],t.bone),shade({.98f,.97f,.94f},light),-1);
-        if(guides)for(int k=0;k<3;++k){
+        if(!editor||guides)for(int k=0;k<3;++k){
             auto& vertex=v[v.size()-3+k];
             vertex.material=997;vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
         }
     }
+    if(!editor)return;
     for(auto& f:tailor::surface(body,cloth.shape)){
         auto code=cloth.cells[f.cell];
         ClothFilter filter(cloth,f.cell,editor?&mark.area:nullptr);
@@ -230,8 +231,18 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
     }
 }
 static void fixtures(std::vector<Vertex>& v,Vec eye){
-    if(!placed)return;
-    for(int i=0;i<3;++i){auto b=stations[i];if(std::hypot(eye.x-b.x,eye.z-b.z)<22.f)station(v,i,{b.x,b.y,b.z},false);}
+    auto draw=[&](const edw::fixtures::Unit& u){
+        if(std::hypot(eye.x-u.x,eye.z-u.z)<22.f&&v.size()<620000)station(v,u.kind,{u.x,u.y,u.z},false);
+    };
+    if(previewOn){
+        draw(ghost);auto b=ghost.box();
+        auto ink=validSpot?cyan:Color{1,.2f,.18f};
+        for(float side:{-1.f,1.f}){
+            box(v,{b.x,b.y+.01f,b.z+side*b.d*.5f},{b.w,.022f,.04f},ink);
+            box(v,{b.x+side*b.w*.5f,b.y+.01f,b.z},{.04f,.022f,b.d},ink);
+        }
+    }
+    for(auto& u:layout.items)draw(u);
 }
 static void camera(Vec& eye,Vec& focus){
     float size=sizes[sizeId];

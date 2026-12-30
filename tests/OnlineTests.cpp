@@ -97,6 +97,11 @@ int main(){
     if(a.content.chi!=145||b.scope!=original.uuid)return 63;
     if(a.players().begin()->second.pose.x!=9||b.players().begin()->second.pose.x!=1)return 5;
     if(!pump([&]{return a.receivedMobs&&b.receivedMobs&&a.mobs[0][4]>0;}))return 38;
+    if(!a.layout.items.empty()||!b.layout.items.empty())return 69;
+    pa.lookOffset=.76f;pa.lookPitch=-.32f;
+    if(!pump([&]{auto& remote=b.players().begin()->second.pose;return std::abs(remote.lookOffset-.76f)<.02f&&std::abs(remote.lookPitch+.32f)<.02f;}))return 70;
+    a.placeFixture({0,0,1,5,6});
+    if(!pump([&]{return a.layout.items.size()==1&&b.layout.items.size()==1&&b.layout.items[0].z==6;}))return 71;
     pb.x=2.5f;
     if(!pump([&]{return a.players().begin()->second.target.x==2.5f;}))return 39;
     std::string model="EDW_MODEL_8 test";
@@ -108,6 +113,9 @@ int main(){
     a.swing(1.570796f,0,0,true,-1);
     if(!pump([&]{return !b.hits.empty();})||b.hits.front().first!=-1||b.hits.front().second<=0)return 40;
     if(b.casts.size()!=1||b.casts.front().id!=a.localId()||b.casts.front().side!=-1||!a.casts.empty())return 51;
+    if(!a.fighting.contains(b.localId()))return 72;
+    b.removeFixture(b.layout.items.front().id);
+    if(!pump([&]{return !b.takeChat().empty();})||relay.world.layout.items.empty())return 73;
     b.vitals(18,20,false);
     if(!pump([&]{return a.health.contains(b.localId())&&a.health.at(b.localId())<1;}))return 41;
     // Engage the same neutral NPC from both clients' shared scene.
@@ -148,7 +156,11 @@ int main(){
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 8;
     if(a.players().begin()->first==first)return 9;
     if(!pump(equipped)||!b.casts.empty())return 52;
+    if(b.layout.items.size()!=1||b.layout.items[0].kind!=0)return 74;
     if(!pump(lifeKnown))return 56;
+    auto priorHits=b.hits.size();
+    a.swing(1.570796f,0,0,true,1,true);
+    if(!pump([&]{return !b.casts.empty();})||b.hits.size()!=priorHits)return 76;
     a.garments("");a.hands(0,0);
     if(!pump([&]{return b.fabrics[a.localId()].empty()&&!b.equipment[a.localId()].first;}))return 53;
     a.garments(garment);
@@ -178,6 +190,7 @@ int main(){
     a.command("join",address);
     if(!pump([&]{return a.status()=="ONLINE / Test / 1 DE 8";}))return 11;
     if(a.dress!=model||a.sewn!=garment)return 64;
+    if(a.layout.items.size()!=1||a.layout.items[0].z!=6)return 75;
     if(a.terrainEdits().size()!=1||a.seed()!=seed||a.terrainEdits()[0][2]!=3)return 17;
     if(!a.admin()||a.inventory()!=data||a.position()[0]!=1||a.position()[2]!=3)return 28;
     fake.login("renamed_user","new-password");fake.identify("OtherTag");fake.command("join",address);

@@ -1,5 +1,6 @@
 #pragma once
 #include "../WorldJournal.h"
+#include "../Fixtures.h"
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -37,6 +38,7 @@ class ServerWorld {
 #endif
     }
 public:
+    edw::fixtures::Layout layout;
     const auto& changes()const{return edits.entries();}
     std::filesystem::path directory()const{return file.parent_path();}
     std::string title="Eternal Server";
@@ -46,7 +48,7 @@ public:
         if(lock!=INVALID_HANDLE_VALUE)CloseHandle(lock);
         lock=INVALID_HANDLE_VALUE;
 #endif
-        file.clear();edits.clear();
+        file.clear();edits.clear();layout={};
     }
     bool open(const std::filesystem::path& dir,const std::string& name,uint32_t initialSeed=0)try{
         close();title=name.substr(0,36);
@@ -56,6 +58,7 @@ public:
         if(lock==INVALID_HANDLE_VALUE)return false;
 #endif
         file=dir/"terrain.edw";
+        if(!layout.load(dir/"fixtures.edw"))return false;
         if(!std::filesystem::exists(file)){seed=initialSeed?initialSeed:std::random_device{}();return persist();}
         std::ifstream in(file);
         std::string magic;size_t n;
@@ -68,8 +71,8 @@ public:
     }catch(...){close();return false;}
     template<class Send> void snapshot(size_t capacity,Send send){
         send("WORLD "+std::to_string(seed)+" "+std::to_string(capacity)+" "+title);
-        edits.replay(send);
-        send("EDW/3 READY");
+        edits.replay(send);send(layout.encode(false));
+        send("EDW/4 READY");
     }
     bool carve(const std::string& msg,const unsigned char* pose){
         Edit::Value b{};float p[3];

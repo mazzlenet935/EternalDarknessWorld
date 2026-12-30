@@ -11,7 +11,7 @@ static void onlineLabels(std::vector<Vertex>& v,float aspect,XMMATRIX vp,const W
         if(std::abs(x)>1||y<-.95f||y>.96f)return;
         auto card=[&](const std::string& text,float opacity,float rise,bool tag){
             auto first=v.size();
-            auto str=titleScreen::wide(text);
+            auto str=local&&tag?titleScreen::tag:titleScreen::wide(text);
             float width=std::min(1.55f,std::max(.135f,(.076f+.033f*float(str.size()))/aspect));
             float cx=std::clamp(x,-.99f+width/2,.99f-width/2);
             rect(v,cx-width/2,y+.034f+rise,width,.068f,tag?Color{.02f,.14f,.16f}:Color{.031f,.045f,.09f});
@@ -21,9 +21,10 @@ static void onlineLabels(std::vector<Vertex>& v,float aspect,XMMATRIX vp,const W
         };
         if(!local){
             auto it=onlineGame.health.find(id);
-            lifeBar(v,x,y-.039f,aspect,it==onlineGame.health.end()?1.f:it->second);
-            card(onlineGame.name(id),1,0,true);
+            if(onlineGame.fighting.contains(id))lifeBar(v,x,y-.039f,aspect,it==onlineGame.health.end()?1.f:it->second);
         }
+        card(onlineGame.name(id),1,0,true);
+        if(!onlineGame.ready())return;
         int count=0;
         for(auto i=onlineGame.bubbles().rbegin();i!=onlineGame.bubbles().rend()&&count<6;++i){
             if(i->id!=id)continue;

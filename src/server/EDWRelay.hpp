@@ -8,15 +8,15 @@
 #include "ContentPacks.h"
 namespace ene {
 class EDWRelay: public Stability{
-    static constexpr uint32_t Version=0x45445703;
-    using Frame=std::array<uint8_t,72>;
+    static constexpr uint32_t Version=0x45445704;
+    using Frame=std::array<uint8_t,74>;
     struct Player {
-        uint64_t moved=0;float lastPosition[3]{};uint64_t session=0,seen=0,login=0,spoke=0;
+        uint64_t lastFixture=0;uint64_t moved=0;float lastPosition[3]{};uint64_t session=0,seen=0,login=0,spoke=0;
         std::string challenge;
         edw::replication::State shared;
         Frame pose{};
         Record record;
-        float hp=20;bool immune=false;uint64_t lastAttack=0;
+        float hp=20;bool immune=false;uint64_t lastAttack=0;std::array<uint64_t,2> lastOrb{};
     };
     std::vector<Player> players;
     uint64_t sent=0,saved=0,nextPingList=0;
@@ -37,6 +37,29 @@ class EDWRelay: public Stability{
         if(session)broadcast(h,"LEFT "+std::to_string(session));
     }
 #include "SharedCombat.inl"
+    bool changeFixture(Player& p,const std::string& msg)try{
+        auto now=millis();
+        if(!p.seen||now-p.seen>1500||p.hp<=0||now-p.lastFixture<180)return false;
+        p.lastFixture=now;
+        auto next=world.layout;auto& pos=p.record.pos;
+        prepare();auto& terrain=*arena->terrain;
+        if(msg.starts_with("PLACE ")){
+            edw::fixtures::Unit u;u.owner=p.record.id;
+            if(!edw::net::features::fields(msg.substr(6),u.kind,u.x,u.y,u.z)||
+               std::hypot(u.x-pos[0],u.y-pos[1],u.z-pos[2])>5||!u.supported(terrain))return false;
+            auto b=u.box();
+            for(auto& other:players)if(other.session&&other.seen){
+                auto& q=other.record.pos;
+                if(edw::voxel::intersects(b,q[0],q[1],q[2],.32f,1.8f))return false;
+            }
+            if(!next.add(u))return false;
+        }else{
+            uint64_t id;
+            if(!edw::net::features::fields(msg.substr(7),id)||!next.remove(id,p.record.id,p.record.admin,pos[0],pos[1],pos[2]))return false;
+        }
+        edw::accounts::replace(world.directory()/"fixtures.edw",next.encode(true));
+        world.layout=std::move(next);terrain.dynamicBoxes.clear();world.layout.append(terrain);return true;
+    }catch(...){return false;}
 public:
     edw::packs::Profile content;
     std::string welcome,worldId;
@@ -173,6 +196,9 @@ public:
                     if(dst!=m.body){dst=m.body;p.record.dirty=p.record.clothingChanged=true;}
                 }
             }
+        }else if((msg.starts_with("PLACE ")||msg.starts_with("REMOVE "))&&msg.size()<100){
+            if(changeFixture(p,msg))broadcast(h,world.layout.encode(false));
+            else send(e.peer,"SYS No se pudo colocar o retirar la estructura");
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
         }else if(msg.starts_with("VITAL ")&&msg.size()<60){
