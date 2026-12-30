@@ -127,5 +127,7 @@ static void loading(Renderer& renderer,std::vector<Vertex>& v,float progress,con
     centered(v,task,.012f,.008f,aspect,paper);
     rect(v,-.46f,-.115f,.92f,.024f,{.12f,.22f,.27f});
     rect(v,-.46f,-.115f,.92f*progress,.024f,jade);
+    auto percent=std::to_string(int(progress*100+.5f))+" %";
+    centered(v,percent.c_str(),-.175f,.0065f,aspect,jade);
     renderer.draw(v,0,XMMatrixIdentity(),{},false);
 }

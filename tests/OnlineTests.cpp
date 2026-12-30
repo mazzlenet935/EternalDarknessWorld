@@ -1,5 +1,6 @@
 #include "Online.h"
 #include "SavedSessions.h"
+#include "Database.h"
 #include "Saves.h"
 #include "server/EDWRelay.hpp"
 #include "NetMotion.h"
@@ -20,6 +21,16 @@ int main(){
     struct Cleanup {ene::ServerWorld& world;std::filesystem::path path;
         ~Cleanup(){world.close();std::error_code ec;std::filesystem::remove_all(path,ec);}
     } cleanup{relay.world,tmp};
+    auto freshRoot=tmp/"Regen";
+    auto worldPath=edw::database::world(freshRoot,"edw_test_regen");
+    if(!relay.world.open(worldPath,"Fresh"))return 44;
+    relay.warmup();relay.world.close();relay.reset(8);
+    std::filesystem::remove_all(worldPath);
+    auto generated=edw::database::world(freshRoot,"edw_test_regen");
+    if(!relay.world.open(generated,"Fresh")||!relay.world.changes().empty())return 45;
+    relay.warmup();
+    if(!std::filesystem::exists(generated/"terrain.edw")||!std::filesystem::exists(generated/"Entities"/"npcs.edw"))return 46;
+    relay.world.close();relay.reset(8);
     if(!relay.world.open(tmp/"Server"/"Worlds"/"test","Test"))return 13;
     auto log=[](const std::string& s){std::cout<<s<<std::endl;};
     relay.accounts=tmp/"Database"/"Accounts";
@@ -73,6 +84,15 @@ int main(){
     if(!pump([&]{return !b.hits.empty();})||b.hits.front().first!=-1||b.hits.front().second<=0)return 40;
     b.vitals(18,20,false);
     if(!pump([&]{return a.health.contains(b.localId())&&a.health.at(b.localId())<1;}))return 41;
+    // Engage the same neutral NPC from both clients' shared scene.
+    auto npc=a.mobs[0];
+    pb={npc[0]-1,npc[1],npc[2]};
+    if(!pump([&]{return std::abs(a.players().begin()->second.target.x-pb.x)<.01f;}))return 47;
+    b.hits.clear();b.swing(1.570796f,0,0,false);
+    if(!pump([&]{return a.mobs[0][4]<20&&a.mobs[0][4]==b.mobs[0][4]&&
+        a.mobs[0][5]>0&&b.mobs[0][5]>0&&!b.hits.empty();}))return 48;
+    if(b.hits.front().first!=0||!a.hits.empty())return 49;
+    pb={9,5,3};
     auto first=a.players().begin()->first;
     pb.x=10;
     if(!pump([&]{return a.players().begin()->second.pose.x>9.8f;}))return 6;
