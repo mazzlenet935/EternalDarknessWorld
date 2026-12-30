@@ -20,7 +20,7 @@ static void authenticate(HWND hwnd,bool create)try{
     if(login.size()<3||login.size()>24||login.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=login.npos){
         MessageBoxW(hwnd,L"Usuario no valido.",L"Cuenta",MB_ICONWARNING);return;
     }
-    auto dir=database::profile(login),binding=dir/"public.key";
+    auto dir=database::profile(login),binding=database::accounts()/"Accounts"/("user-"+login+".txt");
     if(create&&std::filesystem::exists(binding)){
         MessageBoxW(hwnd,L"Esta cuenta ya existe. Usa Iniciar sesion.",L"Cuenta",MB_ICONWARNING);return;
     }
@@ -45,12 +45,16 @@ static void authenticate(HWND hwnd,bool create)try{
         std::ifstream in(binding);std::string expected;
         if(!(in>>expected)||expected!=key){onlineGame.logout();MessageBoxW(hwnd,L"Clave incorrecta.",L"Cuenta",MB_ICONWARNING);return;}
     }else if(create){
-        std::filesystem::create_directories(dir);
-        std::ofstream out(binding);out<<key;out.close();if(!out)throw std::runtime_error("Account");
+        std::filesystem::create_directories(binding.parent_path());
+        auto tmp=binding;tmp+=L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";
+        std::ofstream out(tmp);out<<key;out.close();
+        if(!out||!MoveFileExW(tmp.c_str(),binding.c_str(),MOVEFILE_WRITE_THROUGH)){
+            DeleteFileW(tmp.c_str());throw std::runtime_error("Account");
+        }
     }else{
         onlineGame.logout();MessageBoxW(hwnd,L"Cuenta no registrada en este equipo. Usa Crear cuenta con las mismas credenciales.",L"Cuenta",MB_ICONINFORMATION);return;
     }
-    switchProfile(login);
+    std::filesystem::create_directories(dir);switchProfile(login);
 }catch(...){onlineGame.logout();MessageBoxW(hwnd,L"No se pudo abrir la cuenta.",L"EDW",MB_ICONERROR);}
 static bool signedIn(HWND hwnd){
     if(!user.empty())return true;

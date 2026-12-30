@@ -3003,6 +3003,10 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         // Handle before radial menus consume function keys. Preserve editor rename shortcuts.
         if(fresh&&wp==VK_F2&&!commandOpen&&(mode==Mode::Playing||
             mode==Mode::Build||(mode==Mode::Paused&&!renderPanel))){
+            if(titleScreen::user.empty()){
+                MessageBoxW(hwnd,L"Inicia sesion en Menu principal > Cuenta.",L"EDW",MB_OK);
+                return 0;
+            }
             if(inventoryOpen)rpgClose(hwnd,true);
             if(mode!=Mode::Build)mode=Mode::Playing;
             radialPage=campMenu=0;mapOpen=false;buildRotating=false;
@@ -4804,6 +4808,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     in>>action>>address;
                     action=commands::lower(action);
                     if(in>>extra)worldNotice="USO /ONLINE JOIN IP:PUERTO";
+                    else if(action=="join"&&!network&&titleScreen::user.empty())worldNotice="INICIA SESION EN CUENTA";
                     else if(action=="join"&&!network&&saves::validAddress(address)){pendingServer=address;break;}
                     else if(action=="leave"&&network)break;
                     else if(action=="join"&&!network)worldNotice="DIRECCION NO VALIDA";
