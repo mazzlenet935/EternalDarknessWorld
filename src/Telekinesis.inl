@@ -6,7 +6,7 @@ auto origin=aimOrigin(world),dir=fluid::lookDirection(yaw,pitch);
 float force=(190.f+16.f*playerRpg.attributes[rpg::Strength]+10.f*playerRpg.attributes[rpg::Essence])*injuries.grip();
 if(hold&&!liftPressed){
     int j=psi::pick(terrain,drops,origin,dir);
-    if(j>=0)drops[j].lifted=true;
+    if(j>=0){drops[j].lifted=true;drops[j].thrown=false;}
     else if(atelier::aimed>=0){
         for(auto& u:atelier::layout.items)if(u.id==atelier::targetId){
             atelier::liftId=u.id;atelier::ghost=u;break;
@@ -27,6 +27,7 @@ for(auto& obj:drops)if(obj.lifted){
     if(psi::length(psi::diff(obj.p,origin))>6.5f||!psi::clear(terrain,origin,obj.p)||!sustain(kg)){
         obj.lifted=false;obj.age=0;
         float speed=canLift&&!hold&&keys[VK_SHIFT]?std::min(16.f,std::sqrt(force/kg)):0.f;
+        obj.thrown=speed>0&&combatMode&&!network;
         obj.vx=dir.x*speed;obj.vy=dir.y*speed;obj.vz=dir.z*speed;
     }else{
         psi::pull(obj,terrain,psi::advance(origin,dir,2.55f),force,d);

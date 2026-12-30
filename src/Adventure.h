@@ -215,7 +215,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    float distMoved=std::hypot(m.x-oldX,m.z-oldZ);m.gait+=distMoved/(chase?1.05f:.7f);m.motion+=(std::clamp(distMoved/(dt*std::max(.01f,speed)),0.f,1.f)*(speed>0)-m.motion)*std::min(1.f,dt*9);m.run+=(float(chase)-m.run)*std::min(1.f,dt*6);
  }
 }
-struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;float vx=0,vz=0;bool lifted=false;};
+struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;float vx=0,vz=0;bool lifted=false,thrown=false;Vec previous{};};
 inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p,float yaw){
  if(!classify(id).transferable()||(!block(id)&&id!=Berries))return false;int64_t n=1;
  if(block(id)){n=t.creative?voxel::Units:std::min<int64_t>(voxel::Units,t.stock[id]);if(n<=0)return false;if(!t.creative)t.stock[id]-=n;}
@@ -227,7 +227,7 @@ inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p
 inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,float dt,Bag* bag=nullptr){
  for(auto& d:drops){
     if(d.lifted)continue;
-    d.age+=dt;
+    d.previous=d.p;d.age+=dt;
     int steps=std::max(1,int(std::ceil(dt*120)));
     for(int k=0;k<steps;++k){
     float h=dt/steps;

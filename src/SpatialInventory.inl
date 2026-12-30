@@ -10,7 +10,7 @@ struct Frame {
         float a=w.facing,s=std::sin(a),c=std::cos(a);
         auto at=[&](float x,float y,float z){return Vec{w.player.x+c*x+s*z,w.player.y+y,w.player.z-s*x+c*z};};
         center=at(1.12f,1.23f,.92f);
-        right={std::cos(a+.11f),0,-std::sin(a+.11f)};
+        right={std::cos(a-.18f),0,-std::sin(a-.18f)};
         normal={-right.z,0,right.x};
         float distance=std::max(2.28f,3.96f/std::max(.3f,aspect));
         return {at(1.12f+offset,1.46f,.92f-distance),at(.61f,1.20f,.92f)};

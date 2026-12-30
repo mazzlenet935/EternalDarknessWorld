@@ -25,6 +25,10 @@ int main(){
     if(objects.size()!=2||obj.p.y<6.95f)return 119;
     obj.lifted=false;obj.vx=3;updateDrops(floor,objects,{8,8,8},.1f,&load);
     if(obj.vy>=0||obj.p.x<=1)return 120;
+    floor.mobs={{0,5,1,0,20}};
+    obj.age=0;obj.previous={0,6,0};obj.p={0,6,2};obj.vz=12;obj.thrown=true;
+    auto collision=psi::hit(obj,floor);
+    if(collision.target!=0||collision.damage<=0||psi::hit(obj,floor).target!=-1)return 121;
  }
  World w(true);auto& t=*w.terrain;
  auto h=t.ray(.5f,7.4f,.5f,0,-1,0);

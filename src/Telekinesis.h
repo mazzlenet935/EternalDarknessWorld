@@ -25,6 +25,26 @@ inline int pick(const voxel::Terrain& t,const std::vector<adventure::Drop>& drop
     }
     return selected;
 }
+struct Impact{int target=-1;float damage=0;Vec dir{};};
+inline Impact hit(adventure::Drop& obj,const voxel::Terrain& terrain){
+    if(!obj.thrown||obj.lifted)return {};
+    Vec velocity{obj.vx,obj.vy,obj.vz};
+    float speed=length(velocity);
+    if(speed<2||obj.age>2){obj.thrown=false;return {};}
+    auto travel=diff(obj.p,obj.previous);
+    int steps=std::max(1,int(std::ceil(length(travel)/.14f)));
+    for(int j=0;j<=steps;++j){
+        auto p=advance(obj.previous,travel,float(j)/steps);
+        for(int i=0;i<int(terrain.mobs.size());++i){
+            auto& m=terrain.mobs[i];
+            if(m.hp<=0||p.y<m.y-.1f||p.y>m.y+1.9f||std::hypot(p.x-m.x,p.z-m.z)>.42f)continue;
+            float hardness=obj.id==adventure::Berries?.15f:adventure::gear(obj.id)?.38f:1.f;
+            obj.thrown=false;obj.p=p;obj.vx=obj.vy=obj.vz=0;
+            return {i,std::min(12.f,.5f*mass(obj)*speed*speed*hardness*.065f),advance({},velocity,1/speed)};
+        }
+    }
+    return {};
+}
 inline void pull(adventure::Drop& d,const voxel::Terrain& t,Vec target,float strength,float dt){
     int steps=std::max(1,int(std::ceil(dt*120)));float h=dt/steps;
     Vec velocity{d.vx,d.vy,d.vz};

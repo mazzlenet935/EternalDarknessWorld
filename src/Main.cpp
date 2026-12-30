@@ -5300,6 +5300,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     if(m.kind==0)m.angry=true;
                     if(m.hp<=0)defeatMob(size_t(id));
                 };
+                if(!network&&combatMode){
+                    // Resolve after iteration because defeating a mob can append loot.
+                    std::vector<psi::Impact> impacts;
+                    for(auto& obj:drops)if(obj.thrown){
+                        auto hit=psi::hit(obj,terrain);if(hit.target>=0)impacts.push_back(hit);
+                    }
+                    for(auto& hit:impacts)damageMob(hit.target,hit.damage,combat::School::Physical,hit.dir,{});
+                }
                 while(accumulator>=1.f/120){
                     float beforeFall=terrain.health;
                     auto stats=bag.rpgItems.stats(playerRpg.stats());world.vitals.configure(stats.chiMax,stats.staminaMax,stats.chiRegen*(packs::active.chi*.01f)*playerStatus.chiRegen(),stats.staminaRegen*playerStatus.staminaRegen());
