@@ -99,6 +99,23 @@ struct Bag {
  int held(const voxel::Terrain& t)const{return usable(t,item());}
  int left(const voxel::Terrain& t)const{return usable(t,hot[0]);}
  int right(const voxel::Terrain& t)const{return selected>=2?held(t):usable(t,hot[1]);}
+ // Pickup only assigns a shortcut. The bag remains the sole owner of the stack.
+ void shortcutForPickup(const voxel::Terrain& t,int id){
+    if(!id||!usable(t,id)||!validItem(id))return;
+    int freeSlot=-1,existing=-1;
+    for(int i=0;i<Slots;++i){
+        if(hot[i]==id){existing=i;break;}
+        if(freeSlot<0&&!usable(t,hot[i]))freeSlot=i;
+    }
+    if(freeSlot<0)return;
+    if(existing>=0){
+        // Bring a stored shortcut into a free hand, but keep active hands and stacks stable.
+        if(freeSlot>=2||existing<2||existing==selected)return;
+        hot[existing]=Empty;
+    }
+    hot[freeSlot]=id;
+    if(freeSlot<2&&selected>=2&&!held(t))selected=freeSlot;
+ }
  bool nextTool(){for(int i=1;i<=Slots;++i){int j=(selected+i)%Slots;if(toolFor(hot[j])){select(j);return true;}}return false;}
  void clearSelected(){hot[selected]=Empty;pending=0;shown=3;}
  void select(int i){selected=(i%Slots+Slots)%Slots;shown=3;}
@@ -261,12 +278,22 @@ inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,fl
           bag->syncStorage(t);
           if(!bag->room(d.id,int(d.units))){++it;continue;}
        }
+       int firstSerial=bag?bag->rpgItems.serial:0;
        if(Bag::tool(d.id)){
           if(!bag||!bag->missing(d.id)){++it;continue;}
           bag->missingTools&=~(1<<(d.id-Pick));bag->syncStorage(t);
        }else if(d.id==Campfire){
           if(t.campfireAvailable){++it;continue;}t.campfireAvailable=true;
-       }else if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}else if(items::get(d.id)){if(!bag||!bag->grantRpg(t,d.id,int(d.units))){++it;continue;}}it=drops.erase(it);}
+       }else if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}else if(items::get(d.id)){if(!bag||!bag->grantRpg(t,d.id,int(d.units))){++it;continue;}}
+       if(bag&&d.id!=items::Yen){
+          if(bag->rpgItems.serial!=firstSerial){
+             // Unique loot receives new instance IDs when granted.
+             for(int serial=firstSerial;serial<bag->rpgItems.serial;++serial)
+                bag->shortcutForPickup(t,items::InstanceBase+serial*items::Count+items::index(d.id));
+          }else bag->shortcutForPickup(t,d.id);
+       }
+       it=drops.erase(it);
+    }
     else if(d.age>300)it=drops.erase(it);else ++it;
  }
 }

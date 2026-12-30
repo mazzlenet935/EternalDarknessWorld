@@ -21,6 +21,25 @@ int main(){
  }
  {
     World stage(true,true);auto& floor=*stage.terrain;
+    {
+        Bag quick;quick.hot.fill(Empty);quick.selected=2;
+        auto pickup=[&](int id){
+            std::vector<Drop> loot{{id,1,{0,6,0},1.1f}};
+            updateDrops(floor,loot,{0,6,0},.01f,&quick);
+            return loot.empty();
+        };
+        int food=floor.food;
+        if(!pickup(Berries)||quick.left(floor)!=Berries||floor.food!=food+1)return 129;
+        if(!pickup(Berries)||quick.hot[1]!=Empty||floor.food!=food+2)return 130;
+        if(!pickup(210)||quick.right(floor)!=210)return 131;
+        if(!pickup(items::Yen)||quick.hot[2]!=Empty)return 132;
+        if(!pickup(items::Base)||quick.hot[2]<items::InstanceBase||quick.units(floor,quick.hot[2])!=1)return 133;
+        quick.hot.fill(Sword);quick.hot[5]=Empty;
+        if(!pickup(207)||quick.hot[5]!=207)return 134;
+        auto full=quick.hot;
+        if(!pickup(206)||quick.hot!=full||quick.units(floor,206)!=1)return 135;
+        floor.food=food;
+    }
     body::Injuries wounds;
     wounds.hurt(body::Legs,5,20);wounds.hurt(body::Arms,4,20);
     if(wounds.movement()>=1||wounds.grip()>=1||!wounds.mark(.27f,0))return 112;
