@@ -15,7 +15,7 @@ static void browse(HWND hwnd,Page target){
         page=target;
         if(page==StoryList)saves::migrate(root);
         refresh();
-    }catch(...){reset();MessageBoxW(hwnd,L"No se pudo abrir la carpeta de datos.",L"EDW",MB_ICONERROR);}
+    }catch(...){reset();gameNotice(hwnd,L"No se pudo abrir la carpeta de datos.",L"EDW",MB_ICONERROR);}
 }
 constexpr Button listButtons[]={
     {-.68f,.54f,1.36f,""},{-.68f,.37f,1.36f,""},{-.68f,.20f,1.36f,""},{-.68f,.03f,1.36f,""},
@@ -62,7 +62,11 @@ static void drawList(std::vector<Vertex>& v,float aspect){
                         rect(v,-.63f+(c-4)*.009f/aspect,b.y-.027f-r*.009f,.0095f/aspect,.0095f,gold);
                 }
                 auto addr=e.address.size()>31?e.address.substr(0,28)+"...":e.address;
-                text(v,addr.c_str(),.01f,b.y-.047f,std::min(.006f,.64f*aspect/(6*addr.size())),aspect,jade);
+                text(v,addr.c_str(),-.046f,b.y-.047f,std::min(.006f,.396f*aspect/(6*std::max(size_t(1),addr.size()))),aspect,jade);
+                int ms=net::serverLatency(e.address);
+                std::string status=ms==-2?"CONSULTANDO":ms<0?"OFFLINE":"ONLINE "+std::to_string(ms)+" MS";
+                Color tint=ms==-2?paper:ms<0||ms>=170?Color{1,.46f,.42f}:ms>=90?gold:jade;
+                text(v,status.c_str(),.378f,b.y-.047f,std::min(.0058f,.28f*aspect/(6*status.size())),aspect,tint);
             }
             continue;
         }
@@ -96,10 +100,10 @@ static void listAction(HWND hwnd,int i)try{
             LibraryPrompt input{L"Servidor  |  IP o dominio:puerto",editServer?wide(entries[current].address):L"127.0.0.1:27015"};
             if(!promptDialog(hwnd,input))return;
             addr=library::nameOf(std::filesystem::path(input.value));
-            if(!saves::validAddress(addr)){MessageBoxW(hwnd,L"Direccion o puerto no valido.",L"EDW",MB_ICONWARNING);return;}
+            if(!saves::validAddress(addr)){gameNotice(hwnd,L"Direccion o puerto no valido.",L"EDW",MB_ICONWARNING);return;}
         }
         for(auto& e:entries)if(e.label==title&&(!editServer||e.dir!=entries[current].dir)){
-            MessageBoxW(hwnd,L"Ya existe ese nombre.",L"EDW",MB_ICONWARNING);return;
+            gameNotice(hwnd,L"Ya existe ese nombre.",L"EDW",MB_ICONWARNING);return;
         }
         if(editServer){auto dir=entries[current].dir;saves::record(dir,title,addr);refresh(dir);return;}
         refresh(saves::add(directory(),title,addr));return;
@@ -109,7 +113,7 @@ static void listAction(HWND hwnd,int i)try{
     auto e=entries[current];
     if(i==5){
         auto msg=(online?L"Quitar de la lista el servidor ":L"Eliminar el mundo y sus datos de la lista: ")+wide(e.label)+L"?";
-        if(MessageBoxW(hwnd,msg.c_str(),L"EDW",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){saves::discard(e);refresh();}
+        if(gameNotice(hwnd,msg.c_str(),L"EDW",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){saves::discard(e);refresh();}
     }
     if(i==6&&online){saves::toggle(e);refresh(e.dir);}
     if(i==7){
@@ -117,7 +121,7 @@ static void listAction(HWND hwnd,int i)try{
         if(online)serverAddress=endpoint;
         mode=Mode::Playing;
     }
-}catch(...){MessageBoxW(hwnd,L"No se pudo guardar el cambio.",L"EDW",MB_ICONERROR);}
+}catch(...){gameNotice(hwnd,L"No se pudo guardar el cambio.",L"EDW",MB_ICONERROR);}
 static void loading(Renderer& renderer,std::vector<Vertex>& v,float progress,const char* task){
     if(!width||!height||minimized)return;
     renderer.resize(width,height);float aspect=float(width)/height;

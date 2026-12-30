@@ -14,6 +14,7 @@ int main(){
     std::unique_ptr<ENetHost,decltype(&enet_host_destroy)> server(
         enet_host_create(&addr,8,2,0,0),enet_host_destroy);
     if(!server||!server->address.port)return 2;
+    server->intercept=ene::statusQuery;
     ene::EDWRelay relay;
     relay.reset(8);
     auto tmp=edw::saves::fresh(std::filesystem::temp_directory_path(),"edw-ene-test-");
@@ -89,6 +90,7 @@ int main(){
         }while(ene::millis()-start<uint64_t(ms));
         return false;
     };
+    if(!pump([&]{return serverLatency(address)>=0;})||server->connectedPeers)return 67;
     if(a.command("join","localhost:65536")!="DIRECCION NO VALIDA")return 3;
     a.command("join",address);b.command("join",address);
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 4;
@@ -151,6 +153,7 @@ int main(){
     if(!pump([&]{return b.fabrics[a.localId()].empty()&&!b.equipment[a.localId()].first;}))return 53;
     a.garments(garment);
     if(!pump([&]{return b.fabrics[a.localId()]==garment;}))return 65;
+    if(!pump([&]{return a.latency.contains(a.localId())&&a.latency.contains(b.localId());},4500))return 68;
     a.command("leave");b.command("leave");
     if(!pump([&]{return !server->connectedPeers;}))return 10;
     if(!relay.flush()||!std::filesystem::exists(relay.world.directory()/"Entities"/"npcs.edw"))return 42;

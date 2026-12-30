@@ -12,11 +12,11 @@ static void labRigFile(HWND hwnd,bool save){
         std::ofstream out(file);
         eal::rigEditor.write(out,labRig.rig,labSample.look.body);out.close();
         if(out){easTell("ESQUELETO GUARDADO");return;}
-        MessageBoxW(hwnd,L"No se pudo guardar el esqueleto.",L"EAL",MB_ICONERROR);return;
+        gameNotice(hwnd,L"No se pudo guardar el esqueleto.",L"EAL",MB_ICONERROR);return;
     }
     std::ifstream in(file);auto next=eal::rigEditor;auto rig=labRig.rig;
     if(!next.read(in,rig,labSample.look)){
-        MessageBoxW(hwnd,L"Archivo de esqueleto inválido o incompatible con el cuerpo actual.",L"EAL",MB_ICONERROR);return;
+        gameNotice(hwnd,L"Archivo de esqueleto inválido o incompatible con el cuerpo actual.",L"EAL",MB_ICONERROR);return;
     }
     labRecord();labRig.rig=std::move(rig);eal::rigEditor=next;labPick(-1);
     eas::state.bone=0;eas::state.folded={};eas::state.tree();eas::edit.left=0;

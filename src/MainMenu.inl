@@ -139,7 +139,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.1.4",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.5",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
@@ -169,7 +169,7 @@ static void activate(HWND hwnd,int i){
         if(i>=5){accountAction(hwnd,i);return;}
         if(i<2)body=size_t(i);
         else if(i==2)edit(hwnd);
-        else if(i==3&&!save())MessageBoxW(hwnd,L"No se pudo guardar el perfil.",L"Cuenta",MB_ICONERROR);
+        else if(i==3&&!save())gameNotice(hwnd,L"No se pudo guardar el perfil.",L"Cuenta",MB_ICONERROR);
         else reset();
         return;
     }

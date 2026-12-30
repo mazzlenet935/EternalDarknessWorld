@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstring>
 #include "ene/network.hpp"
+#include "ene/Status.hpp"
+#include <future>
 #include <chrono>
 #include <exception>
 #include <sstream>
@@ -57,6 +59,52 @@ bool resolve(std::string name,ENetAddress& addr){
       "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-")==std::string::npos
       &&enet_address_set_host(&addr,name.c_str())==0;
 }
+}
+static int probe(const std::string& endpoint)try{
+    ene::Runtime runtime;
+    ENetAddress address{};address.port=Port;
+    if(!resolve(endpoint,address))return -1;
+    struct Socket {
+        ENetSocket fd=enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+        ~Socket(){if(fd!=ENET_SOCKET_NULL)enet_socket_destroy(fd);}
+    } socket;
+    if(socket.fd==ENET_SOCKET_NULL)return -1;
+    for(int attempt=0;attempt<2;++attempt){
+        ene::Probe request{};std::memcpy(request.data(),"EDW?PING",8);
+        auto start=millis();std::memcpy(request.data()+8,&start,8);
+        ENetBuffer buf{};buf.data=request.data();buf.dataLength=request.size();
+        if(enet_socket_send(socket.fd,&address,&buf,1)!=int(request.size()))return -1;
+        request[3]='!';
+        for(;;){
+            auto elapsed=millis()-start;if(elapsed>=1200)break;
+            enet_uint32 condition=ENET_SOCKET_WAIT_RECEIVE;
+            if(enet_socket_wait(socket.fd,&condition,enet_uint32(1200-elapsed))<0||!(condition&ENET_SOCKET_WAIT_RECEIVE))break;
+            ENetAddress source{};ene::Probe reply{};buf.data=reply.data();
+            if(enet_socket_receive(socket.fd,&source,&buf,1)==int(reply.size())&&source.host==address.host&&
+                source.port==address.port&&reply==request)return int(millis()-start);
+        }
+    }
+    return -1;
+}catch(...){return -1;}
+int serverLatency(const std::string& address){
+    struct Row {std::future<int> request;int result=-2;uint64_t next=0,last=0;};
+    static std::map<std::string,Row> rows;
+    auto now=millis();int busy=0;
+    for(auto it=rows.begin();it!=rows.end();){
+        auto& row=it->second;
+        if(row.request.valid()){
+            if(row.request.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+                row.result=row.request.get();row.next=now+5000;
+            }else ++busy;
+        }
+        if(!row.request.valid()&&now-row.last>15000)it=rows.erase(it);else ++it;
+    }
+    auto& row=rows[address];row.last=now;
+    if(!row.request.valid()&&now>=row.next&&busy<4){
+        try{row.request=std::async(std::launch::async,probe,address);}
+        catch(...){row.result=-1;row.next=now+5000;}
+    }
+    return row.result;
 }
 struct Game::Link {
     ene::Runtime runtime;
@@ -121,7 +169,7 @@ std::string Game::command(const std::string& action,const std::string& address){
                 if(enet_host_service(link->host,&evt,10)>0&&evt.type==ENET_EVENT_TYPE_RECEIVE)enet_packet_destroy(evt.packet);
             }
         }
-        link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
+        link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();latency.clear();synced=false;edits.clear();limit=0;denied=false;state.clear();return "MODO INDIVIDUAL";
     }
     if(action=="status")return state.empty()?"MODO INDIVIDUAL":state;
     if(action!="join"||address.empty())
@@ -129,7 +177,7 @@ std::string Game::command(const std::string& action,const std::string& address){
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
         if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
-        content={};scope.clear();dress.clear();sewn.clear();stage=0;static_cast<RemoteState&>(*this)={};hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
+        content={};scope.clear();dress.clear();sewn.clear();stage=0;static_cast<RemoteState&>(*this)={};hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();latency.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
@@ -155,7 +203,7 @@ void Game::tick(Pose local,float elapsed){
     while(!speech.empty()&&speech.front().age>=6)speech.pop_front();
     auto& l=*link;
     auto now=millis();
-    auto fail=[&](){link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
+    auto fail=[&](){link.reset();actors.clear();static_cast<RemoteState&>(*this)={};names.clear();latency.clear();synced=false;edits.clear();limit=0;denied=false;state="SIN CONEXION / REVISA SERVIDOR ENE";};
     ENetEvent e{};
     for(int n=0;n<128;++n){
         int result=enet_host_service(l.host,&e,0);
@@ -185,6 +233,11 @@ void Game::tick(Pose local,float elapsed){
         if(auto m=features::parse(msg);m.type){
             features::apply(*this,m,l.self,names);continue;
         }
+        if(msg.starts_with("RTT ")&&msg.size()<=4096){
+            std::istringstream input(msg.substr(4));uint64_t actor;unsigned ms;
+            while(input>>actor>>ms)if(names.contains(actor)&&ms<=60000)latency[actor]=ms;
+            continue;
+        }
         if(msg.starts_with("HURT ")){
             int source;float value;std::istringstream in(msg.substr(5));
             if(in>>source>>value&&source>=-1&&source<6&&value>0&&value<=100&&hits.size()<128)hits.emplace_back(source,value);
@@ -213,7 +266,7 @@ void Game::tick(Pose local,float elapsed){
             uint64_t who=0;const char* end=msg.data()+msg.size();
             auto res=std::from_chars(msg.data()+5,end,who);
             if(res.ec!=std::errc{}||!who)continue;
-            if(msg.starts_with("LEFT ")){features::forget(*this,who);names.erase(who);continue;}
+            if(msg.starts_with("LEFT ")){features::forget(*this,who);names.erase(who);latency.erase(who);continue;}
             if(res.ptr==end||*res.ptr!=' '||end-res.ptr>181)continue;
             std::string text(res.ptr+1,end);
             if(msg.starts_with("NAME ")){if(names.size()<128)names[who]=text;}

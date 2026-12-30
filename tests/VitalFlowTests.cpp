@@ -33,9 +33,23 @@ int main(){
     for(int i=0;i<20;++i)m.step({},dt);
     check(m.vitals.mana<91.f&&m.vitals.energy==100.f,"spell consumes mana");
     m.vitals.mana=0;m.vitals.manaDelay=5;for(int i=0;i<60;++i)m.step({},dt);
-    m.step(spell,dt);bool rejected=false;int impacts=0;for(int i=0;i<45;++i){m.step({},dt);rejected|=m.insufficientMana;impacts+=m.leftImpact;}
+    m.step(spell,dt);check(!m.leftAttack.active()&&!m.vitals.orbVisible(),"no phantom cast");
+    bool rejected=m.insufficientMana;int impacts=0;for(int i=0;i<45;++i){m.step({},dt);rejected|=m.insufficientMana;impacts+=m.leftImpact;}
     check(rejected&&impacts==0,"not enough mana blocks impact");
     for(int i=0;i<1000;++i)m.step({},dt);check(m.vitals.mana>10,"mana regenerates");
+    World caster;caster.vitals.chiMax=200;caster.vitals.mana=9;caster.vitals.manaDelay=10;
+    check(!caster.vitals.orbVisible(),"hidden below five percent");
+    caster.vitals.mana=10;check(caster.vitals.orbVisible(),"visible at five percent");
+    caster.vitals.mana=21;Input hold{};hold.holdLeft=hold.spellLeft=true;
+    for(int n=0;n<110;++n){caster.step(hold,dt);check(!caster.leftAttack.active()&&!caster.leftImpact,"no unaffordable expansion");}
+    caster.step({},dt);check(!caster.leftAttack.active(),"release denied");
+    caster.vitals.mana=24;
+    for(int n=0;n<110;++n)caster.step(hold,dt);
+    check(caster.leftAttack.charge==1,"full charge");
+    for(int n=0;n<40;++n)caster.step({},dt);
+    check(caster.vitals.mana<.01f,"paid once");
+    World dual;dual.vitals.mana=10;dual.vitals.manaDelay=5;Input both=spell;both.attack=both.spellRight=true;
+    dual.step(both,dt);check(dual.leftAttack.active()&&!dual.rightAttack.active(),"reserve both hands");
     PlayerVitals v;v.mana=42;v.energy=17;std::stringstream f;v.save(f);PlayerVitals restored;check(restored.load(f)&&restored.mana==42&&restored.energy==17,"vitals persistence");
     std::cout<<"Selected item authority, camera cycle, unified dodge, C slide and resource costs passed\n";
 }

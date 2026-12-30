@@ -12,6 +12,8 @@ struct PlayerVitals{
     void configure(float cm,float sm,float cr,float sr){chiMax=cm;staminaMax=sm;chiRegen=cr;staminaRegen=sr;mana=std::min(mana,chiMax);energy=std::min(energy,staminaMax);}
     void refill(){mana=chiMax;energy=staminaMax;manaDelay=energyDelay=0;exhausted=false;}
     bool exhausted=false;
+    bool orbVisible()const{return mana>0&&mana>=.05f*chiMax;}
+    static float orbCost(float charge){return 10.f+14.f*charge;}
     bool spendMana(float n){if(mana+.001f<n)return false;mana=std::max(0.f,mana-n);manaDelay=1.1f;return true;}
     bool spendEnergy(float n){if(energy+.001f<n)return false;energy=std::max(0.f,energy-n);energyDelay=.85f;if(energy<.01f)exhausted=true;return true;}
     bool canSprint()const{return !exhausted&&energy>0.01f;}
@@ -25,3 +27,4 @@ struct PlayerVitals{
     bool load(std::istream& i){std::string tag;float m,e;if(!(i>>tag>>m>>e)||tag!="EDW_VITALS_1"||!std::isfinite(m)||!std::isfinite(e))return false;mana=std::clamp(m,0.f,100000.f);energy=std::clamp(e,0.f,100000.f);exhausted=energy<.01f;return true;}
 };
 }
+

@@ -1,5 +1,6 @@
 #pragma once
 #include "stability.hpp"
+#include "../ene/Status.hpp"
 #include "ServerWorld.hpp"
 #include "Registry.hpp"
 #include "CombatMotion.h"
@@ -18,7 +19,7 @@ class EDWRelay: public Stability{
         float hp=20;bool immune=false;uint64_t lastAttack=0;
     };
     std::vector<Player> players;
-    uint64_t sent=0,saved=0;
+    uint64_t sent=0,saved=0,nextPingList=0;
     static bool valid(const ENetPacket& packet){
         if(packet.dataLength!=Frame{}.size()||std::memcmp(packet.data,&Version,4))return false;
         float v[10];std::memcpy(v,packet.data+12,40);
@@ -53,7 +54,7 @@ public:
         return !whitelist||std::filesystem::exists(access/"Allowed"/uuid,ec)||std::filesystem::exists(access/"Admins"/uuid,ec);
     }
     void warmup(){prepare();}
-    void reset(size_t count){actorsLoaded=false;arena.reset();appliedEdits=lastAI=0;Stability::reset(count);players.assign(count,{});saved=millis();}
+    void reset(size_t count){nextPingList=0;actorsLoaded=false;arena.reset();appliedEdits=lastAI=0;Stability::reset(count);players.assign(count,{});saved=millis();}
     std::string display(size_t slot)const{
         auto& r=players[slot].record;return (r.admin?"[ADMIN] ":"")+r.name+" ("+r.user+")";
     }
@@ -200,6 +201,16 @@ public:
         auto now=millis();
         if(now-saved>=interval*1000ULL){if(!flush())log("Error de autoguardado");saved=now;}
         simulate(h,now);
+        if(now>=nextPingList){
+            nextPingList=now+1500;
+            std::ostringstream list;list<<"RTT";
+            for(size_t i=0;i<players.size();++i){
+                auto& player=players[i];
+                if(player.session&&player.session==at(i).id&&h->peers[i].lastRoundTripTime)
+                    list<<' '<<player.session<<' '<<h->peers[i].roundTripTime;
+            }
+            broadcast(h,list.str());
+        }
         if(now-sent<50)return;
         sent=now;
         for(size_t i=0;i<players.size();++i){

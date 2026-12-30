@@ -62,7 +62,7 @@ static void saveEasClip(){
     eas::draft->dirty=false;easTell("COPIA EAS GUARDADA");
 }
 static void restoreEasClip(HWND hwnd){
-    if(!eas::draft||MessageBoxW(hwnd,L"Restaurar las claves y la jerarquia originales de este clip? Guarda para confirmar el cambio en disco.",L"EAS",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+    if(!eas::draft||gameNotice(hwnd,L"Restaurar las claves y la jerarquia originales de este clip? Guarda para confirmar el cambio en disco.",L"EAS",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
     auto& a=eas::state;
     easRecord();if(a.bone>=eas::base)a.bone=0;*eas::draft={};eas::draft->motion=identityCatalog->motions[a.clip];eas::draft->dirty=true;
     a.choose(a.clip,int(identityCatalog->motions.size()));a.folded.fill(false);a.tree();eas::camera.selected=false;

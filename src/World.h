@@ -154,14 +154,44 @@ struct World {
         
         float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend)*movementMultiplier;
         bool allowAttack=!evading()&&!flying&&!in.peaceful;
-        leftImpact=leftAttack.step(in.cast,in.holdLeft,in.spellLeft,allowAttack&&!in.blockLeft,in.yaw,in.pitch,dt);
-        rightImpact=rightAttack.step(in.attack,in.holdRight,in.spellRight,allowAttack&&!in.blockRight,in.yaw,in.pitch,dt);
-        auto afford=[&](fluid::Attack& a,bool& impact){
-            if(!impact)return;
-            bool paid=a.spell?vitals.spendMana(10.f+14.f*a.charge):vitals.spendEnergy(5.f+8.f*a.charge);
-            if(!paid){impact=false;if(a.spell)insufficientMana=true;else insufficientEnergy=true;}
+        // Reserve in-flight costs until impact. Reject a held cast once it
+        // crosses the quick-tap window without enough Chi for full charge.
+        auto reserved=[](const fluid::Attack& a){
+            return a.active()&&a.spell&&!a.impacted?PlayerVitals::orbCost(a.charging&&a.charge>0?1.f:a.charge):0.f;
         };
-        afford(leftAttack,leftImpact);afford(rightAttack,rightImpact);
+        auto hand=[&](fluid::Attack& a,const fluid::Attack& other,bool request,bool held,bool spell,bool blocked){
+            if(!a.active()&&a.pendingTap>0){
+                if(!spell||!allowAttack||blocked)a.cancel();
+                else if(held){
+                    a.pendingTap+=dt;
+                    if(a.pendingTap>.16f){a.pendingTap=0;insufficientMana=true;}
+                    return false;
+                }else{a.pendingTap=0;request=true;}
+            }
+            if(allowAttack&&!blocked&&(a.active()?a.spell:spell)&&(!a.active()||!a.impacted)&&(a.active()||request||held)){
+                float freeChi=vitals.mana-reserved(other);
+                if(!a.active()&&held&&!a.previousHeld&&vitals.orbVisible()&&freeChi>=10.f&&freeChi<24.f){
+                    a.pendingTap=dt;a.previousHeld=true;return false;
+                }
+                bool charging=(a.charging||!a.active())&&(a.active()?a.heldTime:0.f)+dt>.16f;
+                float cost=PlayerVitals::orbCost(charging?1.f:a.active()?a.charge:0.f);
+                if(!vitals.orbVisible()||vitals.mana+.001f<cost+reserved(other)){
+                    if(a.active()||request||!a.previousHeld)insufficientMana=true;
+                    a.cancel();a.previousHeld=held;return false;
+                }
+            }
+            if(!a.step(request,held,spell,allowAttack&&!blocked,in.yaw,in.pitch,dt))return false;
+            if(a.spell){
+                if(vitals.spendMana(PlayerVitals::orbCost(a.charge)))return true;
+                insufficientMana=true;a.cancel();a.previousHeld=held;
+            }else{
+                if(vitals.spendEnergy(5.f+8.f*a.charge))return true;
+                insufficientEnergy=true;
+            }
+            return false;
+        };
+        leftImpact=hand(leftAttack,rightAttack,in.cast,in.holdLeft,in.spellLeft,in.blockLeft);
+        rightImpact=hand(rightAttack,leftAttack,in.attack,in.holdRight,in.spellRight,in.blockRight);
         if(leftAttack.active()||rightAttack.active())speed*=.60f;
         float desiredX=dx*speed,desiredZ=dz*speed;
         if(evading()){
@@ -258,3 +288,4 @@ struct World {
     }
 };
 }
+

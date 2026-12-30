@@ -13,6 +13,8 @@
 
 namespace proof {struct Key;}
 namespace edw::net {
+// -2 querying, -1 no response, otherwise measured milliseconds.
+int serverLatency(const std::string& address);
 struct Action {
     uint8_t evasion{},progress{},blend{},low{},left{},right{};
     // Each hand stores phase, charge, heading, pitch, hold time and flags.
@@ -48,6 +50,7 @@ class Game : public RemoteState {
     unsigned limit=0;
     WorldJournal<TerrainEdit> edits;
 public:
+    std::map<uint64_t,unsigned> latency;
     packs::Profile content;
     std::string scope,dress,sewn;
     std::array<std::array<float,10>,6> mobs{};

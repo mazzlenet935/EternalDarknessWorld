@@ -16,8 +16,9 @@ inline float actionSpeed(Evasion a,float p){
 struct Attack{
     float time=-1,charge=0,heading=0,pitch=0,heldTime=0;
     bool impacted=false,charging=false,spell=false,previousHeld=false;
+    float pendingTap=0;
     bool active()const{return charging||time>=0;}
-    void cancel(){time=-1;charge=heldTime=0;impacted=charging=false;previousHeld=false;}
+    void cancel(){pendingTap=0;time=-1;charge=heldTime=0;impacted=charging=false;previousHeld=false;}
     float hitTime()const{return .12f+.07f*charge;}
     float total()const{return .35f+.18f*charge;}
     bool step(bool request,bool held,bool useSpell,bool allowed,float yaw,float aim,float dt){
@@ -50,3 +51,4 @@ struct Attack{
     }
 };
 }
+
