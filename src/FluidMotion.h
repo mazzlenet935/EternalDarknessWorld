@@ -13,6 +13,8 @@ inline float duration(Evasion a){switch(a){case Evasion::Roll:return .64f;case E
 inline float actionSpeed(Evasion a,float p){
     switch(a){case Evasion::Roll:return 6.6f*(1.f-.55f*p);case Evasion::Dodge:return 8.3f*(1.f-.65f*p);case Evasion::Slide:return 7.8f*(1.f-p*.85f);default:return 0;}
 }
+inline float attackCharge(float held){return std::clamp((held-.16f)/.72f,0.f,1.f);}
+inline float chargePower(float charge){return 1.f+1.2f*charge;}
 struct Attack{
     float time=-1,charge=0,heading=0,pitch=0,heldTime=0;
     bool impacted=false,charging=false,spell=false,previousHeld=false;
@@ -29,7 +31,7 @@ struct Attack{
         }
         if(charging){
             heading=yaw;pitch=aim;heldTime+=dt;
-            charge=std::clamp((heldTime-.16f)/.72f,0.f,1.f);
+            charge=attackCharge(heldTime);
             if(!held){charging=false;time=0;}
         }
         if(time>=0){

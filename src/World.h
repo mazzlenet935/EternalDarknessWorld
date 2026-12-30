@@ -164,7 +164,8 @@ struct World {
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch&&vitals.canSprint();
         if(sprint&&len>.05f&&!flying&&!evading()&&!vitals.spendEnergy(10.f*dt)){vitals.exhausted=true;sprint=false;}
         
-        float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?6.4f:3.4f)*(1.f-.53f*crouchBlend)*movementMultiplier;
+        constexpr float walkSpeed=3.4f,runSpeed=walkSpeed*2.30f;
+        float speed=flying?flySpeed*(in.sprint?1.6f:1.f):(sprint?runSpeed:walkSpeed)*(1.f-.53f*crouchBlend)*movementMultiplier;
         bool allowAttack=!evading()&&!flying&&!in.peaceful;
         // Reserve in-flight costs until impact. Reject a held cast once it
         // crosses the quick-tap window without enough Chi for full charge.
@@ -291,8 +292,10 @@ struct World {
         localForward=std::clamp(localForward,-1.f,1.f);localSide=std::clamp(localSide,-1.f,1.f);
         float alpha=1.f-std::exp(-12.f*dt);
         motionBlend+=(drive-motionBlend)*alpha;
-        runBlend+=(std::clamp((actual-3.4f)/3.f,0.f,1.f)-runBlend)*alpha;
-        if(grounded&&!evading())gaitPhase=std::fmod(gaitPhase+moved/((.92f+runBlend*.37f)*(1.f-.34f*crouchBlend)),1.f);
+        runBlend+=(std::clamp((actual-walkSpeed)/(runSpeed-walkSpeed),0.f,1.f)-runBlend)*alpha;
+        // Keep half the previous cadence even at the faster sprint speed.
+        float strideScale=1.f+runBlend*(runSpeed/6.4f-1.f);
+        if(grounded&&!evading())gaitPhase=std::fmod(gaitPhase+.5f*moved/strideScale/((.92f+runBlend*.37f)*(1.f-.34f*crouchBlend)),1.f);
         updateFeet(dt,actual);
         airBlend+=((grounded?0.f:1.f)-airBlend)*alpha;
         if(!grounded)airTime+=dt;else if(airBlend<.01f)airTime=0;

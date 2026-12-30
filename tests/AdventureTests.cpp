@@ -57,5 +57,19 @@ int main(){
  if(!dropSelected(t,drops,Stone,{.5f,5,2.5f},0)||t.stock[Stone]!=0||drops.size()!=1)return 16;
  for(int i=0;i<30;++i)updateDrops(t,drops,{.5f,5,3.7f},.05f);
  if(!drops.empty()||t.stock[Stone]!=voxel::Units)return 17;
+ {
+    Bag pack;Vec pos{.5f,5,2.5f};
+    if(!dropSelected(t,drops,Pick,pos,0,&pack)||pack.usable(t,Pick)||dropSelected(t,drops,Pick,pos,0,&pack))return 105;
+    std::stringstream saved;pack.save(saved);Bag loaded;
+    if(!loaded.load(saved)||loaded.usable(t,Pick))return 106;
+    for(int i=0;i<30;++i)updateDrops(t,drops,pos,.05f,&loaded);
+    if(drops.size()!=1)return 107;
+    updateDrops(t,drops,{.5f,5,4.4f},.05f,&loaded);
+    if(!drops.empty()||loaded.usable(t,Pick)!=Pick)return 108;
+    int coat=gearId(16,1,0);loaded.collect(coat);
+    if(!dropSelected(t,drops,coat,pos,0,&loaded)||loaded.units(t,coat))return 109;
+    if(dropSelected(t,drops,Magic,pos,0,&loaded))return 110;
+    if(fluid::attackCharge(.1f)!=0||fluid::attackCharge(.9f)!=1||std::abs(fluid::chargePower(1)-2.2f)>.001f)return 111;
+ }
  std::cout<<"Exact face targeting, placement preview, micro placement, bag, NPC chase, survival damage and respawn passed\n";
 }

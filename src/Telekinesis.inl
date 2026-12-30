@@ -23,15 +23,28 @@ auto sustain=[&](float kg){
     return true;
 };
 for(auto& obj:drops)if(obj.lifted){
+    if(!throwButton){
+        throwButton=mouseDownLeft?1:mouseDownRight?2:0;
+        throwHold=0;
+    }
+    if(throwButton)throwHold+=d;
+    bool launch=(throwButton==1&&mouseUpLeft)||(throwButton==2&&mouseUpRight);
+    float charge=fluid::attackCharge(throwHold);
+    cancelHands();
+    world.leftAttack.cancel();world.rightAttack.cancel();
+    leftAimHeld=rightAimHeld=false;leftAimPulse=rightAimPulse=0;
     float kg=psi::mass(obj);
-    if(psi::length(psi::diff(obj.p,origin))>6.5f||!psi::clear(terrain,origin,obj.p)||!sustain(kg)){
+    bool valid=psi::length(psi::diff(obj.p,origin))<=6.5f&&psi::clear(terrain,origin,obj.p)&&sustain(kg);
+    if(!valid||launch){
         obj.lifted=false;obj.age=0;
-        float speed=canLift&&!hold&&keys[VK_SHIFT]?std::min(16.f,std::sqrt(force/kg)):0.f;
+        // Kinetic energy scales with velocity squared.
+        float speed=valid&&launch?std::min(16.f,std::sqrt(force/kg))*std::sqrt(fluid::chargePower(charge)):0.f;
+        throwButton=0;throwHold=0;
         obj.thrown=speed>0&&combatMode&&!network;
         obj.vx=dir.x*speed;obj.vy=dir.y*speed;obj.vz=dir.z*speed;
     }else{
         psi::pull(obj,terrain,psi::advance(origin,dir,2.55f),force,d);
-        worldNotice="TELEQUINESIS / SOLTAR F  /  SHIFT LANZAR";noticeTime=.15f;
+        worldNotice=throwButton?"TELEQUINESIS / "+std::to_string(int(100*charge))+"% / SUELTA PARA LANZAR":"LANZAR / "+gameControls::label(VK_LBUTTON)+" O "+gameControls::label(VK_RBUTTON);noticeTime=.15f;
     }
 }
 if(atelier::liftId){
@@ -51,7 +64,7 @@ if(atelier::liftId){
         for(auto& plan:buildingSite.plans)if(plan.complete())for(auto& q:plan.boxes())
             if(building::overlap(b,q))atelier::validSpot=false;
         atelier::previewOn=true;
-        worldNotice=atelier::validSpot?"TELEQUINESIS / SUELTA F PARA COLOCAR":"BUSCA SUELO LIBRE";
+        worldNotice=atelier::validSpot?"TELEQUINESIS / SUELTA "+gameControls::label('F')+" PARA COLOCAR":"BUSCA SUELO LIBRE";
         noticeTime=.18f;
     }else{
         if(canLift&&!keys['F']&&atelier::validSpot){

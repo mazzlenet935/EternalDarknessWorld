@@ -23,8 +23,9 @@ int main(){
         for(auto mode:{fluid::CameraMode::First,fluid::CameraMode::Behind,fluid::CameraMode::Front}){
             fluid::CameraRig camera;camera.distance=distance;
             auto view=camera.view(player,mode,1.6f,.61f);
+            for(float mx:{-1.f,.21f,1.f})for(float my:{-1.f,0.f,1.f}){
             spatial::Frame plane;
-            plane.setup(view.eye,view.target,aspect,.63707f,mode==fluid::CameraMode::First);
+            plane.setup(view.eye,view.target,aspect,.63707f,mode==fluid::CameraMode::First,mx,my);
             for(float x:{-.97f,0.f,.90f,.97f})for(float y:{-.97f,0.f,.91f,.97f}){
                 auto delta=blank::sub(plane.point(x,y),view.eye);
                 float z=plane.dot(delta,plane.forward)*plane.tanY;
@@ -32,6 +33,7 @@ int main(){
                 if(std::abs(u)>=1||std::abs(v)>=1)return 35;
                 auto mouse=plane.local(u,v);
                 if(std::abs(mouse.first-x)>.0001f||std::abs(mouse.second-y)>.0001f)return 36;
+            }
             }
         }
     }

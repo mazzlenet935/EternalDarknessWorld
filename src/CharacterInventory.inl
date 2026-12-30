@@ -74,7 +74,7 @@ std::string wounds="HERIDAS";
 for(int i=0;i<3;++i)if(injuries.severity[i]>0)wounds+=i==0?" / TORSO":i==1?" / BRAZOS":" / PIERNAS";
 rpgValue(v,1120,349,502,39,wounds=="HERIDAS"?"SIN HERIDAS":wounds,aspect);
 rpgText(v,"PODERES",1126,407,3.75f,aspect,gold);
-rpgText(v,"F  TELEQUINESIS",1126,455,3.3f,aspect,jade);
+rpgText(v,gameControls::label('F')+"  TELEQUINESIS" ,1126,455,3.3f,aspect,jade);
 itemIcon(v,adventure::Magic,rpgX(1126),rpgY(491),32/836.f,32/470.5f);
 rpgText(v,"ORBE ESPIRITUAL",1178,496,3,aspect,light);
 rpgText(v,"RELIQUIAS",1126,555,3.75f,aspect,gold);
