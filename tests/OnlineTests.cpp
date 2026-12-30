@@ -102,7 +102,8 @@ int main(){
     auto nextKey=a.login("renamed_user","new-password");
     if(nextKey.empty())return 27;
     auto changed=Registry(relay.accounts).update(original,"renamed_user",nextKey);
-    if(changed.uuid!=original.uuid||Registry(relay.accounts).find("alpha",firstKey)||restore(path,relay.accounts,reopened))return 34;
+    if(changed.uuid!=original.uuid||Registry(relay.accounts).find("alpha",firstKey))return 34;
+    if(restore(path,relay.accounts,reopened))return 37;
     a.identify("Renamed");
     a.command("join",address);
     if(!pump([&]{return a.status()=="ONLINE / Test / 1 DE 8";}))return 11;
