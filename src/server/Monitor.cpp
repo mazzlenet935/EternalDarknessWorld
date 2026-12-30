@@ -75,7 +75,7 @@ static void start(){if(host)return;try{int t=std::stoi(get(intervalBox));if(t<1|
      stability.content=packs::resolve(base);
      stability.content.externalShaders=props["allow-external-shaders"]=="true";
      stability.content.externalTextures=props["allow-external-textures"]=="true";
-     stability.whitelist=props["white-list"]!="false";
+     stability.whitelist=props.contains("white-list")&&props["white-list"]!="false";
      stability.idleMinutes=packs::number(props["player-idle-timeout"],0,0,1440);
      stability.protection=packs::number(rules["spawn-protection"],8,0,96);
      stability.welcome=plugins.contains("welcome")?plugins["welcome"]:props["motd"];

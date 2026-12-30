@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <stdexcept>
 #include <array>
 #include <filesystem>
 #include <fstream>

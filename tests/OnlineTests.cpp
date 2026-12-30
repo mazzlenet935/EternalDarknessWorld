@@ -57,11 +57,12 @@ int main(){
     if(latest(path.parent_path(),relay.accounts,reopened).uuid!=original.uuid)return 59;
     relay.whitelist=true;
     if(relay.allowed(second.uuid))return 60;
-    std::filesystem::create_directories(relay.access/"Allowed"/second.uuid);
+    relay.console(server.get(),"/allow "+second.uuid,log);
     if(!relay.allowed(second.uuid))return 61;
-    std::filesystem::create_directories(relay.access/"Banned"/second.uuid);
+    relay.console(server.get(),"/ban "+second.uuid,log);
     if(relay.allowed(second.uuid))return 62;
-    std::filesystem::remove(relay.access/"Banned"/second.uuid);
+    relay.console(server.get(),"/pardon "+second.uuid,log);
+    if(!relay.allowed(second.uuid))return 66;
     relay.whitelist=false;
     relay.worldId=original.uuid;relay.content.chi=145;
     // Migrate a 0.0.106 save and admin flag once, including revocation.
@@ -148,6 +149,8 @@ int main(){
     if(!pump(lifeKnown))return 56;
     a.garments("");a.hands(0,0);
     if(!pump([&]{return b.fabrics[a.localId()].empty()&&!b.equipment[a.localId()].first;}))return 53;
+    a.garments(garment);
+    if(!pump([&]{return b.fabrics[a.localId()]==garment;}))return 65;
     a.command("leave");b.command("leave");
     if(!pump([&]{return !server->connectedPeers;}))return 10;
     if(!relay.flush()||!std::filesystem::exists(relay.world.directory()/"Entities"/"npcs.edw"))return 42;

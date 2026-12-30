@@ -25,6 +25,7 @@ static void startSession(const accounts::Identity& r,const proof::Key& key){
     std::filesystem::create_directories(dir);
     if(!onlineGame.useKey(key))throw std::runtime_error("Busy");
     activeIdentity=r;switchProfile(r.login);
+    try{packs::setup(root/L"Profiles"/r.uuid,false);}catch(...){OutputDebugStringA("EDW: profile packs unavailable");}
 }
 static void resumeLast()try{
     proof::Key key;

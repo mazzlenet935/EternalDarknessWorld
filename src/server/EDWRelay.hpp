@@ -71,6 +71,31 @@ public:
             return;
         }
         if(op.starts_with("say ")&&clean(line.substr(4))){broadcast(host,"SYS "+line.substr(4,180));log(line);return;}
+        if(op.starts_with("ban ")||op.starts_with("pardon ")||op.starts_with("allow ")||
+           op.starts_with("disallow ")||op.starts_with("builder set ")||op.starts_with("builder del ")){
+            auto split=op.find(' ',op.starts_with("builder ")?8:0);
+            auto verb=op.substr(0,split),target=op.substr(split+1);
+            bool block=verb=="ban",enable=block||verb=="allow"||verb=="builder set";
+            auto folder=access/((block||verb=="pardon")?"Banned":verb.starts_with("builder")?"Builders":"Allowed");
+            std::string uuid;
+            for(auto& p:players)if(p.session&&(target.starts_with("@")?"@"+p.record.user:lower(p.record.name))==target){
+                uuid=p.record.id;break;
+            }
+            if(uuid.empty()&&target.size()==36&&target.find_first_not_of("0123456789abcdef-")==target.npos)uuid=target;
+            if(uuid.empty()){log("Usa un jugador conectado o UUID");return;}
+            try{
+                std::filesystem::create_directories(folder);
+                if(enable)edw::accounts::replace(folder/uuid,"1");else std::filesystem::remove(folder/uuid);
+            }catch(...){log("Error al guardar permisos");return;}
+            for(size_t i=0;i<players.size();++i){
+                auto& p=players[i];if(!p.session||p.record.id!=uuid)continue;
+                if(verb.starts_with("builder"))p.record.builder=enable;
+                if(block||(verb=="disallow"&&whitelist&&!p.record.admin)){
+                    enet_peer_disconnect_now(host->peers+i,Kick);retire(host,i);
+                }
+            }
+            log(line);return;
+        }
         if(op.starts_with("admin set ")||op.starts_with("admin del ")||op.starts_with("kick ")){
             bool kick=op.starts_with("kick "),enable=op.starts_with("admin set ");
             auto target=op.substr(kick?5:10);
@@ -82,6 +107,7 @@ public:
             }
             log("Jugador no conectado");return;
         }
+        log("/ban /pardon /allow /disallow /builder set|del   nombre o UUID");
         log("/list   /admin set nombre   /admin del nombre   /save   /say texto   /kick nombre");
     }
     template<class Log>void event(ENetHost* h,ENetEvent& e,Log log){
