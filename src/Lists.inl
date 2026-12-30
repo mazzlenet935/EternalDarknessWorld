@@ -21,10 +21,15 @@ constexpr Button listButtons[]={
     {-.68f,.54f,1.36f,""},{-.68f,.37f,1.36f,""},{-.68f,.20f,1.36f,""},{-.68f,.03f,1.36f,""},
     {-.68f,-.26f,.43f,""},{.25f,-.26f,.43f,"ELIMINAR"},{-.215f,-.26f,.43f,""},
     {-.68f,-.46f,.665f,""},{.015f,-.46f,.665f,"VOLVER"},
-    {-.68f,.765f,.13f,"<"},{.55f,.765f,.13f,">"}
+    {-.68f,.765f,.13f,"<"},{.55f,.765f,.13f,">"},{.25f,-.46f,.43f,"EDITAR"}
 };
+static Button listButton(int i){
+    auto b=listButtons[i];
+    if(page==ServerList&&(i==7||i==8)){b.w=.43f;if(i==8)b.x=-.215f;}
+    return b;
+}
 static int listHit(float x,float y){
-    for(int i=0;i<11;++i){auto b=listButtons[i];if(hitBox(x,y,b.x,b.y,b.w,.135f))return i;}
+    for(int i=0;i<(page==ServerList?12:11);++i){auto b=listButton(i);if(hitBox(x,y,b.x,b.y,b.w,.135f))return i;}
     return -1;
 }
 static std::wstring wide(const std::string& value){
@@ -38,11 +43,11 @@ static void drawList(std::vector<Vertex>& v,float aspect){
     if(entries.empty())centered(v,online?"AGREGA TU PRIMER SERVIDOR":"CREA TU PRIMER MUNDO",.26f,.009f,aspect,jade);
     auto status=std::to_string(first/4+1)+" / "+std::to_string(std::max(1,(int(entries.size())+3)/4));
     centered(v,status.c_str(),-.146f,.007f,aspect,jade);
-    for(int i=0;i<11;++i){
-        auto b=listButtons[i];
+    for(int i=0;i<(page==ServerList?12:11);++i){
+        auto b=listButton(i);
         if(i<4&&first+i>=int(entries.size()))continue;
         if(i==6&&!online)continue;
-        bool enabled=!((i==9&&!first)||(i==10&&first+4>=int(entries.size()))||((i==5||i==7)&&current<0));
+        bool enabled=!((i==9&&!first)||(i==10&&first+4>=int(entries.size()))||((i==5||i==7||i==11)&&current<0));
         bool focus=enabled&&i==(hover>=0?hover:selected);
         bool active=i<4&&first+i==current;
         rect(v,b.x,b.y,b.w,.135f,focus?gold:active?jade:Color{.13f,.25f,.30f});
@@ -51,7 +56,11 @@ static void drawList(std::vector<Vertex>& v,float aspect){
             auto& e=entries[first+i];
             name(v,wide(e.label),online?-.32f:0,b.y-.066f,online?.47f:1.23f,aspect);
             if(online){
-                if(e.favorite)text(v,"FAV",-.656f,b.y-.044f,.006f,aspect,gold);
+                if(e.favorite){
+                    constexpr unsigned star[]={16,16,56,511,254,124,124,238,130};
+                    for(int r=0;r<9;r++)for(int c=0;c<9;c++)if(star[r]&(1u<<c))
+                        rect(v,-.63f+(c-4)*.009f/aspect,b.y-.027f-r*.009f,.0095f/aspect,.0095f,gold);
+                }
                 auto addr=e.address.size()>31?e.address.substr(0,28)+"...":e.address;
                 text(v,addr.c_str(),.01f,b.y-.047f,std::min(.006f,.64f*aspect/(6*addr.size())),aspect,jade);
             }
@@ -77,20 +86,22 @@ static void listAction(HWND hwnd,int i)try{
         if(next>=0&&next<int(entries.size())){first=current=next;selected=0;}
         return;
     }
-    if(i==4){
-        LibraryPrompt label{online?L"Nombre del servidor":L"Nombre del mundo",L""};
+    bool editServer=online&&i==11&&current>=0&&current<int(entries.size());
+    if(i==4||editServer){
+        LibraryPrompt label{online?L"Nombre local del servidor":L"Nombre del mundo",editServer?wide(entries[current].label):L""};
         if(!promptDialog(hwnd,label))return;
         auto title=library::nameOf(std::filesystem::path(label.value));
         std::string addr;
         if(online){
-            LibraryPrompt input{L"Servidor  |  IP o dominio:puerto",L"127.0.0.1:27015"};
+            LibraryPrompt input{L"Servidor  |  IP o dominio:puerto",editServer?wide(entries[current].address):L"127.0.0.1:27015"};
             if(!promptDialog(hwnd,input))return;
             addr=library::nameOf(std::filesystem::path(input.value));
             if(!saves::validAddress(addr)){MessageBoxW(hwnd,L"Direccion o puerto no valido.",L"EDW",MB_ICONWARNING);return;}
         }
-        for(auto& e:entries)if(e.label==title){
+        for(auto& e:entries)if(e.label==title&&(!editServer||e.dir!=entries[current].dir)){
             MessageBoxW(hwnd,L"Ya existe ese nombre.",L"EDW",MB_ICONWARNING);return;
         }
+        if(editServer){auto dir=entries[current].dir;saves::record(dir,title,addr);refresh(dir);return;}
         refresh(saves::add(directory(),title,addr));return;
     }
     if(i==6&&online&&current<0){onlinePanel=commandOpen=replaceAddress=true;return;}

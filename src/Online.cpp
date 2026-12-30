@@ -88,6 +88,12 @@ bool Game::sendText(const std::string& line){
     if(!synced||line.empty()||line.size()>180||line[0]=='/')return false;
     ene::send(link->server,"CHAT "+line);return true;
 }
+void Game::swing(float yaw,float pitch,float charge,bool spell){
+    if(synced)ene::send(link->server,"SWING "+std::to_string(int(spell))+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(charge));
+}
+void Game::vitals(float hp,float maximum,bool immune){
+    if(synced)ene::send(link->server,"VITAL "+std::to_string(hp)+" "+std::to_string(maximum)+" "+std::to_string(int(immune)));
+}
 void Game::inventory(const std::string& data){
     if(synced&&!data.empty()&&data.size()<=60000){
         ene::send(link->server,"BAG "+data);enet_host_flush(link->host);
@@ -111,7 +117,7 @@ std::string Game::command(const std::string& action,const std::string& address){
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
         if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
-        approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
+        stage=0;health.clear();hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
@@ -151,7 +157,23 @@ void Game::tick(Pose local,float elapsed){
         std::string msg;
         if(!e.channelID&&e.packet->dataLength<=65536)
             msg.assign(reinterpret_cast<char*>(e.packet->data),e.packet->dataLength);
+        if(e.channelID==1&&e.packet->dataLength==5+sizeof mobs&&!std::memcmp(e.packet->data,"MOBS ",5)){
+            decltype(mobs) next{};
+            std::memcpy(next.data(),e.packet->data+5,sizeof next);
+            bool ok=true;for(auto& m:next)for(float x:m)if(!std::isfinite(x)||std::abs(x)>10000)ok=false;
+            if(ok){mobs=next;receivedMobs=true;}
+        }
         enet_packet_destroy(e.packet);
+        if(msg.starts_with("LIFE ")){
+            uint64_t who;float ratio;std::istringstream in(msg.substr(5));
+            if(in>>who>>ratio&&names.contains(who)&&ratio>=0&&ratio<=1)health[who]=ratio;
+        }
+        if(msg.starts_with("HURT ")){
+            int source;float value;std::istringstream in(msg.substr(5));
+            if(in>>source>>value&&source>=-1&&source<6&&value>0&&value<=100&&hits.size()<128)hits.emplace_back(source,value);
+        }
+        if(msg.starts_with("DEFEAT ")&&msg.size()==8&&msg[7]>='0'&&msg[7]<='5'&&defeated.size()<32)defeated.push_back(msg[7]-'0');
+        if(msg=="ENE/2 WELCOME")stage=1;
         if(msg=="ENE/2 WELCOME")ene::send(e.peer,"ENE/2 HELLO");
         if(msg.starts_with("ENE/2 SESSION ")&&!l.self){
             auto end=msg.data()+msg.size();
@@ -159,14 +181,14 @@ void Game::tick(Pose local,float elapsed){
             if(r.ec!=std::errc{}||r.ptr!=end||!l.self)return fail();
         }
         if(l.self&&!l.ready&&msg.starts_with("PROVE ")){
-            auto response=account->key.sign(msg.substr(6),tag);
+            stage=2;auto response=account->key.sign(msg.substr(6),tag);
             if(response.empty())return fail();
             ene::send(e.peer,"AUTH "+response);self=l.self;
         }
         if(l.ready&&privileged&&msg.starts_with("CMD /")&&msg.size()<=184&&approved.size()<8)approved.push_back(msg.substr(4));
         if(msg=="ROLE 1"||msg=="ROLE 0")privileged=msg.back()=='1';
         if(!l.ready&&msg.starts_with("SPAWN ")&&msg.size()>=18){
-            std::memcpy(spawn.data(),msg.data()+6,12);initialBag=msg.substr(18);
+            stage=3;std::memcpy(spawn.data(),msg.data()+6,12);initialBag=msg.substr(18);
             for(auto f:spawn)if(!std::isfinite(f)||std::abs(f)>10000)return fail();
         }
         if(msg.starts_with("SYS ")&&msg.size()<=184)messages.push_back(msg.substr(4));
@@ -174,7 +196,7 @@ void Game::tick(Pose local,float elapsed){
             uint64_t who=0;const char* end=msg.data()+msg.size();
             auto res=std::from_chars(msg.data()+5,end,who);
             if(res.ec!=std::errc{}||!who)continue;
-            if(msg.starts_with("LEFT ")){actors.erase(who);names.erase(who);continue;}
+            if(msg.starts_with("LEFT ")){health.erase(who);actors.erase(who);names.erase(who);continue;}
             if(res.ptr==end||*res.ptr!=' '||end-res.ptr>181)continue;
             std::string text(res.ptr+1,end);
             if(msg.starts_with("NAME ")){if(names.size()<128)names[who]=text;}

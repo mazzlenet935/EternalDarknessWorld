@@ -24,11 +24,13 @@ struct Record {
     std::array<float,3> pos{.5f,5,.5f};
     bool admin=false;
     bool dirty=false;
-    std::filesystem::path file,access;
+    std::filesystem::path file,access,inventory;
     bool open(const std::filesystem::path& root,const std::filesystem::path& permissions,const edw::accounts::Identity& identity,const std::string& tag)try{
         if(!identity||permissions.empty())return false;
         user=identity.login;access=permissions;id=identity.uuid;name=tag;
         std::filesystem::create_directories(root/"Players");
+        std::filesystem::create_directories(root/"Inventories");
+        inventory=root/"Inventories"/(id+".edw");
         file=root/"Players"/(id+".edw");
         std::filesystem::create_directories(access/"Players");
         if(identity.legacyKey!="-"){
@@ -47,17 +49,26 @@ struct Record {
         if(std::filesystem::exists(file)){
             std::ifstream in(file,std::ios::binary);
             std::string version,prior;
-            if(!(in>>version>>std::quoted(prior)>>pos[0]>>pos[1]>>pos[2]>>std::quoted(bag))
-              ||version!="PLAYER_1"||(!bag.empty()&&!edw::net::BagRecord{}.read(bag)))return false;
+            if(!(in>>version>>std::quoted(prior)>>pos[0]>>pos[1]>>pos[2]))return false;
+            if(version=="PLAYER_1"){if(!(in>>std::quoted(bag)))return false;}
+            else if(version!="PLAYER_2")return false;
             for(auto f:pos)if(!std::isfinite(f)||std::abs(f)>10000)return false;
         }
+        if(std::filesystem::exists(inventory)){
+            std::ifstream in(inventory,std::ios::binary);
+            bag.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+            if(!in||bag.empty())return false;
+            if(bag=="EMPTY")bag.clear();
+        }
+        if(!bag.empty()&&!edw::net::BagRecord{}.read(bag))return false;
         dirty=true;return save();
     }catch(...){return false;}
     bool save(){
         if(!dirty||file.empty())return true;
         auto temp=file;temp+=".tmp";
         std::ofstream out(temp,std::ios::binary);
-        out<<"PLAYER_1 "<<std::quoted(name)<<' '<<std::setprecision(9)<<pos[0]<<' '<<pos[1]<<' '<<pos[2]<<'\n'<<std::quoted(bag)<<'\n'<<user;
+        out<<"PLAYER_2 "<<std::quoted(name)<<' '<<std::setprecision(9)<<pos[0]<<' '<<pos[1]<<' '<<pos[2]<<'\n'<<user;
+        try{edw::accounts::replace(inventory,bag.empty()?"EMPTY":bag);}catch(...){return false;}
         out.close();
         if(!out||!MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return false;
         dirty=false;return true;

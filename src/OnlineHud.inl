@@ -1,3 +1,8 @@
+static void lifeBar(std::vector<Vertex>& v,float x,float y,float aspect,float ratio){
+    float w=.25f/aspect;
+    rect(v,x-w/2,y,w,.026f,{.015f,.02f,.04f});
+    rect(v,x-w/2+.003f,y-.005f,(w-.006f)*std::clamp(ratio,0.f,1.f),.016f,{.94f,.24f,.31f});
+}
 static void onlineLabels(std::vector<Vertex>& v,float aspect,XMMATRIX vp,const World& world){
     auto label=[&](uint64_t id,Vec pos,bool local){
         auto p=XMVector4Transform(XMVectorSet(pos.x,pos.y+2.15f,pos.z,1),vp);
@@ -14,7 +19,11 @@ static void onlineLabels(std::vector<Vertex>& v,float aspect,XMMATRIX vp,const W
             for(size_t j=first;j<v.size();++j){v[j].material=-15;v[j].fabricU=opacity;}
             y+=.076f;
         };
-        if(!local)card(onlineGame.name(id),1,0,true);
+        if(!local){
+            auto it=onlineGame.health.find(id);
+            lifeBar(v,x,y-.039f,aspect,it==onlineGame.health.end()?1.f:it->second);
+            card(onlineGame.name(id),1,0,true);
+        }
         int count=0;
         for(auto i=onlineGame.bubbles().rbegin();i!=onlineGame.bubbles().rend()&&count<6;++i){
             if(i->id!=id)continue;

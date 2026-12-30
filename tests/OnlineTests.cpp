@@ -66,6 +66,13 @@ int main(){
     a.command("join",address);b.command("join",address);
     if(!pump([&]{return a.players().size()==1&&b.players().size()==1;}))return 4;
     if(a.players().begin()->second.pose.x!=9||b.players().begin()->second.pose.x!=1)return 5;
+    if(!pump([&]{return a.receivedMobs&&b.receivedMobs&&a.mobs[0][4]>0;}))return 38;
+    pb.x=2.5f;
+    if(!pump([&]{return a.players().begin()->second.target.x==2.5f;}))return 39;
+    a.swing(1.570796f,0,0,false);
+    if(!pump([&]{return !b.hits.empty();})||b.hits.front().first!=-1||b.hits.front().second<=0)return 40;
+    b.vitals(18,20,false);
+    if(!pump([&]{return a.health.contains(b.localId())&&a.health.at(b.localId())<1;}))return 41;
     auto first=a.players().begin()->first;
     pb.x=10;
     if(!pump([&]{return a.players().begin()->second.pose.x>9.8f;}))return 6;
@@ -93,7 +100,14 @@ int main(){
     if(a.players().begin()->first==first)return 9;
     a.command("leave");b.command("leave");
     if(!pump([&]{return !server->connectedPeers;}))return 10;
+    if(!relay.flush()||!std::filesystem::exists(relay.world.directory()/"Entities"/"npcs.edw"))return 42;
+    auto inv=relay.world.directory()/"Inventories"/(original.uuid+".edw");
+    auto dest=tmp/"copy"/"Inventories";std::filesystem::create_directories(dest);
+    std::filesystem::copy_file(inv,dest/inv.filename());
+    ene::Record transfer;
+    if(!transfer.open(tmp/"copy",tmp/"otherPermissions",original,"Transfer")||transfer.bag!=data||transfer.pos[0]!=.5f||transfer.admin)return 43;
     relay.world.close();
+    relay.reset(8);
     if(!relay.world.open(tmp/"Server"/"Worlds"/"test","Test"))return 16;
     Game fake;
     fake.login("alpha","wrong-password");fake.identify("Alpha");

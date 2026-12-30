@@ -40,6 +40,7 @@ class ServerWorld {
 #endif
     }
 public:
+    const auto& changes()const{return edits;}
     std::filesystem::path directory()const{return file.parent_path();}
     std::string title="Eternal Server";
     ~ServerWorld(){close();}

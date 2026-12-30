@@ -44,6 +44,14 @@ class Game {
     unsigned limit=0;
     std::vector<std::array<float,4>> edits;
 public:
+    std::array<std::array<float,10>,6> mobs{};
+    bool receivedMobs=false;
+    std::map<uint64_t,float> health;
+    std::deque<std::pair<int,float>> hits;
+    std::deque<int> defeated;
+    int stage=0;
+    void swing(float yaw,float pitch,float charge,bool spell);
+    void vitals(float hp,float maximum,bool immune);
     Game();
     ~Game();
     std::string command(const std::string& action,const std::string& address="");

@@ -139,7 +139,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.1.0",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.1",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);
@@ -185,7 +185,7 @@ static void key(HWND hwnd,WPARAM wp){
     else if(wp==VK_RETURN)activate(hwnd,browsing()&&selected<4?7:selected);
     else if(wp==VK_F2&&(page==Home||page==ServerList)&&signedIn(hwnd))onlinePanel=commandOpen=replaceAddress=true;
     else if(wp==VK_UP||wp==VK_LEFT||wp==VK_DOWN||wp==VK_RIGHT||wp==VK_TAB){
-        hover=-1;int count=browsing()?11:options();
+        hover=-1;int count=browsing()?(page==ServerList?12:11):options();
         do{selected=(selected+((wp==VK_UP||wp==VK_LEFT)?count-1:1))%count;}
         while(browsing()&&((selected<4&&first+selected>=int(entries.size()))||(page==StoryList&&selected==6)));
         if(browsing()&&selected<4)current=first+selected;

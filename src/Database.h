@@ -28,10 +28,18 @@ inline fs::path profile(const std::string& user){
 }
 inline fs::path world(const fs::path& server,const std::string& id){
     auto dir=server/"Worlds"/id;
-    fs::create_directories(dir);
+    auto marker=server/"Worlds"/("."+id+".initialized");
     auto legacy=fs::path(LR"(D:\EternalNetworkEngine\Worlds)")/id/"terrain.edw";
-    if(!fs::exists(dir/"terrain.edw")&&fs::is_regular_file(legacy))
+    bool existed=fs::exists(dir);
+    if(existed&&fs::exists(dir/"world.lock")&&!fs::exists(dir/"terrain.edw")){
+        auto backup=dir;
+        backup+=L".backup-"+std::to_wstring(GetTickCount64());
+        fs::rename(dir,backup);
+    }
+    fs::create_directories(dir);
+    if(!existed&&!fs::exists(marker)&&fs::is_regular_file(legacy))
         fs::copy_file(legacy,dir/"terrain.edw",fs::copy_options::skip_existing);
+    std::ofstream stamp(marker);stamp<<"EDW";
     return dir;
 }
 }

@@ -2,6 +2,7 @@
 #include "stability.hpp"
 #include "ServerWorld.hpp"
 #include "Registry.hpp"
+#include "CombatMotion.h"
 namespace ene {
 class EDWRelay: public Stability{
     static constexpr uint32_t Version=0x45445703;
@@ -11,6 +12,7 @@ class EDWRelay: public Stability{
         std::string challenge;
         Frame pose{};
         Record record;
+        float hp=20;bool immune=false;uint64_t lastAttack=0;
     };
     std::vector<Player> players;
     uint64_t sent=0,saved=0;
@@ -30,16 +32,20 @@ class EDWRelay: public Stability{
         auto session=p.session;p.record.save();p={};
         if(session)broadcast(h,"LEFT "+std::to_string(session));
     }
+#include "SharedCombat.inl"
 public:
+    bool pvp=true,spawnNpcs=true,spawnMonsters=true,chatEnabled=true;
+    unsigned attackCooldownMs=230,pvpDamagePercent=100,npcDamagePercent=100,chatCooldownMs=250;
     ServerWorld world;
     std::filesystem::path access,accounts;
     unsigned interval=15;
-    void reset(size_t count){Stability::reset(count);players.assign(count,{});saved=millis();}
+    void warmup(){prepare();}
+    void reset(size_t count){actorsLoaded=false;arena.reset();appliedEdits=lastAI=0;Stability::reset(count);players.assign(count,{});saved=millis();}
     std::string display(size_t slot)const{
         auto& r=players[slot].record;return (r.admin?"[ADMIN] ":"")+r.name+" ("+r.user+")";
     }
     bool flush(){
-        bool ok=true;for(auto& p:players)if(!p.record.save())ok=false;return ok;
+        bool ok=saveActors();for(auto& p:players)if(!p.record.save())ok=false;return ok;
     }
     template<class Log>void console(ENetHost* host,std::string line,Log log){
         if(line.empty())return;
@@ -108,9 +114,18 @@ public:
         if(update){
             std::memcpy(frame.data()+4,&s.id,8);p.pose=frame;p.seen=millis();
             std::memcpy(p.record.pos.data(),frame.data()+12,12);p.record.dirty=true;
+        }else if(msg.starts_with("SWING ")&&msg.size()<100){
+            attack(h,i,msg);
+        }else if(msg.starts_with("VITAL ")&&msg.size()<60){
+            float hp,maximum;int immune;
+            std::istringstream in(msg.substr(6));
+            if(in>>hp>>maximum>>immune&&hp>=0&&hp<=maximum&&maximum>=1&&maximum<=10000){
+                p.hp=hp;p.immune=p.record.admin&&immune;
+                broadcast(h,"LIFE "+std::to_string(p.session)+" "+std::to_string(hp/maximum));
+            }
         }else if(msg.starts_with("BAG ")&&edw::net::BagRecord{}.read(msg.substr(4))){
             p.record.bag=msg.substr(4);p.record.dirty=true;
-        }else if(msg.starts_with("CHAT ")&&msg.size()<=185&&clean(msg.substr(5))&&millis()-p.spoke>=250){
+        }else if(chatEnabled&&msg.starts_with("CHAT ")&&msg.size()<=185&&clean(msg.substr(5))&&millis()-p.spoke>=chatCooldownMs){
             p.spoke=millis();broadcast(h,"CHAT "+std::to_string(s.id)+" "+msg.substr(5));log(p.record.name+" > "+msg.substr(5));
         }else if(msg.starts_with("DIG ")){
             if(p.seen&&p.record.admin&&world.carve(msg,p.pose.data()))broadcast(h,msg);
@@ -123,6 +138,7 @@ public:
         Stability::tick(h,log);
         auto now=millis();
         if(now-saved>=interval*1000ULL){if(!flush())log("Error de autoguardado");saved=now;}
+        simulate(h,now);
         if(now-sent<50)return;
         sent=now;
         for(size_t i=0;i<players.size();++i){
