@@ -38,6 +38,15 @@ int main(){
     auto path=tmp/"Sessions"/(original.uuid+".session");
     remember(path.parent_path(),original,stored);
     if(restore(path,relay.accounts,reopened).uuid!=original.uuid||!a.useKey(reopened))return 33;
+    // Migrate a 0.0.106 save and admin flag once, including revocation.
+    auto legacy=tmp/"Server"/"Worlds"/"legacy";
+    auto perms=tmp/"Server"/"Permissions"/"legacy";
+    std::filesystem::create_directories(legacy/"Players");
+    std::filesystem::create_directories(perms/"Admins"/firstKey);
+    std::ofstream(legacy/"Players"/(firstKey+".edw"))<<"PLAYER_1 \"Alpha\" 7 8 9\n\"\"\nalpha";
+    ene::Record migrated;
+    if(!migrated.open(legacy,perms,original,"Alpha")||!migrated.admin||migrated.pos[0]!=7||
+       !migrated.role(false)||!migrated.open(legacy,perms,original,"Alpha")||migrated.admin)return 36;
     a.identify("Alpha");b.identify("Bravo");
     Pose pa{1,5,3},pb{9,5,3};
     auto address="127.0.0.1:"+std::to_string(server->address.port);

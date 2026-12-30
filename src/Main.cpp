@@ -4589,7 +4589,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             }
             if(!running)break;
             bool network=!titleScreen::endpoint.empty();
-            auto dir=network?database::profile(titleScreen::current.uuid)/L"Online":titleScreen::chosen;
+            auto dir=network?database::profile(titleScreen::activeIdentity.uuid)/L"Online":titleScreen::chosen;
             if(dir.empty())continue;
             auto loading=[&](float progress,const char* task){titleScreen::loading(renderer,v,progress,task);};
             loading(.06f,network?"CONECTANDO CON ENE":"ABRIENDO MUNDO");

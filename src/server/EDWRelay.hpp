@@ -94,12 +94,12 @@ public:
             if(ok&&!accounts.empty())try{identity=edw::accounts::Registry(accounts).find(user,id);}
             catch(...){log("Registro de cuentas no disponible");}
             for(auto& other:players)if(other.session&&(other.record.id==identity.uuid||_stricmp(other.record.name.c_str(),tag.c_str())==0))ok=false;
-            if(!ok||!p.record.open(world.directory(),access,identity,tag)){
+            if(!ok||!identity||!p.record.open(world.directory(),access,identity,tag)){
                 log("Login rechazado: nombre duplicado o perfil invalido");enet_peer_disconnect_now(e.peer,Kick);retire(h,i);return;
             }
             p.session=s.id;
             for(auto& other:players)if(other.session&&other.session!=s.id)send(e.peer,label(other));
-            broadcast(h,label(p));log("ONLINE "+tag+" "+id.substr(0,12));
+            broadcast(h,label(p));log("ONLINE "+tag+" "+identity.uuid.substr(0,12));
             send(e.peer,p.record.admin?"ROLE 1":"ROLE 0");
             send(e.peer,"SPAWN "+std::string(reinterpret_cast<const char*>(p.record.pos.data()),12)+p.record.bag);
             world.snapshot(players.size(),[&](const std::string& m){send(e.peer,m);});

@@ -1,11 +1,11 @@
 static std::string user;
-static accounts::Identity current;
+static accounts::Identity activeIdentity;
 static auto registryPath(){return database::accounts()/"Accounts";}
 static auto sessionsPath(){return database::profile("sessions-v1.local");}
 
 static void switchProfile(const std::string& login){
     user=login;
-    auto dir=user.empty()?root:database::profile(current.uuid);
+    auto dir=user.empty()?root:database::profile(activeIdentity.uuid);
     tag=user.empty()?L"Jugador":wide(user);
     load(dir);
     appearanceFile=dir/L"character.edw";
@@ -24,7 +24,7 @@ static void startSession(const accounts::Identity& r,const proof::Key& key){
     }
     std::filesystem::create_directories(dir);
     if(!onlineGame.useKey(key))throw std::runtime_error("Busy");
-    current=r;switchProfile(r.login);
+    activeIdentity=r;switchProfile(r.login);
 }
 static bool askKey(HWND hwnd,const std::string& login,proof::Key& key,bool confirm){
     LibraryPrompt pass{confirm?L"Nueva clave | 8 caracteres como minimo":L"Clave actual",L"",false,true};
@@ -48,7 +48,7 @@ static void authenticate(HWND hwnd,bool create,bool change=false){
     if(change){
         proof::Key old;
         if(!askKey(hwnd,user,old,false))return;
-        if(proof::hex(old.pub)!=current.key){
+        if(proof::hex(old.pub)!=activeIdentity.key){
             MessageBoxW(hwnd,L"Clave incorrecta.",L"Cuenta",MB_ICONWARNING);return;
         }
     }
@@ -61,7 +61,7 @@ static void authenticate(HWND hwnd,bool create,bool change=false){
     proof::Key key;
     if(!askKey(hwnd,login,key,create||change))return;
     auto pub=proof::hex(key.pub);
-    auto r=create||change?accounts::Registry(registryPath()).update(change?current:accounts::Identity{},login,pub)
+    auto r=create||change?accounts::Registry(registryPath()).update(change?activeIdentity:accounts::Identity{},login,pub)
                          :accounts::Registry(registryPath()).find(login,pub);
     if(!r){
         MessageBoxW(hwnd,create||change?L"Usuario ocupado o cuenta modificada.":L"Usuario o clave incorrectos.",L"Cuenta",MB_ICONWARNING);return;
@@ -82,7 +82,7 @@ static void chooseSession(HWND hwnd,bool forget){
     auto menu=CreatePopupMenu();
     if(!menu)return;
     for(size_t i=0;i<saved.size();i++)
-        AppendMenuW(menu,MF_STRING|(current.uuid==saved[i].uuid?MF_CHECKED:0),i+1,wide(saved[i].login).c_str());
+        AppendMenuW(menu,MF_STRING|(activeIdentity.uuid==saved[i].uuid?MF_CHECKED:0),i+1,wide(saved[i].login).c_str());
     if(!forget)AppendMenuW(menu,MF_STRING,saved.size()+1,L"Iniciar con otra cuenta...");
     if(forget&&saved.empty())AppendMenuW(menu,MF_GRAYED,0,L"Sin sesiones guardadas");
     POINT pt{};GetCursorPos(&pt);
@@ -96,12 +96,12 @@ static void chooseSession(HWND hwnd,bool forget){
     if(r)startSession(r,key);
 }
 static void accountAction(HWND hwnd,int i)try{
-    if(i==5&&current){
-        std::filesystem::remove(sessionsPath()/(current.uuid+".session"));
-        onlineGame.logout();current={};switchProfile("");
+    if(i==5&&activeIdentity){
+        std::filesystem::remove(sessionsPath()/(activeIdentity.uuid+".session"));
+        onlineGame.logout();activeIdentity={};switchProfile("");
     }else if(i==5||i==6)authenticate(hwnd,i==6);
     else if(i==7||i==8)chooseSession(hwnd,i==8);
-    else if(i==9&&current)authenticate(hwnd,false,true);
+    else if(i==9&&activeIdentity)authenticate(hwnd,false,true);
 }catch(...){MessageBoxW(hwnd,L"No se pudo completar la operacion de cuenta.",L"EDW",MB_ICONERROR);}
 static bool signedIn(HWND hwnd){
     if(!user.empty())return true;
