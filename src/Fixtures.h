@@ -35,6 +35,15 @@ struct Layout {
         if(!space(u)||next>=UINT64_MAX-1)return false;
         u.id=next++;items.push_back(u);return true;
     }
+    bool relocate(Unit dest,const std::string& owner,bool admin,float x,float y,float z){
+        for(auto& from:items)if(from.id==dest.id){
+            if((!admin&&owner!=from.owner)||!dest.valid()||dest.kind!=from.kind||
+               std::hypot(from.x-x,from.y-y,from.z-z)>6||std::hypot(dest.x-x,dest.y-y,dest.z-z)>5)return false;
+            for(auto& other:items)if(other.id!=from.id&&other.overlaps(dest))return false;
+            from.x=dest.x;from.y=dest.y;from.z=dest.z;return true;
+        }
+        return false;
+    }
     bool remove(uint64_t id,const std::string& owner,bool admin,float x,float y,float z){
         for(auto i=items.begin();i!=items.end();++i)if(i->id==id){
             if((!admin&&i->owner!=owner)||std::hypot(i->x-x,i->y-y,i->z-z)>6)return false;

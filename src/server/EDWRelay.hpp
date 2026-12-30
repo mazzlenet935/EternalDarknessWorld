@@ -43,16 +43,19 @@ class EDWRelay: public Stability{
         p.lastFixture=now;
         auto next=world.layout;auto& pos=p.record.pos;
         prepare();auto& terrain=*arena->terrain;
-        if(msg.starts_with("PLACE ")){
+        bool moving=msg.starts_with("LIFT ");
+        if(moving||msg.starts_with("PLACE ")){
             edw::fixtures::Unit u;u.owner=p.record.id;
-            if(!edw::net::features::fields(msg.substr(6),u.kind,u.x,u.y,u.z)||
+            bool parsed=moving?edw::net::features::fields(msg.substr(5),u.id,u.kind,u.x,u.y,u.z):
+                               edw::net::features::fields(msg.substr(6),u.kind,u.x,u.y,u.z);
+            if(!parsed||
                std::hypot(u.x-pos[0],u.y-pos[1],u.z-pos[2])>5||!u.supported(terrain))return false;
             auto b=u.box();
             for(auto& other:players)if(other.session&&other.seen){
                 auto& q=other.record.pos;
                 if(edw::voxel::intersects(b,q[0],q[1],q[2],.32f,1.8f))return false;
             }
-            if(!next.add(u))return false;
+            if(moving?!next.relocate(u,p.record.id,p.record.admin,pos[0],pos[1],pos[2]):!next.add(u))return false;
         }else{
             uint64_t id;
             if(!edw::net::features::fields(msg.substr(7),id)||!next.remove(id,p.record.id,p.record.admin,pos[0],pos[1],pos[2]))return false;
@@ -196,9 +199,9 @@ public:
                     if(dst!=m.body){dst=m.body;p.record.dirty=p.record.clothingChanged=true;}
                 }
             }
-        }else if((msg.starts_with("PLACE ")||msg.starts_with("REMOVE "))&&msg.size()<100){
+        }else if((msg.starts_with("PLACE ")||msg.starts_with("LIFT ")||msg.starts_with("REMOVE "))&&msg.size()<100){
             if(changeFixture(p,msg))broadcast(h,world.layout.encode(false));
-            else send(e.peer,"SYS No se pudo colocar o retirar la estructura");
+            else send(e.peer,"SYS No se pudo colocar, mover o retirar la estructura");
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
         }else if(msg.starts_with("VITAL ")&&msg.size()<60){

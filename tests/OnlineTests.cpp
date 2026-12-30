@@ -102,6 +102,9 @@ int main(){
     if(!pump([&]{auto& remote=b.players().begin()->second.pose;return std::abs(remote.lookOffset-.76f)<.02f&&std::abs(remote.lookPitch+.32f)<.02f;}))return 70;
     a.placeFixture({0,0,1,5,6});
     if(!pump([&]{return a.layout.items.size()==1&&b.layout.items.size()==1&&b.layout.items[0].z==6;}))return 71;
+    pump([]{return false;},220);
+    auto lifted=a.layout.items.front();lifted.z=7;a.moveFixture(lifted);
+    if(!pump([&]{return a.layout.items.size()==1&&b.layout.items.size()==1&&b.layout.items.front().z==7&&a.layout.items.front().id==lifted.id;}))return 86;
     pb.x=2.5f;
     if(!pump([&]{return a.players().begin()->second.target.x==2.5f;}))return 39;
     std::string model="EDW_MODEL_8 test";
@@ -190,7 +193,7 @@ int main(){
     a.command("join",address);
     if(!pump([&]{return a.status()=="ONLINE / Test / 1 DE 8";}))return 11;
     if(a.dress!=model||a.sewn!=garment)return 64;
-    if(a.layout.items.size()!=1||a.layout.items[0].z!=6)return 75;
+    if(a.layout.items.size()!=1||a.layout.items[0].z!=7)return 75;
     if(a.terrainEdits().size()!=1||a.seed()!=seed||a.terrainEdits()[0][2]!=3)return 17;
     if(!a.admin()||a.inventory()!=data||a.position()[0]!=1||a.position()[2]!=3)return 28;
     fake.login("renamed_user","new-password");fake.identify("OtherTag");fake.command("join",address);

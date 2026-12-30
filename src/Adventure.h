@@ -61,6 +61,28 @@ inline bool canMineWith(int id){return id==Empty||block(id)||(id>=Pick&&id<=Shov
 inline bool canPlaceWith(const voxel::Terrain& t,int id){return !t.smooth&&block(id)&&available(t,id);}
 inline bool canFightWith(int id){return id==Empty||block(id)||gear(id)||(id>=Pick&&id<=Campfire);}
 inline int toolFor(int id){return id>=Pick&&id<=Shovel?id-Pick+1:0;}
+struct Load {
+ float kg=0,litres=0;
+ bool fits()const{return kg<=24.001f&&litres<=36.001f;}
+ Load operator+(Load b)const{return {kg+b.kg,litres+b.litres};}
+ Load times(float n)const{return {kg*n,litres*n};}
+};
+inline Load physical(int id){
+ // Terrain stock and bulk building supplies are accounted in the construction reserve.
+ if(!id||id==Magic||id==items::Yen||block(id)||(id>=items::Base+50&&id<=items::Base+52))return {};
+ if(gear(id))return gearSlot(id)==2?Load{1.2f,4}:Load{.65f,2.5f};
+ if(id==Pick)return {2.8f,4};
+ if(id==Axe||id==Shovel)return {2.1f,4};
+ if(id==Sword)return {1.35f,2.8f};
+ if(id==Berries)return {.05f,.08f};
+ if(id==Campfire)return {4,9};
+ switch(category(id)){
+    case Drinks:return {.4f,.5f};
+    case Materials:return {.32f,.35f};
+    case Equipment:return {.12f,.15f};
+    default:return {.25f,.45f};
+ }
+}
 struct Bag {
  static constexpr int Slots=9;
  std::array<int,Slots> hot{Empty,Empty,voxel::Grass,voxel::Stone,Pick,Sword,Magic,Berries,Campfire};
@@ -82,22 +104,61 @@ struct Bag {
  std::vector<int> items(const voxel::Terrain& t)const{std::vector<int> v;for(int i=1;i<ItemCount;++i)if(available(t,i)&&(tab==All||category(i)==tab))v.push_back(i);if(tab==All||tab==Equipment){std::vector<int> g;for(auto [id,n]:equipment)if(n>0)g.push_back(id);std::sort(g.begin(),g.end());v.insert(v.end(),g.begin(),g.end());}
  auto start=v.size();for(auto [id,n]:rpgItems.stock)if(n>0&&(tab==All||tab==category(id)))v.push_back(id);
  std::sort(v.begin()+start,v.end());return v;}
+ Load loadAt(int page,int skip=-1)const{
+    Load sum;
+    if(page<0||page>=backpacks)return sum;
+    for(int j=page*BagSize;j<(page+1)*BagSize;++j)if(j!=skip&&storage[j]){
+        int id=storage[j];
+        int count=id==Berries?foodCount:items::get(id)?rpgItems.count(id):gear(id)?(equipment.contains(id)?equipment.at(id):0):1;
+        sum=sum+physical(id).times(float(count));
+    }
+    return sum;
+ }
+ int foodCount=0;
+ bool room(int id,int n)const{
+    if(id==items::Yen)return true;
+    int i=storageIndex(id);
+    Load extra=physical(id).times(float(n));
+    if(i>=0)return (loadAt(i/BagSize)+extra).fits();
+    for(int j=0;j<backpacks*BagSize;++j)if(!storage[j]&&(loadAt(j/BagSize)+extra).fits())return true;
+    return backpacks<MaxBags&&extra.fits();
+ }
  bool addBackpack(){if(backpacks>=MaxBags)return false;++backpacks;return true;}
  bool validStorage(int i)const{return i>=0&&i<backpacks*BagSize;}
- bool swapStorage(int a,int b){if(!validStorage(a)||!validStorage(b))return false;std::swap(storage[a],storage[b]);return true;}
+ bool swapStorage(int a,int b){if(!validStorage(a)||!validStorage(b))return false;std::swap(storage[a],storage[b]);
+    if(a/BagSize!=b/BagSize&&(!loadAt(a/BagSize).fits()||!loadAt(b/BagSize).fits())){
+        std::swap(storage[a],storage[b]);return false;
+    }
+    return true;}
  int storageIndex(int id)const{for(int i=0;i<backpacks*BagSize;++i)if(storage[i]==id)return i;return -1;}
  void syncStorage(const voxel::Terrain& t){
+    foodCount=t.food;
     auto owned=[&](int id){return items::get(id)?rpgItems.count(id)>0&&!rpgItems.equipped(id):gear(id)?units(t,id)>0:available(t,id);};
     std::unordered_set<int> present;for(auto& id:storage){if(!id||!owned(id)||!present.insert(id).second)id=Empty;}
-    auto add=[&](int id){if(!owned(id)||present.contains(id))return;auto end=storage.begin()+backpacks*BagSize;auto it=std::find(storage.begin(),end,Empty);if(it==end){if(!addBackpack())return;it=end;}*it=id;present.insert(id);};
+    auto add=[&](int id){if(!owned(id)||present.contains(id))return;auto end=storage.begin()+backpacks*BagSize;auto it=storage.begin();
+        auto extra=physical(id).times(float(units(t,id)));
+        while(it!=end&&(*it||!(loadAt(int(it-storage.begin())/BagSize)+extra).fits()))++it;
+        if(it==end){
+           // Preserve oversized legacy stacks without deleting inventory.
+           if(!extra.fits()||!addBackpack()){it=std::find(storage.begin(),end,Empty);if(it==end)return;}
+        }*it=id;present.insert(id);};
     for(int id=1;id<ItemCount;++id)add(id);std::vector<int> ordered;for(auto [id,n]:equipment)if(n>0)ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);ordered.clear();for(auto [id,n]:rpgItems.stock)if(n>0&&!rpgItems.equipped(id))ordered.push_back(id);std::sort(ordered.begin(),ordered.end());for(int id:ordered)add(id);
  }
  bool grantRpg(const voxel::Terrain& t,int id,int n=1){
     auto d=items::get(id);if(!d||n<=0)return false;if(d->kind==items::Kind::Currency)return rpgItems.grant(id,n);
     syncStorage(t);int free=0;for(int x:storage)if(!x)++free;
     int needed=items::unique(d->kind)?n:rpgItems.count(id)?0:1;
-    if(needed>free)return false;
-    return rpgItems.grant(id,n);
+    if(needed>free||(!items::unique(d->kind)&&!room(id,n)))return false;
+    if(items::unique(d->kind)){
+        auto trial=*this;
+        if(!trial.rpgItems.grant(id,n))return false;
+        trial.syncStorage(t);
+        for(auto [key,q]:trial.rpgItems.stock)if(!rpgItems.count(key)){
+            int idx=trial.storageIndex(key);if(idx<0||!trial.loadAt(idx/BagSize).fits())return false;
+        }
+        *this=std::move(trial);return true;
+    }
+    if(!rpgItems.grant(id,n))return false;syncStorage(t);return true;
  }
  bool replaceClothing(int next,int previous){if(!gear(next)||next==previous)return false;auto i=equipment.find(next);if(i==equipment.end()||i->second<=0)return false;if(--i->second==0)equipment.erase(i);if(gear(previous))collect(previous);return true;}
  bool save(std::ostream& o)const{o<<"EDW_BAG_5 "<<selected;for(int id:hot)o<<' '<<id;o<<'\n'<<equipment.size()<<'\n';for(auto [id,n]:equipment)if(n>0)o<<id<<' '<<n<<'\n';o<<backpacks;for(int id:storage)o<<' '<<id;o<<'\n';return rpgItems.save(o);}
@@ -154,7 +215,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    float distMoved=std::hypot(m.x-oldX,m.z-oldZ);m.gait+=distMoved/(chase?1.05f:.7f);m.motion+=(std::clamp(distMoved/(dt*std::max(.01f,speed)),0.f,1.f)*(speed>0)-m.motion)*std::min(1.f,dt*9);m.run+=(float(chase)-m.run)*std::min(1.f,dt*6);
  }
 }
-struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;};
+struct Drop{int id;int64_t units;Vec p;float age=0,vy=0;float vx=0,vz=0;bool lifted=false;};
 inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p,float yaw){
  if(!classify(id).transferable()||(!block(id)&&id!=Berries))return false;int64_t n=1;
  if(block(id)){n=t.creative?voxel::Units:std::min<int64_t>(voxel::Units,t.stock[id]);if(n<=0)return false;if(!t.creative)t.stock[id]-=n;}
@@ -164,12 +225,25 @@ inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p
  drops.push_back({id,n,p,0,1.5f});return true;
 }
 inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,float dt,Bag* bag=nullptr){
- for(auto& d:drops){d.age+=dt;d.vy-=14.f*dt;float y=d.p.y+d.vy*dt;
-    if(t.solidAt(d.p.x,y-.1f,d.p.z)){d.vy=0;}else d.p.y=y;
+ for(auto& d:drops){
+    if(d.lifted)continue;
+    d.age+=dt;
+    int steps=std::max(1,int(std::ceil(dt*120)));
+    for(int k=0;k<steps;++k){
+    float h=dt/steps;
+    d.vy-=9.81f*h;float y=d.p.y+d.vy*h;
+    float x=d.p.x+d.vx*h,z=d.p.z+d.vz*h;
+    if(t.solidAt(x,d.p.y,z)||std::abs(x)>47.8f||std::abs(z)>47.8f)d.vx=d.vz=0;
+    else{d.p.x=x;d.p.z=z;}
+    if(t.solidAt(d.p.x,y-.1f,d.p.z)){d.vy=0;d.vx*=.89f;d.vz*=.89f;}else d.p.y=y;}
     if(d.p.y<voxel::Bottom)d.age=301;
  }
- for(auto it=drops.begin();it!=drops.end();){auto& d=*it;if(!classify(d.id).transferable()){it=drops.erase(it);continue;}
+ for(auto it=drops.begin();it!=drops.end();){auto& d=*it;if(d.lifted){++it;continue;}if(!classify(d.id).transferable()){it=drops.erase(it);continue;}
     if(d.age>1.f&&std::hypot(d.p.x-player.x,d.p.z-player.z)<1.35f&&std::abs(d.p.y-player.y)<1.8f){
+       if(bag&&(gear(d.id)||d.id==Berries)){
+          bag->syncStorage(t);
+          if(!bag->room(d.id,int(d.units))){++it;continue;}
+       }
        if(block(d.id))t.stock[d.id]+=d.units;else if(d.id==Berries)t.food+=int(d.units);else if(gear(d.id)&&bag)bag->collect(d.id,int(d.units));else if(gear(d.id)){++it;continue;}else if(items::get(d.id)){if(!bag||!bag->grantRpg(t,d.id,int(d.units))){++it;continue;}}it=drops.erase(it);}
     else if(d.age>300)it=drops.erase(it);else ++it;
  }

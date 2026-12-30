@@ -57,6 +57,7 @@ public:
     std::map<uint64_t,float> fighting;
     std::array<float,6> mobFight{};
     void placeFixture(const fixtures::Unit& u);
+    void moveFixture(const fixtures::Unit& u);
     void removeFixture(uint64_t id);
     packs::Profile content;
     std::string scope,dress,sewn;

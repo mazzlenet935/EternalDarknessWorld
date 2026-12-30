@@ -1,10 +1,31 @@
-#include "Adventure.h"
+#include "Telekinesis.h"
+#include "BodyState.h"
 #include <sstream>
 #include <iostream>
 using namespace edw;
 using namespace edw::adventure;
 using namespace edw::voxel;
 int main(){
+ {
+    World stage(true,true);auto& floor=*stage.terrain;
+    body::Injuries wounds;
+    wounds.hurt(body::Legs,5,20);wounds.hurt(body::Arms,4,20);
+    if(wounds.movement()>=1||wounds.grip()>=1||!wounds.mark(.27f,0))return 112;
+    wounds.tick(121);if(wounds.movement()!=1||wounds.grip()!=1)return 113;
+    Bag load;load.syncStorage(floor);
+    if(load.grantRpg(floor,210,80)||!load.grantRpg(floor,210,10))return 114;
+    if(load.grantRpg(floor,210,55)||load.rpgItems.count(210)!=10)return 115;
+    if(physical(Magic).kg||Load{0,37}.fits()||Load{25,0}.fits())return 116;
+    std::vector<Drop> objects{{Berries,1,{0,6,2}},{Sword,1,{0,6,4}}};
+    if(psi::pick(floor,objects,{0,6,0},{0,0,1})!=0)return 117;
+    auto& obj=objects[0];obj.lifted=true;obj.age=2;
+    for(int k=0;k<120;k++)psi::pull(obj,floor,{1,7,2},216,1.f/120);
+    if(psi::length(psi::diff(obj.p,{1,7,2}))>.02f)return 118;
+    updateDrops(floor,objects,{1,7,2},.05f,&load);
+    if(objects.size()!=2||obj.p.y<6.95f)return 119;
+    obj.lifted=false;obj.vx=3;updateDrops(floor,objects,{8,8,8},.1f,&load);
+    if(obj.vy>=0||obj.p.x<=1)return 120;
+ }
  World w(true);auto& t=*w.terrain;
  auto h=t.ray(.5f,7.4f,.5f,0,-1,0);
  if(!h.hit||h.cell!=I{0,4,0}||h.previous!=I{0,5,0}||h.previousMicro.y!=80)return 1;

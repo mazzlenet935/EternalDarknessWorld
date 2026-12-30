@@ -34,6 +34,12 @@ int main(){
     CHECK(work.items.empty()&&desk.supported(*stage.terrain));
     CHECK(work.add(desk)&&!work.add(desk));
     CHECK(work.add({0,1,-1,5,6,"owner"})&&work.add({0,2,3,5,6,"owner"}));
+    auto moved=work.items.front();moved.x=1;moved.z=4;
+    CHECK(!work.relocate(moved,"other",false,1,5,3));
+    CHECK(!work.relocate(moved,"owner",false,1,5,30));
+    CHECK(work.relocate(moved,"owner",false,1,5,3));
+    CHECK(work.items.front().id==1&&work.items.front().z==4);
+    moved.x=-1;moved.z=6;CHECK(!work.relocate(moved,"owner",false,1,5,3));
     CHECK(work.encode(false).find("owner")==std::string::npos);
     std::ofstream(dir/"fixtures.edw")<<work.encode(true);
     CHECK(restored.load(dir/"fixtures.edw")&&restored.items.size()==3);

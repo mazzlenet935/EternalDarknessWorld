@@ -199,6 +199,11 @@ void Game::placeFixture(const fixtures::Unit& u){
     std::ostringstream out;out<<std::setprecision(9)<<"PLACE "<<u.kind<<' '<<u.x<<' '<<u.y<<' '<<u.z;
     ene::send(link->server,out.str());
 }
+void Game::moveFixture(const fixtures::Unit& u){
+    if(!synced||!u.id||!u.valid())return;
+    std::ostringstream out;out<<std::setprecision(9)<<"LIFT "<<u.id<<' '<<u.kind<<' '<<u.x<<' '<<u.y<<' '<<u.z;
+    ene::send(link->server,out.str());
+}
 void Game::removeFixture(uint64_t id){
     if(synced&&id)ene::send(link->server,"REMOVE "+std::to_string(id));
 }

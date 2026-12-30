@@ -4,7 +4,7 @@ using namespace edw::tailor;
 static edw::fixtures::Layout layout;
 static std::filesystem::path layoutPath;
 static int choice=-1;
-static uint64_t targetId=0;
+static uint64_t targetId=0,liftId=0;
 static edw::fixtures::Unit ghost;
 static bool previewOn=false,validSpot=false,confirmPlace=false,removeRequest=false,drag=false,spin=false;
 static int aimed=-1,viewId=0,page=0,tool=0,dye=1,fabric=0,down=-1,hover=-1,join=-1,lastX=0,lastY=0;
@@ -242,7 +242,7 @@ static void fixtures(std::vector<Vertex>& v,Vec eye){
             box(v,{b.x+side*b.w*.5f,b.y+.01f,b.z},{.04f,.022f,b.d},ink);
         }
     }
-    for(auto& u:layout.items)draw(u);
+    for(auto& u:layout.items)if(!previewOn||u.id!=liftId)draw(u);
 }
 static void camera(Vec& eye,Vec& focus){
     float size=sizes[sizeId];
