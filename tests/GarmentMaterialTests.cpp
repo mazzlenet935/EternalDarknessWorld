@@ -45,9 +45,12 @@ int main(int argc,char** argv){
             std::cerr<<"Invalid or duplicate wearable material "<<entry.index<<"\n";return 84;
         }
         int layer=materials::surfaceIndex[entry.index];
-        if(layer>=0)surfaceLayers.insert(layer);
+        if(layer<0 || layer>=materials::surfaceCount || !surfaceLayers.insert(layer).second)return 86;
     }
-    if(surfaceLayers.size()!=69 || *surfaceLayers.begin()!=0 || *surfaceLayers.rbegin()!=68){
+    static_assert(std::size(materials::constructionIndex)==craft::count);
+    for(int layer:materials::constructionIndex)surfaceLayers.insert(layer);
+    if(surfaceLayers.size()!=materials::surfaceCount || *surfaceLayers.begin()!=0 ||
+       *surfaceLayers.rbegin()!=materials::surfaceCount-1){
         std::cerr<<"Incomplete PBR coverage\n";return 85;
     }
     if(ids.size()!=materials::count-1||!std::filesystem::exists(lib.folder(library::Fabrics)))return 2;
@@ -367,5 +370,12 @@ int main(int argc,char** argv){
     if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=16;l.secondaryMaterial=31;e.extra.layers.push_back(l);
     std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].primaryMaterial!=16||out.extra.layers[0].secondaryMaterial!=31)return 14;
+    e.extra.layers[0].primaryMaterial=materials::count-1;
+    e.extra.layers[0].secondaryMaterial=82;
+    std::stringstream expanded;
+    creator::Snapshot restored;
+    if(!creator::writeModel(expanded,e)||!creator::readModel(expanded,restored,bank)||
+       restored.extra.layers.empty()||restored.extra.layers[0].primaryMaterial!=materials::count-1||
+       restored.extra.layers[0].secondaryMaterial!=82)return 87;
     std::cout<<"Material catalog, rigid presets, silk/leather response, pinned cape and new material IDs passed\n";
 }

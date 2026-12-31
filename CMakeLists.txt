@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.1.19 LANGUAGES C CXX)
+project(EternalDarknessWorld VERSION 0.1.20 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -134,7 +134,6 @@ if(WIN32)
     # The runner also launches a copy of the executable one level above build-native.
     add_custom_command(TARGET EDWContent POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/../assets"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${content_dir}/assets/surfaces.edw" "${CMAKE_BINARY_DIR}/../assets/surfaces.edw"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${content_dir}/assets/library/sonidos/Nuevos" "${CMAKE_BINARY_DIR}/../assets/library/sonidos/Nuevos"
       VERBATIM)
   endif()
