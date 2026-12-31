@@ -251,7 +251,12 @@ public:
             add(Animations,c.motions[i].name,c.motions[i].category(),"BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
         for(size_t i=0;i<c.voices.size();++i)for(size_t j=0;j<3;++j){const char* types[]={"MAGIA","ATAQUE","VISTA PREVIA"};add(Sounds,c.voices[i].name+" / "+types[j],"VOZ","BANCO",bank/"voices.edb",false,Preview::Voice,j,i);}
         for(int i=0;i<craft::count;++i){auto& m=craft::catalog[i];add(Materials,m.name,m.group,"CONSTRUCCION",{},false,Preview::Material,0,size_t(craft::first+i));}
-        for(int i=1;i<materials::count;++i)add(i<32||materials::get(i).shape==materials::Cloth?Fabrics:Materials,materials::get(i).name,materials::shapeName(materials::get(i).shape),materials::surfaceIndex[i]>=0?"PBR":"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
+        for(int i=1;i<materials::count;++i){
+            // All profiles selectable by the wardrobe share one category and one stable ID.
+            const auto& profile=materials::get(i);
+            add(Fabrics,profile.name,materials::shapeName(profile.shape),
+                materials::surfaceIndex[i]>=0?"PBR":"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
+        }
         for(int i=0;i<items::CatalogCount;++i)add(Items,items::catalog[i].name,adventure::classify(items::Base+i).label(),items::rarityName(items::catalog[i].rarity),game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
         for(int i=adventure::Pick;i<adventure::ItemCount;++i){
             auto cls=adventure::classify(i);

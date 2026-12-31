@@ -37,7 +37,19 @@ int main(int argc,char** argv){
     identity::Catalog bank(root/"assets/identity");library::Catalog lib;lib.rememberBank(bank);
     original::append(bank);original::appendExpansion(bank);original::appendHeraldry(bank);original::appendTailoring(bank);
     lib.refresh(root,bank);std::set<size_t> ids;
-    for(auto& e:lib.entries)if(e.category==library::Fabrics&&e.preview==library::Preview::Material)ids.insert(e.index);
+    std::set<int> surfaceLayers;
+    for(const auto& entry:lib.entries){
+        if(entry.preview!=library::Preview::Material || entry.file || craft::valid(int(entry.index)))continue;
+        if(entry.category!=library::Fabrics || entry.index==0 || entry.index>=materials::count ||
+           !ids.insert(entry.index).second){
+            std::cerr<<"Invalid or duplicate wearable material "<<entry.index<<"\n";return 84;
+        }
+        int layer=materials::surfaceIndex[entry.index];
+        if(layer>=0)surfaceLayers.insert(layer);
+    }
+    if(surfaceLayers.size()!=69 || *surfaceLayers.begin()!=0 || *surfaceLayers.rbegin()!=68){
+        std::cerr<<"Incomplete PBR coverage\n";return 85;
+    }
     if(ids.size()!=materials::count-1||!std::filesystem::exists(lib.folder(library::Fabrics)))return 2;
     for(int i=1;i<materials::count;++i){auto p=materials::get(i);if(p.mass<=0||p.flexibility<0||p.flexibility>1||p.wind<0||p.wind>1||!ids.contains(i))return 3;}
     if(materials::flutter(materials::get(1))<=materials::flutter(materials::get(4))||materials::flutter(materials::get(3))!=0)return 4;
