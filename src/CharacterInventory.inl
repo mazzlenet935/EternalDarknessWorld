@@ -15,38 +15,35 @@ if(t.creative&&!spectator)block(485,37,438,51,"CATALOGO CREATIVO",7,-1);else rpg
 block(980,37,274,51,"MOCHILA",0,1,floatingBag.open);
 block(1268,37,270,51,"ESTADISTICAS",0,2);
 block(1554,37,70,51,"X",0,-1);
-rpgText(v,"VESTIMENTA",52,157,4.5f,aspect,gold);
-auto piece=[&](int slot,float y,const char* title){
+rpgText(v,"VESTIMENTA",43,155,3.2f,aspect,gold);
+rpgText(v,"ARMADURA",280,155,3.2f,aspect,gold);
+auto piece=[&](int slot,float x,float y,const char* title){
     int id=rpgGear(slot);
     std::string name="LIBRE";
     if(id){
         int n=adventure::gearSlot(id),variant=adventure::gearVariant(id);
         name=std::string(adventure::name(id))+" "+std::to_string(variant);
-        if(n<16&&identityCatalog&&variant>0&&size_t(variant)<=identityCatalog->parts[n].size())
+        if(n<16&&identityCatalog&&size_t(variant)<=identityCatalog->parts[n].size())
             name=identityCatalog->parts[n][variant-1].name;
-    }else{
-        if(slot==4&&look.hair)name="PEINADO "+std::to_string(look.hair);
-        if(identityCatalog)for(auto& layer:playerExtra.layers){
-            if(layer.face||!layer.choice||layer.slot>=identity::partSlots)continue;
-            if(layer.slot!=size_t(slot)&&!(slot==1&&layer.slot==3)&&!(slot==8&&layer.slot==9))continue;
-            auto& parts=identityCatalog->parts[layer.slot];
-            if(layer.choice<=parts.size()){name=parts[layer.choice-1].name;break;}
-        }
-        if(name=="LIBRE")for(auto pick:sewing.installedIds()){
-            constexpr int garmentSlot[]={0,1,8,1,2,-1};
-            int n=int(pick-tailor::Inventory::pickBase);
-            if(garmentSlot[n]==slot)name=std::string("SASTRERIA / ")+tailor::labels[n];
-        }
-    }
-    rpgRect(v,46,y,438,68,navy);rpgRect(v,46,y,4,68,name!="LIBRE"?jade:thread);
-    item(id,55,y+3,64,62,3,slot);rpgHit(46,y,438,68,3,slot);
-    rpgText(v,title,138,y+6,2.55f,aspect,jade);rpgValue(v,130,y+27,342,37,name,aspect);
+    }else if(slot==4&&look.hair)name="PEINADO "+std::to_string(look.hair);
+    rpgRect(v,x,y,223,gearPage?51.f:57.f,navy);rpgRect(v,x,y,4,gearPage?51.f:57.f,id?jade:thread);
+    rpgHit(x,y,223,gearPage?51.f:57.f,3,slot);
+    rpgText(v,title,x+10,y+5,2.15f,aspect,jade);
+    rpgValue(v,x+3,y+23,212,27,name.substr(0,16),aspect);
 };
-piece(8,210,"CABEZA");piece(4,286,"CABELLO");piece(0,362,"TORSO");
-piece(1,438,"PIERNAS");piece(2,514,"PIES");piece(13,590,"CAPA");
+constexpr int banks[]={0,1,2,3,8,4,13,16,5,6,7,9,10,11,12,14,15};
+constexpr const char* titles[]={"CAMISA","PANTALON","ZAPATOS","FALDA","CABEZA","CABELLO","CAPA","CONJUNTO","OREJAS","COLA","ALAS","ADORNO CABEZA","ADORNO CUERPO","MOCHILA","ESCOBA","CINTURON","COLLAR"};
+for(int j=0;j<8;++j){
+    int n=j+gearPage*8;
+    piece(banks[n],40,194+j*(gearPage?54.f:61.f),titles[n]);
+    if(n<int(identity::ArmorSocketCount))piece(armorStart+n,271,194+j*61.f,identity::armorLabels[n]);
+}
+if(gearPage)piece(15,40,194+8*54.f,"COLLAR");
+block(40,688,454,43,gearPage?"< ROPA Y ARMADURA    2 / 2":"MAS EQUIPO    1 / 2 >",10,0);
 std::string sewn="SASTRERIA";
 for(auto id:sewing.installedIds())sewn+=" / "+std::string(tailor::labels[id-tailor::Inventory::pickBase]);
-rpgValue(v,46,682,438,52,sewn,aspect);
+rpgValue(v,40,732,454,32,sewn,aspect);
+rpgHit(535,129,532,546,9,0);
 for(int i=0;i<112;++i){
     float a=XM_2PI*i/112;
     rpgRect(v,802+222*cosf(a),413+222*sinf(a),i%7?4:8,i%7?4:8,i%7?thread:brass);

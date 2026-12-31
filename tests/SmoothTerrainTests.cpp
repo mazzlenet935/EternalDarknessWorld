@@ -37,6 +37,11 @@ int main(){
     if(!b.load(plane)||b.solid({2000,4.9f,2000}))return 25;
     b.rules.type=worlds::Type::Debug;if(b.carve({0,5,0},1))return 26;
     b.rules.type=worlds::Type::Story;if(b.height(-25,18)<11)return 27;
+    Surface leveled;
+    if(!leveled.carve({4,5.5f,4},Surface::levelBrush+2.f))return 28;
+    if(std::abs(leveled.floorBelow(4,8,4)-5.5f)>.015f||leveled.solid({7,5.25f,4}))return 29;
+    std::stringstream journal;Surface replay;
+    if(!leveled.save(journal)||!replay.load(journal)||!replay.solid({4,5.25f,4}))return 30;
     static_assert(Surface::radius==2052.f);
     if(!Surface::inBounds({2000,0,0})||Surface::inBounds({1600,0,1600}))return 15;
     float hill=f.height(560,0);

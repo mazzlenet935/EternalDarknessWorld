@@ -4,7 +4,7 @@
 using namespace edw;
 int main(){
  using namespace edw::items;
- if(std::size(catalog)!=CatalogCount||Count!=50||CatalogCount!=55)return 1;
+ if(std::size(catalog)!=CatalogCount||Count!=50||CatalogCount!=58)return 1;
  for(int i=Count;i<Bow-Base;++i)if(!get(Base+i)||get(Base+i)->kind!=Kind::Material)return 22;
  for(int i=0;i<Count;++i){auto r=uv(Base+i);if(r.x0<0||r.y0<0||r.x1>1||r.y1>1||r.x0>=r.x1||r.y0>=r.y1)return 2;}
  if(get(Bow)->kind!=Kind::Weapon||get(Arrow)->kind!=Kind::Ammo)return 23;

@@ -255,6 +255,7 @@ void Game::tick(Pose local,float elapsed){
         if(auto m=features::parse(msg);m.type){
             features::apply(*this,m,l.self,names);continue;
         }
+        if(msg=="PLACED"||msg=="PLACE_FAILED"){placementReply=msg=="PLACED"?1:-1;continue;}
         if(msg.starts_with("FIX1 ")&&msg.size()<8192){
             std::istringstream input(msg);if(layout.decode(input,false))layoutChanged=true;
             continue;

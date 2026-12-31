@@ -1,5 +1,5 @@
 static spatial::Frame wheelPlane;
-static int radialCount(){return radialPage==1?5:building::Count;}
+static int radialCount(){return radialPage==1?6:building::Count;}
 static void radialPosition(int i,int n,float& x,float& y){
     float a=6.2831853f*i/n;
     x=.69f*std::sin(a);y=.71f*std::cos(a);
@@ -28,12 +28,12 @@ static void toolWheel(std::vector<Vertex>& v,Vec eye,Vec target,float aspect,flo
     rect(v,-.39f,.23f,.78f,.009f,gold);
     label(radialPage==1?"HERRAMIENTAS":"ESTRUCTURAS",0,.065f,.015f,gold);
     label(gameControls::label('V')+" / ESC   CERRAR",0,-.083f,.008f,mint);
-    const char* names[]={"ESTRUCTURAS","CREAR TERRENO","EXCAVAR","CANCELAR","CERRAR"};
-    const char* hints[]={"PLANOS","+ TIERRA","- TIERRA","DEJAR HERRAMIENTA","VOLVER AL MUNDO"};
+    const char* names[]={"ESTRUCTURAS","CREAR TERRENO","APLANAR TERRENO","EXCAVAR","CANCELAR","CERRAR"};
+    const char* hints[]={"PLANOS","+ TERRENO","NIVELAR","- TERRENO","DEJAR HERRAMIENTA","VOLVER AL MUNDO"};
     int n=radialCount(),hover=wheelHit(mouseX,mouseY);
     for(int i=0;i<n;++i){
         float x,y;radialPosition(i,n,x,y);
-        bool active=radialPage==1?((i==1&&soilMode<0)||(i==2&&soilMode>0)||(i==0&&selectedPlan>=0)):selectedPlan==i;
+        bool active=radialPage==1?((i==1&&soilMode<0)||(i==2&&soilMode==2)||(i==3&&soilMode==1)||(i==0&&selectedPlan>=0)):selectedPlan==i;
         Color accent=hover==i?gold:active?mint:Color{.22f,.36f,.41f};
         rect(v,x-.195f,y+.127f,.39f,.254f,accent);
         rect(v,x-.191f,y+.12f,.382f,.24f,hover==i?Color{.12f,.25f,.30f}:ink);

@@ -3,7 +3,7 @@
     block(390,40,110,58,"<",7,-2);
     block(735,40,110,58,">",7,-3);
     block(1300,40,290,58,"VOLVER",7,-1);
-    std::vector<int> ids{items::Bow,items::Arrow};
+    std::vector<int> ids{items::Bow,items::Arrow,items::Table,items::Table+1,items::Table+2};
     for(int id=adventure::Pick;id<=adventure::Campfire;++id)ids.push_back(id);
     for(int id=items::Base;id<items::Bow;++id)ids.push_back(id);
     for(int id=1;id<voxel::StockSize;++id)if(adventure::block(id))ids.push_back(id);

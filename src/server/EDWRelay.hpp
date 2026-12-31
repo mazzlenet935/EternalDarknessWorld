@@ -201,7 +201,9 @@ public:
                 }
             }
         }else if((msg.starts_with("PLACE ")||msg.starts_with("LIFT ")||msg.starts_with("REMOVE "))&&msg.size()<100){
-            if(changeFixture(p,msg))broadcast(h,world.layout.encode(false));
+            bool ok=changeFixture(p,msg);
+            if(msg.starts_with("PLACE "))send(e.peer,ok?"PLACED":"PLACE_FAILED");
+            if(ok)broadcast(h,world.layout.encode(false));
             else send(e.peer,"SYS No se pudo colocar, mover o retirar la estructura");
         }else if(msg.starts_with("SWING ")&&msg.size()<100){
             attack(h,i,msg);
@@ -220,9 +222,10 @@ public:
         }else if(msg.starts_with(edw::net::TerrainEdit::prefix)){
             edw::net::TerrainEdit::Value b{};
             auto clearFill=[&](){
-                if(b[3]>0)return true;
+                float extent=b[3]>edw::surfaceworld::Terrain::levelBrush?edw::surfaceworld::Terrain::levelBrush-b[3]:b[3];
+                if(extent>0)return true;
                 auto blocked=[&](float x,float y,float z){
-                    return std::hypot(x-b[0],std::clamp(b[1],y,y+1.8f)-b[1],z-b[2])<.42f-b[3];
+                    return std::hypot(x-b[0],std::clamp(b[1],y,y+1.8f)-b[1],z-b[2])<.42f-extent;
                 };
                 for(auto& other:players)if(other.session&&other.seen){
                     auto& q=other.record.pos;if(blocked(q[0],q[1],q[2]))return false;
@@ -230,11 +233,11 @@ public:
                 prepare();
                 for(auto& m:arena->terrain->mobs)if(m.hp>0&&blocked(m.x,m.y,m.z))return false;
                 for(auto& box:arena->terrain->dynamicBoxes)
-                    if(edw::voxel::intersects(box,b[0],b[1]+b[3],b[2],-b[3],-2*b[3]))return false;
+                    if(edw::voxel::intersects(box,b[0],b[1]+extent,b[2],-extent,-2*extent))return false;
                 return true;
             };
             if(p.seen&&edw::net::TerrainEdit::decode(msg,b)&&clearFill()&&
-                (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+std::abs(b[3])))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
+                (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+(b[3]>edw::surfaceworld::Terrain::levelBrush?b[3]-edw::surfaceworld::Terrain::levelBrush:std::abs(b[3]))))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
             else send(e.peer,"DIG REJECTED");
         }else if(msg.starts_with("CMD /")&&msg.size()<=184&&clean(msg.substr(4))){
             if(p.record.admin)send(e.peer,msg);else send(e.peer,"SYS Solo administradores");

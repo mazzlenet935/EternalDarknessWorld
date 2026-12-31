@@ -21,10 +21,12 @@ inline constexpr Definition catalog[]={
  {"CAMPANA SAGRADA",Kind::Artifact,Rarity::Rare,0},{"ESPEJO LUNAR",Kind::Artifact,Rarity::Epic,0},{"MASCARA KITSUNE",Kind::Talisman,Rarity::Epic,5},{"MASCARA ONI",Kind::Talisman,Rarity::Epic,5},{"RELOJ DEL TIEMPO",Kind::Artifact,Rarity::Legendary,0},
  {"COFRE MISTERIOSO",Kind::Artifact,Rarity::Rare,0},{"MAPA DEL VALLE",Kind::Quest,Rarity::Uncommon,0},{"NUDO SAKURA",Kind::Talisman,Rarity::Rare,3},{"SELLO LUNAR",Kind::Rune,Rarity::Legendary,7},{"CORAZON DEL COSMOS",Kind::Rune,Rarity::Mythic,10},
  {"TRONCO",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0},
- {"ARCO",Kind::Weapon,Rarity::Common,0},{"FLECHA",Kind::Ammo,Rarity::Common,0}
+ {"ARCO",Kind::Weapon,Rarity::Common,0},{"FLECHA",Kind::Ammo,Rarity::Common,0},
+ {"MESA DE SASTRERIA",Kind::Material,Rarity::Common,0},{"MANIQUI HOMBRE",Kind::Material,Rarity::Common,0},{"MANIQUI MUJER",Kind::Material,Rarity::Common,0}
 };
-inline constexpr int Base=200,Count=50,CatalogCount=55,Bow=Base+53,Arrow=Base+54,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
+inline constexpr int Base=200,Count=50,CatalogCount=58,Table=Base+55,Bow=Base+53,Arrow=Base+54,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
 inline constexpr int SlotCount=17; // ring, 8 runes, 8 talismans
+inline bool fixture(int id){return id>=Table&&id<Table+3;}
 inline int index(int id){if(id>=Base&&id<Base+CatalogCount)return id-Base;if(id>=InstanceBase){int n=id-InstanceBase;if(n/Count>=1&&n/Count<=MaxSerial)return n%Count;}return -1;}
 inline const Definition* get(int id){int n=index(id);return n<0?nullptr:&catalog[n];}
 inline bool unique(Kind k){return k==Kind::Ring||k==Kind::Rune||k==Kind::Talisman||k==Kind::Artifact;}

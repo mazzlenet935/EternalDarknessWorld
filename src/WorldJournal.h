@@ -38,7 +38,7 @@ struct TerrainEdit {
     static constexpr size_t limit=surfaceworld::Terrain::maxBrushes;
     static constexpr std::string_view prefix="DIG ";
     static bool valid(const Value& b){
-        return surfaceworld::Terrain::inBounds({b[0],b[1],b[2]})&&b[1]>=surfaceworld::Terrain::bottom+3&&b[1]<=320&&std::abs(b[3])>=.5f&&std::abs(b[3])<=3;
+        return surfaceworld::Terrain::inBounds({b[0],b[1],b[2]})&&b[1]>=surfaceworld::Terrain::bottom+3&&b[1]<=320&&surfaceworld::Terrain::validBrush(b[3]);
     }
     static std::string encode(const Value& b){
         return std::string(prefix)+std::string(reinterpret_cast<const char*>(b.data()),16);

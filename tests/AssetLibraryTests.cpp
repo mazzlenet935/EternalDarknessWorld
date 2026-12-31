@@ -9,6 +9,36 @@
 using namespace edw;
 int main(int argc,char** argv){
     if(argc!=2&&argc!=3)return 1;
+    {
+        World previewWorld(true,true);
+        auto& terrain=*previewWorld.terrain;
+        building::Site site;
+        building::Plan floor;
+        floor.type=building::Floor;
+        floor.p={10,5,10};
+        building::Site::fit(floor,terrain);
+        surfaceworld::Point visitor{10,5,6};
+        if(!site.valid(floor,terrain,visitor,1.8f))return 181;
+        site.plans.push_back(floor);
+        building::Plan panel;panel.type=building::Wall;
+        panel.p={10,floor.p.y+.16f,11.5f};
+        if(!site.valid(panel,terrain,visitor,1.8f))return 182;
+        site.plans.push_back(panel);
+        building::Plan roof;roof.type=building::Roof;
+        roof.p={10,panel.p.y+building::wallHeight,10};
+        if(!site.valid(roof,terrain,visitor,1.8f))return 183;
+        site.sync(terrain);if(!terrain.dynamicBoxes.empty())return 184;
+        items::Inventory empty;
+        if(!floor.fundAll(empty,true)||!floor.complete()||!empty.stock.empty())return 185;
+        for(int i=0;i<3;++i){
+            if(!items::valid(items::Table+i)||!items::fixture(items::Table+i))return 186;
+            building::Plan station;station.type=building::Table+i;
+            if(station.complete()||station.boxes().size()!=1||station.fund(empty,false))return 187;
+            site.plans.push_back(station);
+        }
+        std::stringstream buffer;building::Site restored;
+        if(!site.save(buffer)||!restored.load(buffer)||restored.plans.size()!=5)return 188;
+    }
     namespace fs=std::filesystem;
     const fs::path base=argv[1];
     identity::Catalog identity(base/"assets"/"identity");

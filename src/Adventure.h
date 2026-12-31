@@ -23,6 +23,7 @@ struct Classification {
 };
 inline Classification fixtureClass(int kind){return {Blocks,kind?"MANIQUIES":"SASTRERIA"};}
 inline Classification classify(int id){
+ if(items::fixture(id))return fixtureClass(id-items::Table);
 
  if(gear(id))return {Equipment,gearSlot(id)<4||gearSlot(id)==16?"ROPA":"ACCESORIOS"};
  if(block(id))return {Materials,"TERRENO"};

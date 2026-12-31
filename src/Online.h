@@ -54,6 +54,7 @@ public:
     std::map<uint64_t,unsigned> latency;
     fixtures::Layout layout;
     bool layoutChanged=false;
+    int placementReply=0;
     std::map<uint64_t,float> fighting;
     std::array<float,6> mobFight{};
     void placeFixture(const fixtures::Unit& u);

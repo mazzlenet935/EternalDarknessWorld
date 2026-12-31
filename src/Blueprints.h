@@ -1,14 +1,15 @@
 #pragma once
+#include <optional>
 #include "BuildingMaterials.h"
 #include "VoxelWorld.h"
 #include "ItemArchitecture.h"
 namespace edw::building {
 using voxel::DynamicBox;using surfaceworld::Point;
-enum Type {Foundation,Floor,Wall,DoorFrame,WindowFrame,Frame,Roof,Stairs,Count};
+enum Type {Foundation,Floor,Wall,DoorFrame,WindowFrame,Frame,Roof,Stairs,Count,Table=Count,ManA,ManB,PlanCount};
 struct Recipe{const char* name;int wood,stone,fiber;};
 inline constexpr Recipe legacyRecipes[]={{"BASE",4,6,2},{"PISO",5,0,1},{"PARED",5,0,2},{"MARCO PUERTA",4,0,2},{"MARCO VENTANA",4,0,2},{"MARCO",3,0,1},{"TECHO",6,0,2},{"ESCALERA",6,0,2}};
 inline constexpr float module=3.f,wallHeight=2.7f,wallDepth=.26f;
-inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2}};
+inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2},{"MESA DE SASTRERIA",6,0,3},{"MANIQUI HOMBRE",4,0,2},{"MANIQUI MUJER",4,0,2}};
 enum Shape{Log,Rock,Plank,Lashing};
 struct Part{int material;Shape shape;Point a,b;float radius,depth;};
 inline constexpr int surfaceId(Shape s){return craft::first+(s==Log?0:s==Plank?1:s==Rock?6:11);}
@@ -48,7 +49,7 @@ inline constexpr int materialIds[]={items::Base+50,items::Base+51,items::Base+52
 inline constexpr size_t maxPlans=256;
 struct Plan{
     int type=0,rotation=0;Point p{};std::array<int,3> paid{};bool legacy=false;
-    std::array<int,3> required()const{auto r=legacy?legacyRecipes[type]:recipes[type];return {r.wood,r.stone,r.fiber};}
+    std::array<int,3> required()const{auto r=legacy&&type<Count?legacyRecipes[type]:recipes[type];return {r.wood,r.stone,r.fiber};}
     bool complete()const{return paid==required();}
     Point transform(Point q)const{for(int i=0;i<rotation;++i){float x=q.x;q.x=q.z;q.z=-x;}return p+q;}
     Part worldPart(Part q)const{q.a=transform(q.a);q.b=transform(q.b);return q;}
@@ -61,6 +62,8 @@ struct Plan{
         auto beam=[&](float x,float y,float h){add(x,y,0,.16f,h,.18f);};
         if(!legacy){
             switch(type){
+                case Table:add(0,0,0,2,.94f,1.18f);break;
+                case ManA:case ManB:add(0,0,0,.65f,1.9f,.56f);break;
                 case Foundation:add(0,0,0,3,.35f,3);break;
                 case Floor:case Roof:add(0,0,0,3,.16f,3);break;
                 case Wall:add(0,0,0,3,wallHeight,wallDepth);break;
@@ -98,7 +101,7 @@ struct Site{
     std::vector<Plan> plans;bool starter=false;
     void sync(voxel::Terrain& t)const{
         t.dynamicBoxes.clear();for(auto& p:plans)if(p.complete())for(auto b:p.boxes())t.dynamicBoxes.push_back(b);
-        else if(!p.legacy){
+        else if(!p.legacy&&p.type<Count){
             std::array<int,3> seen{};for(auto q:templateParts(p.type))if(p.installed(q,seen)&&q.shape==Plank){
                 auto a=p.worldPart(q);bool axisX=std::abs(a.a.x-a.b.x)>.01f;
                 float w=axisX?std::abs(a.a.x-a.b.x):2*q.radius,d=axisX?2*q.radius:std::abs(a.a.z-a.b.z);
@@ -112,21 +115,46 @@ struct Site{
         if(a.legacy||b.legacy||!vertical(a.type)||!vertical(b.type)||(a.rotation%2)==(b.rotation%2)||std::abs(a.p.y-b.p.y)>.03f)return false;
         return std::abs(std::abs(a.p.x-b.p.x)-1.5f)<.025f&&std::abs(std::abs(a.p.z-b.p.z)-1.5f)<.025f;
     }
+    // A level deck rests on the highest point of the footprint. Keep room for the wall perimeter.
+    static bool deck(const Plan& p){return p.type==Floor||p.type==Foundation;}
+    static float ground(const Plan& p,const voxel::Terrain& t){
+        float high=surfaceworld::Terrain::bottom;
+        for(int x=-6;x<=6;++x)for(int z=-6;z<=6;++z){
+            float y=t.surfaceField.floorBelow(p.p.x+.25f*x,p.p.y+3.5f,p.p.z+.25f*z);
+            high=std::max(high,y);
+        }
+        return high;
+    }
+    static void fit(Plan& p,const voxel::Terrain& t){
+        if(deck(p))p.p.y=ground(p,t)+.025f;
+    }
     bool valid(const Plan& p,const voxel::Terrain& t,Point player,float h)const{
-        if(p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340||plans.size()>=maxPlans)return false;
+        if(p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340||plans.size()>=maxPlans)return false;
         bool supported=false;
+        if(deck(p)){
+            float gap=p.p.y-ground(p,t);
+            if(gap<-.004f)return false;
+            supported=gap<.1f;
+        }
         for(auto b:p.boxes()){
             if(!t.surfaceField.inside(std::abs(b.x)+b.w*.5f,std::abs(b.z)+b.d*.5f))return false;
             if(voxel::intersects(b,player.x,player.y,player.z,.32f,h))return false;
             for(auto& m:t.mobs)if(m.hp>0&&voxel::intersects(b,m.x,m.y,m.z,.30f,1.8f))return false;
-            for(auto& other:plans)for(auto a:other.boxes())if(overlap(a,b)&&!sharedCorner(p,other))return false;
+            for(auto& other:plans){
+                if(distance(p.p,other.p)>7)continue;
+                for(auto a:other.boxes()){
+                    if(overlap(a,b)&&!sharedCorner(p,other))return false;
+                    if(std::abs(b.y-a.y-a.h)<.055f&&std::abs(a.x-b.x)<(a.w+b.w)*.5f&&std::abs(a.z-b.z)<(a.d+b.d)*.5f)supported=true;
+                }
+            }
+            for(auto a:t.dynamicBoxes)if(overlap(a,b)&&!vertical(p.type))return false;
             if(t.surfaceField.solid({b.x,b.y+.05f,b.z}))return false;
             if(t.surfaceField.solid({b.x,b.y-.12f,b.z}))supported=true;
             for(auto a:t.dynamicBoxes)if(std::abs(b.y-(a.y+a.h))<.06f&&std::abs(a.x-b.x)<(a.w+b.w)*.5f&&std::abs(a.z-b.z)<(a.d+b.d)*.5f)supported=true;
         }
         return supported;
     }
-    // Snap against complete structural modules. Aiming at the wall top or
+    // Snap against planned and complete structural modules. Aiming at the wall top or
     // through the room is sufficient; the center never follows the corner hit.
     std::optional<Plan> snap(int type,int rotation,Point o,Point d,Point player,float h,const voxel::Terrain& t)const{
         std::optional<Plan> best;float score=1.55f;
@@ -140,7 +168,7 @@ struct Site{
             if(valid(p,t,player,h)){score=cost;best=p;}
         };
         for(auto& a:plans){
-            if(a.legacy||!a.complete()||distance(a.p,player)>11.f)continue;
+            if(a.legacy||a.type>=Table||distance(a.p,player)>11.f)continue;
             bool flat=a.type==Foundation||a.type==Floor||a.type==Roof;
             float top=a.p.y+(a.type==Foundation?.35f:.16f);
             if(flat){
@@ -149,7 +177,11 @@ struct Site{
                     candidate(pos,r,(r==rotation%2)?0.f:.09f);
                 }
                 else if(type==Foundation||type==Floor||type==Roof){
-                    for(Point offset: {Point{3,0,0},Point{-3,0,0},Point{0,0,3},Point{0,0,-3}})candidate(a.p+offset,rotation);
+                    for(Point offset: {Point{3,0,0},Point{-3,0,0},Point{0,0,3},Point{0,0,-3}}){
+                        Plan neighbor;neighbor.type=type;neighbor.p=a.p+offset;
+                        if(deck(neighbor)&&a.type!=Roof&&distance(neighbor.p,player)<10.f)fit(neighbor,t);
+                        candidate(neighbor.p,rotation);
+                    }
                     if(type==Roof||type==Floor){Point pos=a.p;pos.y=top+wallHeight;candidate(pos,rotation,-.12f);}
                 }else if(type==Stairs){Point pos=a.p;pos.y=top;candidate(pos,rotation);}
             }
@@ -163,7 +195,7 @@ struct Site{
                     }
                 }else if(type==Roof||type==Floor){
                     for(float side:{-1.f,1.f}){Point pos=a.p+normal*(side*1.5f);pos.y+=wallHeight;
-                        float bias=0;for(auto& f:plans)if(!f.legacy&&f.complete()&&(f.type==Foundation||f.type==Floor)&&std::abs(f.p.x-pos.x)<.03f&&std::abs(f.p.z-pos.z)<.03f&&std::abs(f.p.y+(f.type==Foundation?.35f:.16f)+wallHeight-pos.y)<.03f){bias=-.28f;break;}
+                        float bias=0;for(auto& f:plans)if(!f.legacy&&(f.type==Foundation||f.type==Floor)&&std::abs(f.p.x-pos.x)<.03f&&std::abs(f.p.z-pos.z)<.03f&&std::abs(f.p.y+(f.type==Foundation?.35f:.16f)+wallHeight-pos.y)<.03f){bias=-.28f;break;}
                         candidate(pos,rotation,bias);
                     }
                 }
@@ -176,6 +208,6 @@ struct Site{
         for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,nearestDistance,.12f);if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}}return best;
     }
     bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_2 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
-    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag=="EDW_BLUEPRINTS_2"&&!(in>>p.legacy))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
+    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag=="EDW_BLUEPRINTS_2"&&!(in>>p.legacy))return false;if(p.type>=Table&&(p.legacy||p.complete()))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
 };
 }

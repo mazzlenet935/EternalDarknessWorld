@@ -19,8 +19,8 @@ inline float dot(Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Point cross(Point a,Point b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 inline float length(Point p){return std::sqrt(dot(p,p));}
 inline Point unit(Point p){float n=length(p);return n>1.e-6f?p*(1/n):Point{0,1,0};}
-struct Brush {Point center;float radius;};
-struct Triangle{std::array<Point,3> p;std::array<Point,3> normals{{{0,1,0},{0,1,0},{0,1,0}}};};
+struct Brush {Point center;float radius;bool flatten=false;};
+struct Triangle{std::array<Point,3> p;std::array<Point,3> normals{{{0,1,0},{0,1,0},{0,1,0}}};std::array<float,3> depth{};};
 struct Ray{Point p;bool hit=false;};
 class Terrain {
 public:
@@ -58,12 +58,21 @@ public:
                     +4.5f*std::sin(.037f*x-.023f*z)+1.2f*std::cos(.092f*z+.046f*x);
         return level+a*a*(3-2*a)*(std::sqrt(std::max(0.f,radius*radius-rr))-radius+fade*relief);
     }
+    // Memoize tile corners for the density grid, ray tests and character collision.
+    float corner(int x,int z)const{
+        struct Cache{int x=0,z=0;uint32_t seed=0;int type=-1;float value=0;};
+        static thread_local Cache entries[512]{};
+        auto& c=entries[(unsigned(x)*73u+unsigned(z)*157u)&511];
+        if(c.type!=int(rules.type)||c.seed!=rules.seed||c.x!=x||c.z!=z)
+            c={x,z,rules.seed,int(rules.type),elevation(x*tileSize,z*tileSize)};
+        return c.value;
+    }
     float height(float x,float z)const{
         if(rules.planar()||(rules.type==worlds::Type::Legacy&&x*x+z*z<64*64))return level;
-        float a=tile(x)*tileSize,b=tile(z)*tileSize,u=(x-a)/tileSize,v=(z-b)/tileSize;
-        float lo=elevation(a,b),hi=elevation(a+tileSize,b+tileSize);
+        int i=tile(x),j=tile(z);float a=i*tileSize,b=j*tileSize,u=(x-a)/tileSize,v=(z-b)/tileSize;
+        float lo=corner(i,j),hi=corner(i+1,j+1);
         return lo*(1-std::max(u,v))+hi*std::min(u,v)+
-            (u>v?(u-v)*elevation(a+tileSize,b):(v-u)*elevation(a,b+tileSize));
+            (u>v?(u-v)*corner(i+1,j):(v-u)*corner(i,j+1));
     }
     static constexpr size_t maxBrushes=1024;
     using Key=std::pair<int,int>;
@@ -78,7 +87,14 @@ public:
         auto it=changed.find({tile(p.x),tile(p.z)});
         if(it==changed.end())return d;
         for(auto i:it->second.edits){
-            auto& b=brushes[i];float v=std::abs(b.radius)-length(p-b.center);
+            auto& b=brushes[i];
+            if(b.flatten){
+                Point delta=p-b.center;
+                float fade=std::clamp((1.f-length(delta)/b.radius)*3.f,0.f,1.f);
+                d+=(delta.y-d)*fade*fade*(3.f-2.f*fade);
+                continue;
+            }
+            float v=std::abs(b.radius)-length(p-b.center);
             if(b.radius<0)d=-d;
             // Smooth subtraction from a signed solid: negative means matter.
             constexpr float k=.18f;float h=std::max(0.f,k-std::abs(d-v))/k;
@@ -89,9 +105,14 @@ public:
     }
     bool solid(Point p)const{return density(p)<-.001f;}
     Point normal(Point p)const{constexpr float e=.035f;return unit({density(p+Point{e,0,0})-density(p-Point{e,0,0}),density(p+Point{0,e,0})-density(p-Point{0,e,0}),density(p+Point{0,0,e})-density(p-Point{0,0,e})});}
+    // Preserve four-float journals. A separate range identifies a leveling stroke.
+    static constexpr float levelBrush=10.f;
+    static bool validBrush(float r){return (std::abs(r)>=.5f&&std::abs(r)<=3.f)||(r>=levelBrush+.5f&&r<=levelBrush+3.f);}
     bool carve(Point p,float r){
+        if(!validBrush(r))return false;
+        bool flatten=r>levelBrush;if(flatten)r-=levelBrush;
         if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||!std::isfinite(r)||rules.debug()||!inside(p.x,p.z)||p.y<bottom+3||p.y>320||std::abs(r)<.5f||std::abs(r)>3.f||brushes.size()>=maxBrushes)return false;
-        size_t index=brushes.size();brushes.push_back({p,r});r=std::abs(r);
+        size_t index=brushes.size();brushes.push_back({p,r,flatten});r=std::abs(r);
         for(int x=std::max(-tiles,tile(p.x-r-.4f));x<=std::min(tiles-1,tile(p.x+r+.4f));++x)
             for(int z=std::max(-tiles,tile(p.z-r-.4f));z<=std::min(tiles-1,tile(p.z+r+.4f));++z){
                 auto& t=changed[{x,z}];t.edits.push_back(index);t.dirty=true;
@@ -147,7 +168,9 @@ public:
         for(auto i:t.edits){auto b=brushes[i];low=std::min(low,b.center.y-std::abs(b.radius));high=std::max(high,b.center.y+std::abs(b.radius));}
         int base=int(std::floor((low-.5f)/step)),top=int(std::ceil((high+.5f)/step));
         constexpr int N=int(tileSize/step);
-        auto add=[&](Point a,Point b,Point c){if(length(cross(b-a,c-a))<1.e-7f)return;if(dot(cross(b-a,c-a),normal((a+b+c)*(1.f/3)))<0)std::swap(b,c);t.mesh.push_back({{a,b,c},{normal(a),normal(b),normal(c)}});};
+        auto add=[&](Point a,Point b,Point c){if(length(cross(b-a,c-a))<1.e-7f)return;auto u=normal(a),v=normal(b),w=normal(c);
+            if(dot(cross(b-a,c-a),u+v+w)<0){std::swap(b,c);std::swap(v,w);}
+            t.mesh.push_back({{a,b,c},{u,v,w},{height(a.x,a.z)-a.y,height(b.x,b.z)-b.y,height(c.x,c.z)-c.y}});};
         constexpr int tetra[6][4]={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
         // Shared world grid, same tetrahedral diagonal on neighboring tiles;
         // no visible voxel faces, no cracks between tiles.
@@ -181,7 +204,7 @@ public:
         }
         return t.mesh;
     }
-    bool save(std::ostream& o)const{o<<brushes.size()<<'\n';for(auto b:brushes)o<<std::setprecision(9)<<b.center.x<<' '<<b.center.y<<' '<<b.center.z<<' '<<b.radius<<'\n';return bool(o);}
+    bool save(std::ostream& o)const{o<<brushes.size()<<'\n';for(auto b:brushes)o<<std::setprecision(9)<<b.center.x<<' '<<b.center.y<<' '<<b.center.z<<' '<<(b.flatten?levelBrush+b.radius:b.radius)<<'\n';return bool(o);}
     bool load(std::istream& in){size_t n;if(!(in>>n)||n>maxBrushes)return false;Terrain result;result.rules=rules;for(size_t i=0;i<n;++i){Point p;float r;if(!(in>>p.x>>p.y>>p.z>>r)||!result.carve(p,r))return false;}*this=std::move(result);return true;}
 };
 }
