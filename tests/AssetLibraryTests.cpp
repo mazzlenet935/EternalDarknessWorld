@@ -31,6 +31,27 @@ int main(int argc,char** argv){
         site.plans.push_back(trim);
         if(!site.hasTrim(panel)||site.valid(trim,terrain,visitor,1.8f))return 191;
         site.plans.pop_back();
+        {
+            building::Site corners;
+            auto wall=panel;wall.paid=wall.required();
+            auto side=wall;side.rotation=1;side.p=wall.transform({1.5f,0,-1.5f});
+            corners.plans={wall,side};
+            if(!corners.valid(trim,terrain,visitor,1.8f))return 196;
+            auto before=corners.shapes(wall,true);
+            if(before.size()!=7)return 197;
+            trim.paid=trim.required();corners.plans.push_back(trim);
+            auto after=corners.shapes(wall,true);
+            if(after.size()!=13||std::abs(after.back().w-.13f)>.001f)return 198;
+            if(std::abs(corners.resolvedTrim(trim).p.x-wall.p.x-1.67f)>.001f)return 199;
+            corners.plans={floor,wall,trim};
+            if(!corners.valid(side,terrain,visitor,1.8f))return 200;
+            auto upper=wall;upper.p.y+=building::wallHeight+.16f;
+            if(!corners.hasRim(upper))return 201;
+            voxel::DynamicBox block{0,0,0,1,1,1,0};
+            if(voxel::intersects(block,.75f,0,.75f,.31f,1.69f)||
+               !voxel::intersects(block,.7f,0,.7f,.31f,1.69f)||
+               voxel::intersects(block,.74f,.95f,0,.31f,1.69f))return 202;
+        }
         building::Site oldSite;
         std::stringstream legacyPlans("EDW_BLUEPRINTS_2 1 1 8 0 1 5 2 0 0 0 0");
         if(!oldSite.load(legacyPlans)||oldSite.plans.at(0).type!=building::Table)return 192;

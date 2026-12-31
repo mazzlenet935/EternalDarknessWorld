@@ -150,9 +150,18 @@ public:
         if(!inside(x,z,r)||y<bottom)return true;
         bool edited=false;for(int i=tile(x-r);i<=tile(x+r);++i)for(int j=tile(z-r);j<=tile(z+r);++j)edited|=changed.contains({i,j});
         if(!edited)return y+.015f<height(x,z);
-        for(float dy=.015f;dy<h;dy+=.18f)
-            for(float dx:{-r,0.f,r})for(float dz:{-r,0.f,r})if(dx*dx+dz*dz<=r*r+.0001f&&solid({x+dx,y+dy,z+dz}))return true;
-        return solid({x,y+h-.015f,z});
+        r=std::min(r,(h-.02f)*.5f);
+        float lo=y+.015f+r,hi=y+h-.005f-r;
+        // Probe overlapping spheres along the capsule. Refine near a slope or a brush seam.
+        int count=std::max(1,int(std::ceil((hi-lo)/.15f)));
+        for(int n=0;n<=count;++n){
+            Point center{x,lo+(hi-lo)*n/count,z};
+            float dist=density(center);
+            if(dist>r+.16f)continue;
+            if(dist<r-.001f)return true;
+            if(solid(center-normal(center)*r))return true;
+        }
+        return false;
     }
     static std::array<Triangle,2> flat(int x,int z){
         float a=x*tileSize,b=z*tileSize;
@@ -193,7 +202,7 @@ public:
                 if(d[n]<0)mask|=1<<n;
             }
             if(mask==0||mask==255)continue;
-            auto edge=[&](int a,int b){return p[a]+(p[b]-p[a])*std::clamp(d[a]/(d[a]-d[b]),0.f,1.f);};
+            auto edge=[&](int a,int b){if(d[a]>d[b])std::swap(a,b);return p[a]+(p[b]-p[a])*std::clamp(d[a]/(d[a]-d[b]),0.f,1.f);};
             for(auto& f:tetra){int inside[4],outside[4],ni=0,no=0;for(int i:f){if(d[i]<0)inside[ni++]=i;else outside[no++]=i;}if(!ni||!no)continue;
                 if(ni==1)add(edge(inside[0],outside[0]),edge(inside[0],outside[1]),edge(inside[0],outside[2]));
                 else if(no==1)add(edge(outside[0],inside[0]),edge(outside[0],inside[1]),edge(outside[0],inside[2]));

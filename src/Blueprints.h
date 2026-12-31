@@ -38,7 +38,7 @@ inline const std::vector<Part>& templateParts(int type){
                 }
                 for(float x:{-1.33f,1.33f})tie({x,2.44f,-.145f},{x,2.68f,-.145f});
             }else if(t==Trim){
-                plank({0,0,0},{0,wallHeight,0},.16f,.04f);
+                plank({0,0,0},{0,wallHeight,0},.13f,.04f);
             }else if(t==Stairs){
                 for(float x:{-.48f,.48f})log({x,.03f,-1.48f},{x,2.60f,1.48f},.10f);
                 for(int i=0;i<12;++i)plank({-.62f,(i+1)*.225f-.065f,-1.375f+i*.25f},{.62f,(i+1)*.225f-.065f,-1.375f+i*.25f},.125f,.065f);
@@ -64,7 +64,7 @@ struct Plan{
         auto beam=[&](float x,float y,float h){add(x,y,0,.16f,h,.18f);};
         if(!legacy){
             switch(type){
-                case Trim:add(0,0,0,.08f,wallHeight,.32f);break;
+                case Trim:add(0,0,0,.08f,wallHeight,.26f);break;
                 case Table:add(0,0,0,2,.94f,1.18f);break;
                 case ManA:case ManB:add(0,0,0,.65f,1.9f,.56f);break;
                 case Foundation:add(0,0,0,3,.35f,3);break;
@@ -102,8 +102,67 @@ inline float rayBox(Point o,Point d,const DynamicBox& b,float range,float pad=0)
 }
 struct Site{
     std::vector<Plan> plans;bool starter=false;
+    struct End {
+        bool corner=false,trim=false,joined=false,reverseTrim=false;
+        float extension(int row,int rotation)const{
+            if(joined)return reverseTrim?-.08f:0.f;
+            if(!corner)return 0;
+            if(trim)return .13f;
+            return (row+rotation)%2==0?.295f:-.055f;
+        }
+    };
+    End joint(const Plan& wall,int sign,bool physical=false,const Plan* preview=nullptr)const{
+        End e;
+        Point at=wall.transform({sign*1.5f,0,0});
+        auto check=[&](const Plan& b){
+            if(b.legacy||(physical&&!b.complete())||std::abs(at.y-b.p.y)>.025f)return;
+            if(b.type==Trim&&b.rotation%2==wall.rotation%2&&distance(at,b.p)<.065f){
+                if(distance(wall.p,b.p)>1.5f)e.trim=true;else e.reverseTrim=true;
+            }else if(vertical(b.type)&&distance(wall.p,b.p)>.1f){
+                if(distance(at,b.transform({1.5f,0,0}))>.035f&&distance(at,b.transform({-1.5f,0,0}))>.035f)return;
+                if(b.rotation%2==wall.rotation%2)e.joined=true;
+                else if(b.type!=Frame)e.corner=true;
+            }
+        };
+        for(auto& b:plans)check(b);
+        if(preview)check(*preview);
+        return e;
+    }
+    Plan resolvedTrim(Plan trim,bool physical=false,const Plan* preview=nullptr)const{
+        if(trim.type==Trim)for(auto& wall:plans)if(fitsTrim(trim,wall)){
+            int sign=distance(trim.p,wall.transform({1.54f,0,0}))<.02f?1:-1;
+            auto end=joint(wall,sign,physical,preview);
+            if(end.corner&&!end.joined)trim.p=wall.transform({sign*1.67f,0,0});
+            break;
+        }
+        return trim;
+    }
+    bool hasRim(const Plan& p,bool physical=false)const{
+        if(!vertical(p.type)||p.type==Frame||p.legacy)return false;
+        for(auto& lower:plans)if(!lower.legacy&&vertical(lower.type)&&lower.type!=Frame&&
+            (!physical||lower.complete())&&lower.rotation%2==p.rotation%2&&
+            std::hypot(p.p.x-lower.p.x,p.p.z-lower.p.z)<.03f&&
+            std::abs(p.p.y-lower.p.y-wallHeight-.16f)<.03f)return true;
+        return false;
+    }
+    std::vector<DynamicBox> shapes(const Plan& p,bool physical)const{
+        if(p.type==Trim)return resolvedTrim(p,physical).boxes();
+        auto boxes=p.boxes();
+        if(p.legacy||!vertical(p.type)||p.type==Frame)return boxes;
+        if(hasRim(p,physical))boxes.push_back({p.p.x,p.p.y-.16f,p.p.z,p.rotation%2?wallDepth:3.f,.16f,p.rotation%2?3.f:wallDepth,0});
+        for(int sign:{-1,1}){
+            auto e=joint(p,sign,physical);
+            if(!e.corner||e.joined)continue;
+            for(int i=0;i<12;++i){
+                float len=e.extension(i,p.rotation);if(len<=0)continue;
+                Point c=p.transform({sign*(1.5f+len*.5f),i*.225f,0});
+                boxes.push_back({c.x,c.y,c.z,p.rotation%2?wallDepth:len,.225f,p.rotation%2?len:wallDepth,0});
+            }
+        }
+        return boxes;
+    }
     void sync(voxel::Terrain& t)const{
-        t.dynamicBoxes.clear();for(auto& p:plans)if(p.complete())for(auto b:p.boxes())t.dynamicBoxes.push_back(b);
+        t.dynamicBoxes.clear();for(auto& p:plans)if(p.complete())for(auto b:shapes(p,true))t.dynamicBoxes.push_back(b);
         else if(!p.legacy&&p.type<Count){
             std::array<int,3> seen{};for(auto q:templateParts(p.type))if(p.installed(q,seen)&&q.shape==Plank){
                 auto a=p.worldPart(q);bool axisX=std::abs(a.a.x-a.b.x)>.01f;
@@ -143,27 +202,48 @@ struct Site{
         for(auto& trim:plans)if(fitsTrim(trim,wall))return true;
         return false;
     }
+    static bool trimJoint(const Plan& trim,const Plan& wall){
+        if(trim.type!=Trim||!vertical(wall.type)||wall.legacy)return false;
+        for(float x:{-1.5f,1.5f})if(distance(wall.transform({x,0,0}),trim.p)<.065f)return true;
+        return false;
+    }
     bool valid(const Plan& p,const voxel::Terrain& t,Point player,float h)const{
         if(p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340||plans.size()>=maxPlans)return false;
         bool supported=p.type==Trim&&trimSupported(p,false);
         if(p.type==Trim&&!supported)return false;
+        if(vertical(p.type)&&p.type!=Frame){
+            for(int sign:{-1,1}){
+                auto end=joint(p,sign);
+                if(!end.corner||end.joined)continue;
+                float reach=end.trim?.13f:.295f;
+                auto c=p.transform({sign*(1.5f+reach*.5f),0,0});
+                DynamicBox tip{c.x,c.y,c.z,p.rotation%2?wallDepth:reach,wallHeight,p.rotation%2?reach:wallDepth,0};
+                if(voxel::intersects(tip,player.x,player.y,player.z,.31f,h))return false;
+                for(auto& m:t.mobs)if(m.hp>0&&voxel::intersects(tip,m.x,m.y,m.z,.30f,1.8f))return false;
+            }
+        }
         if(deck(p)){
             float gap=p.p.y-ground(p,t);
             if(gap<-.004f)return false;
             supported=gap<.1f;
         }
-        for(auto b:p.boxes()){
+        for(auto b:resolvedTrim(p).boxes()){
             if(!t.surfaceField.inside(std::abs(b.x)+b.w*.5f,std::abs(b.z)+b.d*.5f))return false;
             if(voxel::intersects(b,player.x,player.y,player.z,.32f,h))return false;
             for(auto& m:t.mobs)if(m.hp>0&&voxel::intersects(b,m.x,m.y,m.z,.30f,1.8f))return false;
             for(auto& other:plans){
                 if(distance(p.p,other.p)>7)continue;
+                if(trimJoint(p,other)||trimJoint(other,p))continue;
+                if(p.type==Trim&&other.type==Trim&&distance(p.p,other.p)<.09f){
+                    if(p.rotation%2==other.rotation%2)return false;
+                    continue;
+                }
                 for(auto a:other.boxes()){
                     if(overlap(a,b)&&!sharedCorner(p,other))return false;
                     if(std::abs(b.y-a.y-a.h)<.055f&&std::abs(a.x-b.x)<(a.w+b.w)*.5f&&std::abs(a.z-b.z)<(a.d+b.d)*.5f)supported=true;
                 }
             }
-            for(auto a:t.dynamicBoxes)if(overlap(a,b)&&!vertical(p.type))return false;
+            for(auto a:t.dynamicBoxes)if(overlap(a,b)&&!vertical(p.type)&&p.type!=Trim)return false;
             if(t.surfaceField.solid({b.x,b.y+.05f,b.z}))return false;
             if(t.surfaceField.solid({b.x,b.y-.12f,b.z}))supported=true;
             for(auto a:t.dynamicBoxes)if(std::abs(b.y-(a.y+a.h))<.06f&&std::abs(a.x-b.x)<(a.w+b.w)*.5f&&std::abs(a.z-b.z)<(a.d+b.d)*.5f)supported=true;
@@ -176,6 +256,7 @@ struct Site{
         std::optional<Plan> best;float score=1.55f;
         auto candidate=[&](Point at,int r,float bias=0.f){
             Point center=at;center.y+=(vertical(type)||type==Trim)?wallHeight*.5f:type==Stairs?1.15f:.08f;
+            if(type==Trim)center.y=std::clamp(o.y+d.y*std::hypot(at.x-o.x,at.z-o.z)/std::max(.01f,std::hypot(d.x,d.z)),at.y,at.y+wallHeight);
             auto delta=center-o;float along=delta.x*d.x+delta.y*d.y+delta.z*d.z;
             if(along<0||along>8.f)return;
             float cost=distance(center,o+d*along)+along*.015f+bias;
@@ -225,7 +306,13 @@ struct Site{
     }
     int target(Point o,Point d,float limit)const{
         int best=-1;float nearestDistance=limit;
-        for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,nearestDistance,.12f);if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}}return best;
+        for(size_t i=0;i<plans.size();++i){
+            if(distance(o,plans[i].p)>limit+4)continue;
+            for(auto b:shapes(plans[i],false)){
+                float s=rayBox(o,d,b,nearestDistance,.035f);
+                if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}
+            }
+        }return best;
     }
     bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_3 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
     bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2"&&tag!="EDW_BLUEPRINTS_3")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag!="EDW_BLUEPRINTS_1"&&!(in>>p.legacy))return false;

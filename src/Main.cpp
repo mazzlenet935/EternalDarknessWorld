@@ -322,7 +322,7 @@ public:
         const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
         struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];float sun[4];float relief[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=detailTexture.Get()?2.f:(surfaceTexture.Get()?1.f:0.f);
-        c.relief[0]=normalStrength;c.relief[1]=depthScale;
+        c.relief[0]=normalStrength*.5f;c.relief[1]=depthScale*.5f;
         c.sun[0]=sunDir.x;c.sun[1]=sunDir.y;c.sun[2]=sunDir.z;
         c.sun[3]=lowpoly::dot(sunDir,sunDir)>.5f?1.f:0.f;
         for(int j=0;j<3;++j)c.tint[j]=packs::active.light[j]*.01f;
@@ -505,10 +505,8 @@ static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forw
             float depth=t.depth[i];
             float grass=std::clamp((n.y-.42f)*2.2f,0.f,1.f)*std::clamp(1-depth*2,0.f,1.f);
             float rock=std::clamp((depth-1.8f)*.45f+(.6f-n.y),0.f,1.f);
-            float light=.60f+.40f*std::max(0.f,n.x*sunDir.x+n.y*sunDir.y+n.z*sunDir.z);
-            Color c{(.36f+(.22f-.36f)*grass)*light,(.24f+(.53f-.24f)*grass)*light,(.15f+(.18f-.15f)*grass)*light};
-            c.r+=(.34f*light-c.r)*rock;c.g+=(.32f*light-c.g)*rock;c.b+=(.33f*light-c.b)*rock;
-            v.push_back({p.x,p.y,p.z,c.r,c.g,c.b,0,990.f,grass,rock});
+            // Carry the smooth density normal through the terrain vertex color channel.
+            v.push_back({p.x,p.y,p.z,n.x,n.y,n.z,0,990.f,grass,rock});
         }
     };
 #include "PlanetView.inl"
@@ -535,7 +533,7 @@ static void planWire(std::vector<Vertex>& v,const voxel::DynamicBox& b,Color col
     }
 }
 // Each recipe unit is a separate original low-poly asset, shared by ghost and solid rendering.
-static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const building::Part& q,bool solid,Color ghost){
+static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const building::Part& q,bool solid,Color ghost,bool hideA=false,bool hideB=false){
     using surfaceworld::Point;
     auto toVec=[&](Point a){auto b=p.transform(a);return Vec{b.x,b.y,b.z};};
     auto shade=[](Color c,float f){return Color{c.r*f,c.g*f,c.b*f};};
@@ -558,12 +556,15 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
         u=u*(1.f/surfaceworld::length(u));
         Point w{axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
         bool timber=q.shape==building::Plank;
-        bool cabin=timber&&building::vertical(p.type)&&q.radius>.1f;
+        bool cabin=timber&&building::vertical(p.type);
+        bool deckLog=timber&&(p.type==building::Floor||p.type==building::Roof||p.type==building::Foundation);
+        bool round=cabin||deckLog||q.shape==building::Log;
         float ru=q.radius,rv=q.depth;
         if(timber&&!building::vertical(p.type))std::swap(ru,rv);
-        const int count=cabin?12:8;
+        const int count=round?16:8;
         const float seed=std::abs(std::sin(q.a.y*31.3f+q.a.z*12.1f+p.p.x*4.3f+p.p.z*7.7f+q.a.x)*53.11f);
         const float shift=seed-std::floor(seed);
+        if(deckLog)bark=shade(p.type==building::Roof?Color{.47f,.275f,.14f}:Color{.78f,.565f,.33f},.91f+.16f*shift);
         if(cabin)bark=shade({.71f,.47f,.245f},.90f+.18f*shift);
         auto point=[&](Point pos,float x,float y){return pos+u*(x*ru)+w*(y*rv);};
         auto push=[&](Point pos,float x,float y,Color col,int mat){
@@ -574,7 +575,11 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
             auto profile=[&](int k,float& x,float& y){
                 float angle=2*pi*(float(k%count)+.5f)/float(count);
                 x=std::cos(angle);y=std::sin(angle);
-                if(cabin){x=std::clamp(x*1.18f,-1.f,1.f);y*=1.035276f;}
+                if(cabin){x=std::clamp(x*1.085f,-1.f,1.f);y*=1.019591f;}
+                else if(deckLog){
+                    y=std::clamp(y*1.085f,-1.f,1.f);
+                    x=std::clamp(x*(p.type==building::Roof?1.02f:(x>0?1.85f:1.04f)),-1.f,1.f);
+                }
                 else if(timber){
                     constexpr float e=.89f,xs[]={1,e,-e,-1,-1,-e,e,1},ys[]={e,1,1,e,-e,-1,-1,-e};
                     x=xs[k%8];y=ys[k%8];
@@ -589,19 +594,28 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
                 if(timber){
                     U=shift+along/2.8f;
                     // The sawmill atlas contains four horizontal boards.
-                    float transverse=cabin?((j<count/2)?t*4-1:3-t*4):(std::abs(X-x)>std::abs(Y-y)?h:z);
+                    float transverse=(cabin||deckLog)?((j<count/2)?t*4-1:3-t*4):(std::abs(X-x)>std::abs(Y-y)?h:z);
                     V=.125f+.25f*std::floor(shift*4)+transverse*.105f;
-                    occlusion=cabin?1.f-.42f*std::pow(std::abs(h),6.f):(j%2?1.f:.78f);
+                    occlusion=deckLog?1.f-.29f*std::pow(std::abs(z),8.f):cabin?1.f-.42f*std::pow(std::abs(h),6.f):(j%2?1.f:.78f);
                 }
                 push(point(end?q.b:q.a,h,z),U,V,shade(bark,occlusion),1000+finish);
             };
+            bool hidden=cabin&&q.a.y>0&&q.a.x>=-1.5f&&q.b.x<=1.5f&&x==X&&std::abs(x)==1.f;
+            if(hidden){
+                float other=q.a.y+2*q.radius*x;
+                bool opening=(p.type==building::DoorFrame&&other<2.025f)||(p.type==building::WindowFrame&&other>.9f&&other<1.8f);
+                hidden=other>0&&other<building::wallHeight&&(!opening||q.a.x>0||q.b.x<0)&&p.complete();
+            }
+            if(deckLog&&y==Y&&std::abs(y)==1.f&&std::abs(q.a.z+y*rv*2)<1.5f&&p.complete())hidden=true;
+            if(!hidden){
             sideVertex(false,false);sideVertex(false,true);sideVertex(true,true);
             sideVertex(false,false);sideVertex(true,true);sideVertex(true,false);
+            }
             auto cap=[&](Point c,float h,float z){
                 push(point(c,h,z),.5f+.5f*h,.5f+.5f*z,q.material==0?shade(cut,.96f+.14f*shift):bark,q.material==0?1221:1000+finish);
             };
-            cap(q.a,0,0);cap(q.a,X,Y);cap(q.a,x,y);
-            cap(q.b,0,0);cap(q.b,x,y);cap(q.b,X,Y);
+            if(!hideA){cap(q.a,0,0);cap(q.a,X,Y);cap(q.a,x,y);}
+            if(!hideB){cap(q.b,0,0);cap(q.b,x,y);cap(q.b,X,Y);}
         }
         return;
     }
@@ -625,6 +639,9 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
             if(std::hypot(p.p.x-eye.x,p.p.z-eye.z)<22&&v.size()<620000)
                 atelier::station(v,p.type-building::Table,{p.p.x,p.p.y,p.p.z},false);
         }else if(building::Site::deck(p)&&!p.legacy){
+            if(p.type==building::Floor)for(auto& wall:buildingSite.plans)
+                if(building::vertical(wall.type)&&std::abs(wall.p.y+building::wallHeight-p.p.y)<.03f&&
+                    std::hypot(wall.p.x-p.p.x,wall.p.z-p.p.z)<1.55f)return false;
             for(float dx:{-1.32f,1.32f})for(float dz:{-1.32f,1.32f}){
                 float x=p.p.x+dx,z=p.p.z+dz,y=terrain.surfaceField.floorBelow(x,p.p.y+.2f,z);
                 if(p.p.y-y>.035f&&p.p.y-y<3.6f)box(v,{x,y,z},{.16f,p.p.y-y,.16f},{.4f,.23f,.12f});
@@ -637,23 +654,32 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
     };
     auto assemble=[&](const building::Plan& p,bool preview,Color tint){
         using namespace building;
-        bool left=false,right=false;
+        const Plan* cursor=planPreview&&planValid?&*planPreview:nullptr;
+        if(p.type==Trim){
+            auto resolved=buildingSite.resolvedTrim(p,false,cursor);
+            drawBuildPart(v,resolved,templateParts(Trim).front(),!preview&&p.complete(),tint);
+            return;
+        }
+        Site::End left{},right{},builtLeft{},builtRight{};
         if(vertical(p.type)&&p.type!=Frame){
-            auto end=p.transform({1.5f,0,0});
-            for(const auto& other:buildingSite.plans){
-                if(other.type==Frame||!Site::sharedCorner(p,other))continue;
-                if(std::hypot(end.x-other.p.x,end.z-other.p.z)<1.6f)right=true;else left=true;
-            }
+            left=buildingSite.joint(p,-1,false,cursor);
+            right=buildingSite.joint(p,1,false,cursor);
+            builtLeft=buildingSite.joint(p,-1,true);
+            builtRight=buildingSite.joint(p,1,true);
+        }
+        bool rim=buildingSite.hasRim(p);
+        if(rim){
+            Part course{0,Plank,{-1.5f,-.08f,0},{1.5f,-.08f,0},.08f,.13f};
+            drawBuildPart(v,p,course,!preview&&p.complete(),tint,left.joined,right.joined);
         }
         std::array<int,3> seen{};
         for(auto q:templateParts(p.type)){
             bool solid=!preview&&p.installed(q,seen);
+            bool hideA=false,hideB=false;
             if(vertical(p.type)&&q.shape==Plank){
-                // Alternate which wall runs through the corner on each course.
                 int row=int(q.a.y/.225f);
-                float reach=((row+p.rotation)%2==0)?.295f:-.064f;
-                if(left&&q.a.x< -1.49f)q.a.x-=reach;
-                if(right&&q.b.x>1.49f)q.b.x+=reach;
+                if(q.a.x< -1.49f){q.a.x-=left.extension(row,p.rotation);hideA=solid&&(builtLeft.joined||builtLeft.trim);}
+                if(q.b.x>1.49f){q.b.x+=right.extension(row,p.rotation);hideB=solid&&(builtRight.joined||builtRight.trim);}
             }
             if(q.shape==Lashing){
                 // Fibre is recessed in fixed joinery. Only the open frame has exposed wraps.
@@ -668,16 +694,7 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
                 }
                 continue;
             }
-            drawBuildPart(v,p,q,solid,tint);
-        }
-        if(p.type==DoorFrame||p.type==WindowFrame){
-            float low=p.type==DoorFrame?0.f:.9f,high=p.type==DoorFrame?2.025f:1.8f;
-            auto trim=[&](Point a,Point b,float r,float d){
-                drawBuildPart(v,p,{0,Plank,a,b,r,d},!preview&&p.complete(),tint);
-            };
-            for(float x:{-.626f,.626f})trim({x,low,0},{x,high,0},.056f,.146f);
-            trim({-.74f,high+.056f,0},{.74f,high+.056f,0},.056f,.15f);
-            if(low>0)trim({-.74f,low-.056f,0},{.74f,low-.056f,0},.056f,.16f);
+            drawBuildPart(v,p,q,solid,tint,hideA,hideB);
         }
     };
     for(auto& p:buildingSite.plans){
@@ -2471,7 +2488,7 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
     centered(v,(label+" / RADIO "+std::to_string(int(soilRadius*100))+" CM").c_str(),.81f,.012f,aspect,mint);
     centered(v,"CLIC IZQ APLICAR / RUEDA RADIO / CLIC DER SALIR",.75f,.007f,aspect,white);
  }
- if(!radialPage&&selectedPlan>=0){centered(v,(std::string("CONSTRUCCION / ")+building::recipes[selectedPlan].name).c_str(),.81f,.012f,aspect,mint);centered(v,selectedPlan==building::Trim?(planValid?"CLIC IZQ COLOCAR / CLIC DER CANCELAR":"APUNTA AL EXTREMO LIBRE DE UNA PARED"):planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.69f,.007f,aspect,white);}
+ if(!radialPage&&selectedPlan>=0){centered(v,(std::string("CONSTRUCCION / ")+building::recipes[selectedPlan].name).c_str(),.81f,.012f,aspect,mint);centered(v,selectedPlan==building::Trim?(planValid?"CLIC IZQ COLOCAR / CLIC DER CANCELAR":"APUNTA AL EXTREMO O ESQUINA"):planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.69f,.007f,aspect,white);}
  if(!radialPage&&!soilMode&&selectedPlan<0&&aimedPlan>=0&&size_t(aimedPlan)<buildingSite.plans.size()){auto& p=buildingSite.plans[size_t(aimedPlan)];if(!p.complete()){auto r=p.required();std::string a=std::string(building::recipes[p.type].name)+" / TRONCOS "+std::to_string(p.paid[0])+"/"+std::to_string(r[0])+"  PIEDRA "+std::to_string(p.paid[1])+"/"+std::to_string(r[1])+"  FIBRA "+std::to_string(p.paid[2])+"/"+std::to_string(r[2]);centered(v,a.c_str(),.78f,.008f,aspect,mint);centered(v,activeWorld&&activeWorld->terrain->creative?"E CONSTRUIR / Q RETIRAR":"E APORTAR / MANTEN E CONSTRUIR / Q RETIRAR",.70f,.008f,aspect,white);}}
 
 }
@@ -5137,7 +5154,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.21 Surface Depth",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.22 Timber Fit",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5832,7 +5849,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     auto trial=p;auto stock=bag.rpgItems;
                     int added=(quickBuild||terrain.creative)?trial.fundAll(stock,terrain.creative):int(trial.fund(stock,false));
                     bool blocked=false,stepUp=false;
-                    for(auto b:p.boxes()){
+                    for(auto b:buildingSite.shapes(p,false)){
                         if(voxel::intersects(b,world.player.x,world.player.y,world.player.z,.32f,world.bodyHeight())){
                             if(building::Site::deck(p)&&world.player.y>=b.y-.12f&&!world.collides(world.player.x,b.y+b.h+.02f,world.player.z))stepUp=true;
                             else blocked=true;
@@ -6031,7 +6048,24 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 for(auto b:terrain.dynamicBoxes)wire(b,{1,.67f,.14f});
                 for(auto& m:terrain.mobs)if(m.hp>0)wire({m.x,m.y,m.z,.6f,1.8f,.6f,0},{1,.29f,.25f});
                 auto pos=world.player;
-                wire({pos.x,pos.y,pos.z,.64f,world.bodyHeight(),.64f,0},{.2f,1,.97f});
+                constexpr float radius=.31f;
+                float low=pos.y+.015f+radius,high=pos.y+world.bodyHeight()-.005f-radius;
+                auto rimPoint=[&](float az,float el,float y){
+                    float r=radius*std::cos(el);
+                    return Vec{pos.x+r*std::cos(az),y+radius*std::sin(el),pos.z+r*std::sin(az)};
+                };
+                auto lineCapsule=[&](Vec a,Vec b){shaft(v,a,b,.006f,{.2f,1,.97f});};
+                for(int i=0;i<16;++i){
+                    float az=XM_2PI*i/16;
+                    for(float y:{low,high}){
+                        lineCapsule(rimPoint(az,0,y),rimPoint(az+XM_2PI/16,0,y));
+                        if(i%2==0)for(int j=0;j<5;++j){
+                            float step=(y==low?-1.f:1.f)*XM_PI/10;
+                            lineCapsule(rimPoint(az,j*step,y),rimPoint(az,(j+1)*step,y));
+                        }
+                    }
+                    if(i%2==0)lineCapsule(rimPoint(az,0,low),rimPoint(az,0,high));
+                }
                 // Sample the physical density field, including cave ceilings and vertical walls.
                 int count=0;
                 for(int x=-12;x<=12;++x)for(int z=-12;z<=12;++z){

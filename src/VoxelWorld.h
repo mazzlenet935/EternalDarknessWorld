@@ -66,8 +66,14 @@ struct Repair{Block type;std::bitset<Units> mask;float due;};
 struct Mob {float x,y,z,phase,hp=20;uint8_t kind=0;float yaw=0,attack=0,respawn=0;bool angry=false;float gait=0,motion=0,run=0;rpg::Progression profile{};status::State statuses{};};
 struct DynamicBox{float x,y,z,w,h,d,yaw;};
 inline bool intersects(const DynamicBox& b,float x,float y,float z,float r,float h){
- if(y+h<=b.y||y>=b.y+b.h)return false;float dx=x-b.x,dz=z-b.z,c=std::cos(b.yaw),s=std::sin(b.yaw),a=std::abs(c),k=std::abs(s);
- return std::abs(dx)<r+b.w*.5f*a+b.d*.5f*k&&std::abs(dz)<r+b.w*.5f*k+b.d*.5f*a&&std::abs(dx*c-dz*s)<b.w*.5f+r*(a+k)&&std::abs(dx*s+dz*c)<b.d*.5f+r*(a+k);
+ if(y+h<=b.y||y>=b.y+b.h)return false;
+ // Squared distance from the capsule spine to the box in its local frame.
+ r=std::min(r,h*.5f);
+ float dx=x-b.x,dz=z-b.z,c=std::cos(b.yaw),s=std::sin(b.yaw);
+ float u=std::max(0.f,std::abs(dx*c-dz*s)-b.w*.5f);
+ float v=std::max(0.f,std::abs(dx*s+dz*c)-b.d*.5f);
+ float gap=std::max({0.f,b.y-(y+h-r),y+r-(b.y+b.h)});
+ return u*u+v*v+gap*gap<r*r;
 }
 class Terrain{
 public:
@@ -422,7 +428,16 @@ public:
     auto emit=[&](int axis,int side,int plane,int u,int v,int w,int h,Block b,float scale,I base){std::array<float,3> p{float(base.x),float(base.y),float(base.z)};p[axis]+=plane*scale;p[(axis+1)%3]+=u*scale;p[(axis+2)%3]+=v*scale;c.mesh.push_back({p,w*scale,h*scale,uint8_t(axis),uint8_t(side),b});};
     auto merge=[&](std::array<Block,256>& mask,int axis,int side,int plane,float scale,I base){for(int v=0;v<16;++v)for(int u=0;u<16;){auto b=mask[u+v*16];if(!b){++u;continue;}int w=1,h=1;while(u+w<16&&mask[u+w+v*16]==b)++w;bool more=true;while(v+h<16&&more){for(int x=0;x<w;++x)if(mask[u+x+(v+h)*16]!=b){more=false;break;}if(more)++h;}for(int y=0;y<h;++y)for(int x=0;x<w;++x)mask[u+x+(v+y)*16]=Air;emit(axis,side,plane,u,v,w,h,b,scale,base);u+=w;}};
     for(int axis=0;axis<3;++axis)for(int side=0;side<2;++side)for(int p=0;p<16;++p){
-      std::array<Block,256> mask{};for(int v=0;v<16;++v)for(int u=0;u<16;++u){I l{};int a[3]{};a[axis]=p;a[(axis+1)%3]=u;a[(axis+2)%3]=v;l={a[0],a[1],a[2]};I pos=origin+l;Block b=get(pos);if(!b||liquid(b)||matter.contains(pos))continue;I q=pos+directions[axis*2+side];Block adjacent=get(q);if((!adjacent||matter.contains(q)||((liquid(adjacent)||adjacent==Glass||adjacent==Leaves)&&adjacent!=b)))mask[u+v*16]=b;}
+      std::array<Block,256> mask{};for(int v=0;v<16;++v)for(int u=0;u<16;++u){I l{};int a[3]{};a[axis]=p;a[(axis+1)%3]=u;a[(axis+2)%3]=v;l={a[0],a[1],a[2]};I pos=origin+l;Block b=get(pos);if(!b||liquid(b)||matter.contains(pos))continue;I q=pos+directions[axis*2+side];Block adjacent=get(q);if(matter.contains(q)){
+         // Subdivide only the contact face and emit the uncovered microcells.
+         std::array<Block,256> exposed{};
+         for(int j=0;j<16;++j)for(int i=0;i<16;++i){
+             int n[3]{};n[axis]=side?0:15;n[(axis+1)%3]=i;n[(axis+2)%3]=j;
+             if(!occupied(q,{n[0],n[1],n[2]}))exposed[i+j*16]=b;
+         }
+         merge(exposed,axis,side,side?16:0,1.f/16,pos);continue;
+      }
+      if((!adjacent||((liquid(adjacent)||adjacent==Glass||adjacent==Leaves)&&adjacent!=b)))mask[u+v*16]=b;}
       merge(mask,axis,side,p+side,1,origin);
     }
     for(int z=0;z<16;++z)for(int y=0;y<16;++y)for(int x=0;x<16;++x){I p=origin+I{x,y,z};auto it=matter.find(p);if(it==matter.end())continue;Block b=get(p);

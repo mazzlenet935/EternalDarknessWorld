@@ -6,7 +6,7 @@ Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); Sampl
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=v.ui>0.5?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
+o.c=(v.ui>0.5||v.mat==990)?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.
@@ -91,6 +91,30 @@ float3 finishSurface(int layer,float2 uv,float3 tint,float3 world,float paintMix
     float3 paint=lerp(tint*(.38+base.rgb*1.22),base.rgb*(.5+dot(tint,float3(.25,.47,.13))),paintMix);
     float shade=1+direct*(.76*(nl-saturate(L.z))+.18*(saturate(L.z)-.5));
     return ao*(paint*clamp(shade,.36,1.65)+min(.65,D*F*visibility*nl)*direct)+glow.rgb;
+}
+)"
+R"(// Sample one projection of the same opaque surface. Derivatives are taken
+// before choosing a projection, so tile and triangle boundaries share LOD.
+float3 groundLayer(int id,float2 uv,float2 dx,float2 dy,float2 light,float2 view,float facing){
+    float weight=eye.w>1.5?1-smoothstep(.0018,.0046,max(length(dx),length(dy))):0;
+    float h=.5;
+    [branch] if(weight>0){
+        h=detailMap.SampleGrad(repeatUV,float3(uv,id),dx,dy).a;
+        uv+=view*(h-.5)*reliefParams.y*weight*smoothstep(.12,.55,facing)/max(.38,facing);
+    }
+    float4 base=surfaces.SampleGrad(repeatUV,float3(uv,id*3),dx,dy);
+    float4 mapN=surfaces.SampleGrad(repeatUV,float3(uv,id*3+1),dx,dy);
+    [branch] if(weight>0)base.rgb=lerp(base.rgb,detailMap.SampleGrad(repeatUV,float3(uv,id),dx,dy).rgb,weight);
+    float2 slope=(mapN.xy*2-1)*reliefParams.x;
+    float diffuse=clamp(1+dot(slope,light)*.72,.65,1.35);
+    return base.rgb*diffuse*lerp(.28,1,mapN.b)*(1-.12*weight*saturate(1-2*h));
+}
+float3 groundPlane(float2 uv,float2 dx,float2 dy,float2 light,float2 view,float facing,float3 mixWeight){
+    float3 result=0;
+    [branch] if(mixWeight.x>0)result+=mixWeight.x*groundLayer(0,uv,dx,dy,light,view,facing);
+    [branch] if(mixWeight.y>0)result+=mixWeight.y*groundLayer(3,uv,dx,dy,light,view,facing);
+    [branch] if(mixWeight.z>0)result+=mixWeight.z*groundLayer(1,uv,dx,dy,light,view,facing);
+    return result;
 }
 )"
 R"(float daylight(){return smoothstep(-.14,.26,solar.y);}
@@ -296,13 +320,26 @@ float4 PS(P p):SV_TARGET {
     float n=lerp(lerp(pixelNoise(cell),pixelNoise(cell+float2(1,0)),f.x),lerp(pixelNoise(cell+float2(0,1)),pixelNoise(cell+1),f.x),f.y);
     float detail=pixelNoise(floor(p.world.xz*36+p.world.y*12));
     float fade=1.0-saturate(max(length(ddx(uv)),length(ddy(uv)))-.5);
+    float3 sn=p.c*rsqrt(max(dot(p.c,p.c),1e-8));
+    float grassMix=smoothstep(.1,.9,p.fabric.x+.12*(n-.5));
+    float rockMix=smoothstep(.05,.95,p.fabric.y+.08*(n-.5));
+    float3 mw=float3((1-grassMix)*(1-rockMix),grassMix*(1-rockMix),rockMix);
+    float3 earth=mw.x*float3(.36,.24,.15)+mw.y*float3(.22,.53,.18)+mw.z*float3(.34,.32,.33);
+    float3 q=p.world*.44,dx=ddx(q),dy=ddy(q),Vdir=normalize(eye.xyz-p.world);
+    float3 weights=sn*sn;weights*=weights;
+    weights=max(weights-.001,0);
+    weights/=max(.00001,weights.x+weights.y+weights.z);
+    float facing=abs(dot(sn,Vdir));
+    color=earth;
     if(eye.w>.5){
-      float2 groundUV=(p.world.xz+p.world.y*float2(.36,.68))*.44;
-      float3 soil=finishSurface(0,groundUV,color,p.world,.35);
-      float3 grass=finishSurface(3,groundUV,color,p.world,.35);
-      float3 rock=finishSurface(1,groundUV,color,p.world,.35);
-      color=lerp(lerp(soil,grass,p.fabric.x),rock,p.fabric.y);
+        float3 tex=0;
+        [branch] if(weights.x>0)tex+=weights.x*groundPlane(q.zy,dx.zy,dy.zy,solar.zy,Vdir.zy,facing,mw);
+        [branch] if(weights.y>0)tex+=weights.y*groundPlane(q.xz,dx.xz,dy.xz,solar.xz,Vdir.xz,facing,mw);
+        [branch] if(weights.z>0)tex+=weights.z*groundPlane(q.xy,dx.xy,dy.xy,solar.xy,Vdir.xy,facing,mw);
+        color=lerp(earth*(.38+tex*1.22),tex*(.5+dot(earth,float3(.25,.47,.13))),.35);
     }else color*=.84+.24*n+.10*detail*fade;
+    color*=packTint.xyz*(.60+.40*saturate(dot(sn,solar.xyz)));
+    alpha=1;
     if(packTint.w>0.5){
       uint2 xy=(uint2)(frac(p.world.xz)*8.0);
       uint bits=tiles[xy.y/4][xy.y%4];
