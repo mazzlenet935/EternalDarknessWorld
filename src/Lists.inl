@@ -1,4 +1,5 @@
 static std::filesystem::path root,chosen;
+static worlds::Rules chosenRules;
 static std::string endpoint;
 static std::vector<saves::Entry> entries;
 static int first=0,current=-1;
@@ -39,7 +40,7 @@ static void drawList(std::vector<Vertex>& v,float aspect){
     bool online=page==ServerList;
     rect(v,-.76f,.84f,1.52f,1.56f,ink);
     rect(v,-.76f,.84f,1.52f,.008f,gold);
-    centered(v,online?"MULTIJUGADOR":"MODO HISTORIA",.745f,.013f,aspect,gold);
+    centered(v,online?"MULTIJUGADOR":"MIS MUNDOS",.745f,.013f,aspect,gold);
     if(entries.empty())centered(v,online?"AGREGA TU PRIMER SERVIDOR":"CREA TU PRIMER MUNDO",.26f,.009f,aspect,jade);
     auto status=std::to_string(first/4+1)+" / "+std::to_string(std::max(1,(int(entries.size())+3)/4));
     centered(v,status.c_str(),-.146f,.007f,aspect,jade);
@@ -54,7 +55,8 @@ static void drawList(std::vector<Vertex>& v,float aspect){
         rect(v,b.x+.003f,b.y-.005f,b.w-.006f,.125f,uiLight(ink,enabled&&i==hover,active||(enabled&&hover<0&&i==selected)));
         if(i<4){
             auto& e=entries[first+i];
-            name(v,wide(e.label),online?-.32f:0,b.y-.066f,online?.47f:1.23f,aspect);
+            name(v,wide(e.label),online?-.32f:-.196f,b.y-.066f,online?.47f:.88f,aspect);
+            if(!online)text(v,e.rules.name(),.30f,b.y-.046f,.006f,aspect,jade);
             if(online){
                 if(e.favorite){
                     constexpr unsigned star[]={16,16,56,511,254,124,124,238,130};
@@ -106,7 +108,19 @@ static void listAction(HWND hwnd,int i)try{
             gameNotice(hwnd,L"Ya existe ese nombre.",L"EDW",MB_ICONWARNING);return;
         }
         if(editServer){auto dir=entries[current].dir;saves::record(dir,title,addr);refresh(dir);return;}
-        refresh(saves::add(directory(),title,addr));return;
+        worlds::Rules rules;
+        if(!online){
+            int pick=eternalDialog::selectRow(hwnd,L"TIPO DE MUNDO",{
+                L"PROCEDURAL  /  Planeta con semilla nueva",
+                L"HISTORIA  /  Escenario y NPC definidos",
+                L"PLANO  /  Terreno vacio de 4104 x 4104 m",
+                L"DEBUG  /  Galeria de recursos y sonidos"});
+            if(!pick)return;
+            rules.type=worlds::Type(pick);
+            if(pick==1)rules.seed=uint32_t(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+            else if(pick==2)rules.seed=4211;
+        }
+        refresh(saves::add(directory(),title,addr,rules));return;
     }
     if(i==6&&online&&current<0){onlinePanel=commandOpen=replaceAddress=true;return;}
     if(current<0||current>=int(entries.size()))return;
@@ -117,6 +131,7 @@ static void listAction(HWND hwnd,int i)try{
     }
     if(i==6&&online){saves::toggle(e);refresh(e.dir);}
     if(i==7){
+        chosenRules=online?worlds::Rules{}:e.rules;
         chosen=online?std::filesystem::path{}:e.dir;endpoint=e.address;
         if(online)serverAddress=endpoint;
         mode=Mode::Playing;

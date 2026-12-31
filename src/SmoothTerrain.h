@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "WorldRules.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -27,7 +28,27 @@ public:
     static constexpr float radius=76.f*54.f*.5f;
     static constexpr int tiles=int(radius/tileSize);
     // A level landing area preserves the original map. Blend it into the dome.
-    static float elevation(float x,float z){
+    worlds::Rules rules{};
+    bool inside(float x,float z,float margin=0)const{
+        if(rules.planar())return std::max(std::abs(x),std::abs(z))<(rules.debug()?512.f:radius)-margin;
+        return x*x+z*z<(radius-margin)*(radius-margin);
+    }
+    float elevation(float x,float z)const{
+        if(rules.planar())return level;
+        if(rules.type==worlds::Type::Procedural){
+            float r=std::hypot(x,z),fade=std::clamp((r-6.f)/28.f,0.f,1.f);
+            float a=(rules.seed&65535)*.0000958738f,b=(rules.seed>>16)*.0000958738f;
+            float hills=12*std::sin(x*.017f+a)*std::cos(z*.013f+b)+
+                4*std::sin(x*.046f+z*.022f+b)+1.15f*std::cos(x*.099f-z*.083f+a);
+            return level+fade*fade*(3-2*fade)*(std::sqrt(std::max(0.f,radius*radius-r*r))-radius+hills*std::clamp((radius-r)/120.f,0.f,1.f));
+        }
+        if(rules.type==worlds::Type::Story&&x*x+z*z<70*70){
+            auto mound=[&](float u,float v,float width){
+                float d=std::max(0.f,1-((x-u)*(x-u)+(z-v)*(z-v))/(width*width));
+                return d*d;
+            };
+            return level+9*mound(-25,18,17)+6*mound(26,22,18)-3*mound(0,-28,14);
+        }
         float rr=x*x+z*z;
         if(rr<=70*70)return level;
         float r=std::sqrt(rr);
@@ -37,8 +58,8 @@ public:
                     +4.5f*std::sin(.037f*x-.023f*z)+1.2f*std::cos(.092f*z+.046f*x);
         return level+a*a*(3-2*a)*(std::sqrt(std::max(0.f,radius*radius-rr))-radius+fade*relief);
     }
-    static float height(float x,float z){
-        if(x*x+z*z<64*64)return level;
+    float height(float x,float z)const{
+        if(rules.planar()||(rules.type==worlds::Type::Legacy&&x*x+z*z<64*64))return level;
         float a=tile(x)*tileSize,b=tile(z)*tileSize,u=(x-a)/tileSize,v=(z-b)/tileSize;
         float lo=elevation(a,b),hi=elevation(a+tileSize,b+tileSize);
         return lo*(1-std::max(u,v))+hi*std::min(u,v)+
@@ -69,7 +90,7 @@ public:
     bool solid(Point p)const{return density(p)<-.001f;}
     Point normal(Point p)const{constexpr float e=.035f;return unit({density(p+Point{e,0,0})-density(p-Point{e,0,0}),density(p+Point{0,e,0})-density(p-Point{0,e,0}),density(p+Point{0,0,e})-density(p-Point{0,0,e})});}
     bool carve(Point p,float r){
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||!std::isfinite(r)||!inBounds(p)||p.y<bottom+3||p.y>320||std::abs(r)<.5f||std::abs(r)>3.f||brushes.size()>=maxBrushes)return false;
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||!std::isfinite(r)||rules.debug()||!inside(p.x,p.z)||p.y<bottom+3||p.y>320||std::abs(r)<.5f||std::abs(r)>3.f||brushes.size()>=maxBrushes)return false;
         size_t index=brushes.size();brushes.push_back({p,r});r=std::abs(r);
         for(int x=std::max(-tiles,tile(p.x-r-.4f));x<=std::min(tiles-1,tile(p.x+r+.4f));++x)
             for(int z=std::max(-tiles,tile(p.z-r-.4f));z<=std::min(tiles-1,tile(p.z+r+.4f));++z){
@@ -78,7 +99,7 @@ public:
         return true;
     }
     float floorBelow(float x,float y,float z)const{
-        if(!inBounds({x,y,z}))return bottom;
+        if(!inside(x,z))return bottom;
         float top=height(x,z),low=top;
         auto it=changed.find({tile(x),tile(z)});
         if(it==changed.end())return top;
@@ -99,13 +120,13 @@ public:
         direction=unit(direction);float previous=0;
         for(float t=0;t<=range+.001f;t+=.075f){
             Point p=a+direction*t;
-            if(inBounds(p)&&solid(p)){float lo=previous,hi=t;for(int i=0;i<10;++i){float m=(lo+hi)*.5f;if(solid(a+direction*m))hi=m;else lo=m;}return {a+direction*((lo+hi)*.5f),true};}
+            if(inside(p.x,p.z)&&solid(p)){float lo=previous,hi=t;for(int i=0;i<10;++i){float m=(lo+hi)*.5f;if(solid(a+direction*m))hi=m;else lo=m;}return {a+direction*((lo+hi)*.5f),true};}
             previous=t;
         }
         return {};
     }
     bool capsule(float x,float y,float z,float r,float h)const{
-        if(x*x+z*z>=(radius-r)*(radius-r)||y<bottom)return true;
+        if(!inside(x,z,r)||y<bottom)return true;
         bool edited=false;for(int i=tile(x-r);i<=tile(x+r);++i)for(int j=tile(z-r);j<=tile(z+r);++j)edited|=changed.contains({i,j});
         if(!edited)return y+.015f<height(x,z);
         for(float dy=.015f;dy<h;dy+=.18f)
@@ -161,7 +182,7 @@ public:
         return t.mesh;
     }
     bool save(std::ostream& o)const{o<<brushes.size()<<'\n';for(auto b:brushes)o<<std::setprecision(9)<<b.center.x<<' '<<b.center.y<<' '<<b.center.z<<' '<<b.radius<<'\n';return bool(o);}
-    bool load(std::istream& in){size_t n;if(!(in>>n)||n>maxBrushes)return false;Terrain result;for(size_t i=0;i<n;++i){Point p;float r;if(!(in>>p.x>>p.y>>p.z>>r)||!result.carve(p,r))return false;}*this=std::move(result);return true;}
+    bool load(std::istream& in){size_t n;if(!(in>>n)||n>maxBrushes)return false;Terrain result;result.rules=rules;for(size_t i=0;i<n;++i){Point p;float r;if(!(in>>p.x>>p.y>>p.z>>r)||!result.carve(p,r))return false;}*this=std::move(result);return true;}
 };
 }
 

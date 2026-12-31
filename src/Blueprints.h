@@ -116,7 +116,7 @@ struct Site{
         if(p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340||plans.size()>=maxPlans)return false;
         bool supported=false;
         for(auto b:p.boxes()){
-            if(std::hypot(std::abs(b.x)+b.w*.5f,std::abs(b.z)+b.d*.5f)>=surfaceworld::Terrain::radius)return false;
+            if(!t.surfaceField.inside(std::abs(b.x)+b.w*.5f,std::abs(b.z)+b.d*.5f))return false;
             if(voxel::intersects(b,player.x,player.y,player.z,.32f,h))return false;
             for(auto& m:t.mobs)if(m.hp>0&&voxel::intersects(b,m.x,m.y,m.z,.30f,1.8f))return false;
             for(auto& other:plans)for(auto a:other.boxes())if(overlap(a,b)&&!sharedCorner(p,other))return false;
@@ -176,6 +176,6 @@ struct Site{
         for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,nearestDistance,.12f);if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}}return best;
     }
     bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_2 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
-    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||!surfaceworld::Terrain::inBounds(p.p)||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag=="EDW_BLUEPRINTS_2"&&!(in>>p.legacy))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
+    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=Count||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag=="EDW_BLUEPRINTS_2"&&!(in>>p.legacy))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
 };
 }

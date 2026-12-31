@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "WorldRules.h"
 #include <charconv>
 #include <chrono>
 #include <filesystem>
@@ -13,6 +14,7 @@ struct Entry {
     fs::path dir;
     std::string label,address;
     bool favorite=false;
+    worlds::Rules rules{};
 };
 inline bool validAddress(const std::string& s){
     if(s.empty()||s.size()>164||s.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.:-")!=s.npos)return false;
@@ -31,17 +33,26 @@ inline fs::path fresh(const fs::path& root,const char* prefix){
     do{p=root/(prefix+std::to_string(id++));}while(fs::exists(p));
     return p;
 }
-inline void record(const fs::path& dir,const std::string& label,const std::string& addr){
+inline worlds::Rules readRules(std::istream& in){
+    std::string marker;
+    if(!(in>>marker))return {};
+    int type;uint32_t seed;
+    if(marker!="EDW_RULES_1"||!(in>>type>>seed)||type<1||type>4)throw std::runtime_error("Invalid world type");
+    return {worlds::Type(type),seed};
+}
+inline void record(const fs::path& dir,const std::string& label,const std::string& addr,worlds::Rules rules={}){
     if(label.empty()||label.size()>1024||label.find_first_of("\r\n")!=label.npos||(!addr.empty()&&!validAddress(addr)))
         throw std::runtime_error("Invalid entry");
     std::ofstream out(dir/"entry.edw",std::ios::binary);
-    out<<label<<'\n'<<addr<<'\n';out.close();
+    out<<label<<'\n'<<addr<<'\n';
+    if(rules.type!=worlds::Type::Legacy)out<<"EDW_RULES_1 "<<int(rules.type)<<' '<<rules.seed<<'\n';
+    out.close();
     if(!out)throw std::runtime_error("Cannot write entry");
 }
-inline fs::path add(const fs::path& root,const std::string& label,const std::string& address={}){
+inline fs::path add(const fs::path& root,const std::string& label,const std::string& address={},worlds::Rules rules={}){
     auto dir=fresh(root,"slot-");
     if(!fs::create_directory(dir))throw std::runtime_error("Cannot create slot");
-    try{record(dir,label,address);}catch(...){std::error_code ec;fs::remove(dir/"entry.edw",ec);fs::remove(dir,ec);throw;}
+    try{record(dir,label,address,rules);}catch(...){std::error_code ec;fs::remove(dir/"entry.edw",ec);fs::remove(dir,ec);throw;}
     return dir;
 }
 // Copy legacy files once. Preserve originals and a tombstone after deletion.
@@ -65,6 +76,7 @@ inline std::vector<Entry> list(const fs::path& root,bool servers){
         Entry e{d.path()};
         if(!std::getline(in,e.label)||e.label.empty()||e.label.size()>1024||!std::getline(in,e.address))continue;
         if(servers?!validAddress(e.address):!e.address.empty())continue;
+        if(!servers)e.rules=readRules(in);
         e.favorite=servers&&fs::exists(e.dir/"favorite");
         out.push_back(e);
     }

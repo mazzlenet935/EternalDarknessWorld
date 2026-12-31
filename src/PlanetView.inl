@@ -8,7 +8,9 @@ auto split=[&](int x,int z,int size){
 auto patch=[&](auto&& self,int x,int z,int size)->void{
     float X=x*S::tileSize,Z=z*S::tileSize,s=size*S::tileSize;
     float cx=X+s*.5f,cz=Z+s*.5f;
-    if(std::hypot(cx,cz)>S::radius+s*.71f)return;
+    if(field.rules.planar()){
+        if(std::max(std::abs(cx),std::abs(cz))>=S::radius+s*.5f)return;
+    }else if(std::hypot(cx,cz)>S::radius+s*.71f)return;
     if(split(x,z,size)){
         int h=size/2;
         for(int i:{0,h})for(int j:{0,h})self(self,x+i,z+j,h);
@@ -18,9 +20,10 @@ auto patch=[&](auto&& self,int x,int z,int size)->void{
         for(auto& tri:field.mesh(x,z))emit(tri);
         return;
     }
-    auto vertex=[](float a,float b){
+    auto vertex=[&](float a,float b){
+        if(field.rules.planar())return P{std::clamp(a,-S::radius,S::radius),S::level,std::clamp(b,-S::radius,S::radius)};
         float scale=S::radius/std::max(S::radius,std::hypot(a,b));
-        return P{a*scale,S::elevation(a,b),b*scale};
+        return P{a*scale,field.elevation(a,b),b*scale};
     };
     P corners[]={vertex(X,Z),vertex(X,Z+s),vertex(X+s,Z+s),vertex(X+s,Z)};
     auto triangle=[&](P a,P b,P c){

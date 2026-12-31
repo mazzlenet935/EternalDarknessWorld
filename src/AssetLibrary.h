@@ -45,7 +45,7 @@ struct Entry {
     fs::path path;
     uintmax_t bytes=0;
     bool file=false;
-    Preview preview=Preview::None;size_t slot=0,index=0;std::string id;fs::path previewPath;
+    Preview preview=Preview::None;size_t slot=0,index=0;std::string id;fs::path previewPath;std::string resourceId;
 };
 class Catalog {
 public:
@@ -304,6 +304,19 @@ public:
             it.increment(ec);
         }
         if(ec)status="ESCANEO PARCIAL";
+        // Public identifiers are independent of display aliases and page order.
+        std::set<std::string> used;
+        for(auto& e:entries){
+            std::string source=e.id.empty()?key(e.path.lexically_relative(game)):e.id;
+            if(e.group=="ACCESO DIRECTO")source+=":"+key(e.path.lexically_relative(game));
+            uint64_t code=14695981039346656037ULL;
+            for(unsigned char c:source){code^=c;code*=1099511628211ULL;}
+            std::string group=folders[e.category];
+            std::replace(group.begin(),group.end(),' ','_');
+            std::ostringstream id;id<<"edw:"<<group<<'/'<<std::hex<<code;
+            e.resourceId=id.str();
+            for(int suffix=2;!used.insert(e.resourceId).second;++suffix)e.resourceId=id.str()+"_"+std::to_string(suffix);
+        }
         std::stable_sort(entries.begin(),entries.end(),[](const Entry& a,const Entry& b){
             if(a.category!=b.category)return a.category<b.category;
             if(a.group!=b.group)return a.group<b.group;return lower(a.name)<lower(b.name);
@@ -314,7 +327,7 @@ public:
     std::vector<size_t> filter(Category category,const std::string& query)const{
         std::vector<size_t> indices;auto q=lower(query);
         for(size_t i=0;i<entries.size();++i){const auto& e=entries[i];if(category!=All&&e.category!=category)continue;
-            if(q.empty()||lower(e.name+" "+e.group+" "+e.origin+" "+labels[e.category]).find(q)!=std::string::npos)indices.push_back(i);
+            if(q.empty()||lower(e.name+" "+e.group+" "+e.origin+" "+labels[e.category]+" "+e.resourceId).find(q)!=std::string::npos)indices.push_back(i);
         }return indices;
     }
     fs::path folder(Category c)const{return c==All?root:root/folders[c];}

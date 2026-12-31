@@ -98,7 +98,7 @@ public:
  bool occupied(I p,I m)const{if(!solid(get(p)))return false;auto it=matter.find(p);return it==matter.end()||it->second.test(idx(m.x,m.y,m.z));}
  bool solidAt(float x,float y,float z)const{if(staticSolidAt(x,y,z))return true;for(auto& b:dynamicBoxes)if(intersects(b,x,y,z,.001f,.001f))return true;return false;}
  bool staticSolidAt(float x,float y,float z)const{
-    if(smooth)return !surfaceworld::Terrain::inBounds({x,y,z})||y<surfaceworld::Terrain::bottom||surfaceField.solid({x,y,z});
+    if(smooth)return !surfaceField.inside(x,z)||y<surfaceworld::Terrain::bottom||surfaceField.solid({x,y,z});
     I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};if(!inside(p))return p.y<Bottom||p.x<Min||p.x>=Max||p.z<Min||p.z>=Max;
     auto micro=[&](float v,int a){return std::clamp(int((v-a)*16),0,15);};return occupied(p,{micro(x,p.x),micro(y,p.y),micro(z,p.z)});
  }
@@ -132,8 +132,8 @@ public:
  Block topBlock(int x,int z)const{
     if(smooth){
         float u=x+.5f,v=z+.5f;
-        if(!surfaceworld::Terrain::inBounds({u,0,v}))return Air;
-        float depth=surfaceworld::Terrain::height(u,v)-surfaceField.floorBelow(u,Top,v);
+        if(!surfaceField.inside(u,v))return Air;
+        float depth=surfaceField.height(u,v)-surfaceField.floorBelow(u,Top,v);
         return depth>2?Stone:depth>.25f?Dirt:Grass;
     }
     for(int cy=floorDiv(Top);cy>=floorDiv(Bottom);--cy){auto it=chunks.find({floorDiv(x),cy,floorDiv(z)});if(it==chunks.end()||!it->second.count)continue;for(int y=15;y>=0;--y){auto b=Block(it->second.cells[idx(local(x),y,local(z))]);if(b!=Air)return b;}}return Air;
@@ -448,7 +448,7 @@ public:
  bool loadSmooth(std::istream& in){
     std::string tag;uint32_t s;float time,hp,hn,ex;int foods;bool mode;
     if(!(in>>tag>>s>>time>>mode>>hp>>hn>>ex>>foods)||tag!="EDW_SURFACE_1"||!std::isfinite(time)||!std::isfinite(hp)||!std::isfinite(hn)||!std::isfinite(ex)||foods<0)return false;
-    surfaceworld::Terrain field;if(!field.load(in))return false;
+    surfaceworld::Terrain field;field.rules=surfaceField.rules;if(!field.load(in))return false;
     generateSmooth(s);surfaceField=std::move(field);clock=time;creative=mode;health=std::clamp(hp,0.f,10000.f);hunger=std::clamp(hn,0.f,20.f);xp=std::max(0.f,ex);food=foods;return true;
  }
  bool load(std::istream& in){if(smooth)return loadSmooth(in);std::string tag;uint32_t s;float time,hp,hn,experience;int foods;bool mode;size_t count;if(!(in>>tag>>s>>time>>mode>>hp>>hn>>experience>>foods>>count)||(tag!="EDW_FLAT_1"&&tag!="EDW_FLAT_2"&&tag!="EDW_FLAT_3"&&tag!="EDW_FLAT_4")||!std::isfinite(time)||!std::isfinite(hp)||!std::isfinite(hn)||!std::isfinite(experience)||count>Side*Side*501u)return false;

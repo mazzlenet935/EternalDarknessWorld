@@ -8,7 +8,7 @@ static int selected=0,hover=-1;
 static constexpr Color ink{.032f,.06f,.10f},gold{1,.81f,.46f},jade{.46f,.91f,.82f},paper{.91f,.95f,1};
 struct Button {float x,y,w;const char* label;};
 constexpr Button home[]={
-    {-.34f,.18f,.68f,"MODO HISTORIA"},{-.34f,.01f,.68f,"MULTIJUGADOR"},
+    {-.34f,.18f,.68f,"UN JUGADOR"},{-.34f,.01f,.68f,"MULTIJUGADOR"},
     {-.34f,-.16f,.33f,"AJUSTES"},{.01f,-.16f,.33f,"CUENTA"},{-.34f,-.33f,.68f,"SALIR"}
 };
 constexpr Button account[]={
@@ -139,7 +139,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.1.15",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.16",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);

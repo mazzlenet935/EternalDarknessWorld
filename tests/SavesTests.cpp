@@ -21,4 +21,12 @@ int main(){
     if(entries.front().label!="Z"||!entries.front().favorite)return 6;
     toggle(entries.front());discard(entries.front());
     if(list(servers,true).size()!=1||list(worlds,false).size()!=2)return 7;
+    for(int i=1;i<=4;++i){
+        auto path=add(worlds,"profile"+std::to_string(i),"",{edw::worlds::Type(i),123u});
+        bool found=false;
+        for(auto& entry:list(worlds,false))if(entry.dir==path)
+            found=int(entry.rules.type)==i&&entry.rules.seed==123;
+        if(!found)return 8;
+    }
+    if(items[0].rules.type!=edw::worlds::Type::Legacy)return 9;
 }

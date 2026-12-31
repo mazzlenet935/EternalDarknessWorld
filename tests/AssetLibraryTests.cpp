@@ -22,6 +22,9 @@ int main(int argc,char** argv){
     original::appendHeraldry(identity);
     original::appendTailoring(identity);
     c.refresh(base,identity);
+    std::set<std::string> uniqueResourceIds;
+    for(auto& e:c.entries)if(!e.resourceId.starts_with("edw:")||!uniqueResourceIds.insert(e.resourceId).second)return 98;
+    if(c.entries.empty()||c.filter(library::All,c.entries.front().resourceId).empty())return 99;
     const size_t added=identity.parts[6].size()-oldTails;
     if((added!=18&&added!=20)||c.filter(library::Accessories,"YSM").size()!=added)return 81;
     for(size_t i=oldTails;i<oldTails+added;++i){
