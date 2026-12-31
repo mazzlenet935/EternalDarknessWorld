@@ -4,6 +4,7 @@
 #include "ServerWorld.hpp"
 #include "Registry.hpp"
 #include "CombatMotion.h"
+#include "ArcShot.h"
 #include "SharedFeatures.h"
 #include "ContentPacks.h"
 namespace ene {

@@ -22,7 +22,7 @@ inline bool life(std::string_view data,float& value){
 inline bool cast(std::string_view data,Cast& c){
     return fields(data,c.x,c.y,c.z,c.yaw,c.pitch,c.charge,c.side)&&
         std::abs(c.x)<=10000&&std::abs(c.y)<=10000&&std::abs(c.z)<=10000&&std::isfinite(c.yaw)&&
-        std::abs(c.pitch)<=1.58f&&c.charge>=0&&c.charge<=1&&(c.side==1||c.side==-1);
+        std::abs(c.pitch)<=1.58f&&c.charge>=0&&c.charge<=1&&(c.side==1||c.side==-1||c.side==2||c.side==-2);
 }
 inline bool outfit(std::string_view data,std::string& out){
     if(!data.starts_with("EDW_MODEL_8 "))return false;

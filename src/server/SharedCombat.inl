@@ -43,14 +43,71 @@
         target.hp=std::max(0.f,target.hp-amount);
         send(host->peers+slot,"HURT "+std::to_string(source)+" "+std::to_string(amount));
     }
+    struct Shot {size_t owner;uint64_t session,started;edw::archery::Flight flight;};
+    std::vector<Shot> arrows;
+    void advanceArrows(ENetHost* host,uint64_t now){
+        if(arrows.empty())return;
+        auto& mobs=arena->terrain->mobs;
+        const auto count=mobs.size();
+        for(auto& shot:arrows){
+            auto& a=shot.flight;
+            if(shot.owner>=players.size()||players[shot.owner].session!=shot.session){a.active=false;continue;}
+            std::vector<size_t> slots;
+            if(pvp)for(size_t j=0;j<players.size();++j)if(j!=shot.owner&&live(players[j],now)){
+                auto& b=players[j].record.pos;
+                mobs.push_back({b[0],b[1],b[2],0,players[j].hp});slots.push_back(j);
+            }
+            int id=-1;
+            while(a.active&&now>=shot.started&&a.age+a.stepTime<=float(now-shot.started)*.001f)id=a.step(*arena->terrain);
+            mobs.resize(count);
+            if(id<0)continue;
+            if(size_t(id)>=count){
+                auto victim=slots[id-count];
+                broadcast(host,"FIGHT "+std::to_string(shot.session)+" "+std::to_string(players[victim].session)+" -1");
+                hurt(host,victim,-1,a.damage()*float(pvpDamagePercent)/100.f);
+            }else{
+                auto& mob=mobs[id];mob.angry=true;mob.hp=std::max(0.f,mob.hp-a.damage());
+                broadcast(host,"FIGHT "+std::to_string(shot.session)+" 0 "+std::to_string(id));
+                if(!mob.hp)send(host->peers+shot.owner,"DEFEAT "+std::to_string(id));
+            }
+        }
+        std::erase_if(arrows,[](const Shot& a){return !a.flight.active;});
+    }
     void attack(ENetHost* host,size_t slot,const std::string& msg){
         auto& p=players[slot];auto now=millis();
         if(!p.seen||now-p.seen>=1500||p.hp<=0)return;
         int magic;float yaw,pitch,charge;
         std::istringstream in(msg.substr(6));
         if(!(in>>magic>>yaw>>pitch>>charge)||!std::isfinite(yaw)||!std::isfinite(pitch)||
-           !(charge>=0&&charge<=1)||std::abs(pitch)>1.58f||(magic<0||magic>2))return;
+           !(charge>=0&&charge<=1)||std::abs(pitch)>1.58f||(magic<0||magic>4))return;
         auto& a=p.record.pos;
+        if(magic>=3){
+            if(now-p.lastAttack<attackCooldownMs||arrows.size()>=128)return;
+            int side=1;if(!(in>>side)||(side!=1&&side!=-1))return;
+            edw::net::BagRecord inventory;
+            if(!inventory.read(p.record.bag))return;
+            auto& bag=inventory.bag;
+            int hand=side<0?0:(bag.selected>=2?bag.selected:1);
+            if(bag.hot[hand]!=edw::items::Bow||bag.rpgItems.count(edw::items::Bow)<1||
+               (!p.immune&&bag.rpgItems.count(edw::items::Arrow)<1))return;
+            if(!p.immune){
+                if(!bag.rpgItems.take(edw::items::Arrow))return;
+                std::ostringstream saved;
+                bag.save(saved);saved<<'\n'<<inventory.food;
+                for(auto n:inventory.stock)saved<<' '<<n;
+                p.record.bag=saved.str();p.record.dirty=true;
+            }
+            p.lastAttack=now;
+            std::ostringstream packet;
+            packet<<a[0]<<' '<<a[1]<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<side*2;
+            p.shared.publish(edw::net::features::channel("CAST"),p.session,packet.str(),now,
+                [&](const auto& data){broadcast(host,data);});
+            if(magic==3&&live(p,now)){
+                prepare();
+                arrows.push_back({slot,p.session,now,edw::archery::Flight::fire({a[0],a[1],a[2]},yaw,pitch,charge)});
+            }
+            return;
+        }
         if(magic){
             int side=1;in>>side;
             auto& shown=p.lastOrb[side<0?0:1];
@@ -87,6 +144,7 @@
         }
     }
     void simulate(ENetHost* host,uint64_t now){
+        advanceArrows(host,now);
         if(now-lastAI<100)return;
         lastAI=now;
         if(std::none_of(players.begin(),players.end(),[](auto& p){return p.session!=0;}))return;

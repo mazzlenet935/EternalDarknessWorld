@@ -139,7 +139,7 @@ static void draw(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog& cat
         centered(v,"DARKNESS WORLD",.615f,size,aspect,paper);
         rect(v,-.23f,.345f,.46f,.004f,gold);
         for(int i=-4;i<=4;++i){float r=(5-std::abs(i))*.004f/aspect;rect(v,-r,.347f+i*.004f,2*r,.004f,gold);}
-        centered(v,"0.1.12",-.88f,.007f,aspect,jade);
+        centered(v,"0.1.13",-.88f,.007f,aspect,jade);
     }else{
         rect(v,-.74f,.68f,1.48f,1.55f,ink);
         rect(v,-.74f,.68f,1.48f,.007f,gold);

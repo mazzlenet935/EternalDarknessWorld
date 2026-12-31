@@ -23,11 +23,14 @@ struct Classification {
 };
 inline Classification fixtureClass(int kind){return {Blocks,kind?"MANIQUIES":"SASTRERIA"};}
 inline Classification classify(int id){
+
  if(gear(id))return {Equipment,gearSlot(id)<4||gearSlot(id)==16?"ROPA":"ACCESORIOS"};
  if(block(id))return {Materials,"TERRENO"};
  if(auto d=items::get(id)){
     using K=items::Kind;
     switch(d->kind){
+      case K::Weapon:return {Weapons,"ARCOS"};
+      case K::Ammo:return {Weapons,"MUNICION"};
       case K::Material:return {Materials,id>=items::Base+50&&id<items::Base+items::CatalogCount?"CONSTRUCCION":"RECURSOS"};
       case K::Health:return items::index(id)==11?Classification{Objects,"CURACION"}:Classification{Drinks,"VIDA"};
       case K::Chi:return {Drinks,"CHI"};
@@ -73,6 +76,8 @@ inline Load physical(int id){
  if(gear(id))return gearSlot(id)==2?Load{1.2f,4}:Load{.65f,2.5f};
  if(id==Pick)return {2.8f,4};
  if(id==Axe||id==Shovel)return {2.1f,4};
+ if(id==items::Bow)return {1.1f,3.f};
+ if(id==items::Arrow)return {.04f,.09f};
  if(id==Sword)return {1.35f,2.8f};
  if(id==Berries)return {.05f,.08f};
  if(id==Campfire)return {4,9};
@@ -226,7 +231,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    auto tick=m.statuses.tick(dt,m.hp,m.profile.stats());if(tick.damage>0&&onDotDamage)onDotDamage(tick);if(m.hp<=0){m.statuses.clear();if(tick.lethalSource==status::Player&&onDotDefeat)onDotDefeat(i);continue;}
    auto fluid=t.fluidAt(m.x,m.y+.08f,m.z);if(fluid==voxel::Acid||fluid==voxel::Lava){m.hp=std::max(0.f,m.hp-dt*(fluid==voxel::Acid?6.f:8.f)*(1.f-combat::percent(m.profile.stats().elementResist,80)));if(m.hp<=0){m.statuses.clear();continue;}if(fluid==voxel::Lava)m.statuses.apply(status::Burn,4,.8f,status::Environment,status::Policy::Refresh);else m.statuses.apply(status::Poison,6,.5f,status::Environment,status::Policy::Refresh);}else if(fluid==voxel::Water)m.statuses.remove(status::Burn);m.attack=std::max(0.f,m.attack-dt);m.phase+=dt;
    if(choosePlayer)player=choosePlayer(i);
-   float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=!m.statuses.has(status::Dominated)&&(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
+   float dx=player.x-m.x,dz=player.z-m.z,dist=std::hypot(dx,dz);bool chase=!t.creative&&!m.statuses.has(status::Dominated)&&(m.kind==3||m.angry)&&dist<14&&std::abs(player.y-m.y)<4;
    float angle=chase?std::atan2(dx,dz):m.phase*.30f+float(i)*1.1f;float speed=(chase?2.25f:.65f)*std::abs(m.statuses.movement());if(m.statuses.has(status::Confusion))angle+=3.14159265f;
    if(chase&&dist<1.55f){speed=0;if(m.statuses.canAttack()&&m.attack<=0&&std::abs(player.y-m.y)<1.5f){if(!t.creative&&!immune&&t.health>0){float base=(armed(t,i)&&m.statuses.canAttack()?3.5f:2.f)+m.profile.stats().damage-1.f;if(onHit)onHit(i,base);else{auto target=rpg::Progression{}.stats();target.defense=defense;auto hit=combat::resolve(base,combat::School::Physical,m.profile.stats(),target,{0,1,1,1},false,false,nullptr,100,1,damageMultiplier);t.health=std::max(0.f,t.health-hit.damage);}}m.attack=1.1f;}}
    if(t.smooth){float floor=t.floorBelow(m.x,m.y+.15f,m.z);if(floor<m.y)m.y=std::max(floor,m.y-5.f*dt);}

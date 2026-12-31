@@ -44,12 +44,20 @@ inline bool write(std::ostream& f,const Appearance& a){
     f<<'\n';return bool(f);
 }
 inline float region(float y,float center,float radius){float t=std::clamp(1.f-std::abs(y-center)/radius,0.f,1.f);return t*t*(3.f-2.f*t);}
-inline Vec deform(Vec q,const Appearance& a){
+inline Vec deform(Vec q,const Appearance& a,int bone=-1){
     // Shared continuous warp on absolute bind positions, applied to body, clothes, hair
     // and skeletal pivots. The neutral setting is exactly the original mesh.
     float y=q.y;float build=a.morph[Build];
     float shoulder=region(y,28.f,8.f),waist=region(y,21.f,5.f),hips=region(y,17.f,7.f),head=std::clamp((y-29.f)/4.f,0.f,1.f);
     float arm=region(y,21.f,12.f)*std::clamp((std::abs(q.x)-2.7f)/2.5f,0.f,1.f),leg=std::clamp((17.f-y)/7.f,0.f,1.f);
+    // Arm shafts share the shoulder translation, never the changing torso radius.
+    if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){
+        constexpr float attachment=1.f;
+        float weight=anatomy::ease((27.8f-y)/2.5f);
+        waist*=1-weight;hips*=1-weight;leg*=1-weight;
+        shoulder+=(attachment-shoulder)*weight;
+        arm+=(1-arm)*weight;
+    }
     float xscale=1+(build-1)*(1-head*.45f)+(a.morph[Shoulders]-1)*shoulder+(a.morph[Waist]-1)*waist+(a.morph[Hips]-1)*hips+(a.morph[Head]-1)*head+(a.morph[Arms]-1)*arm+(a.morph[Legs]-1)*leg;
     float zscale=1+(build-1)*.65f+(a.morph[Waist]-1)*waist*.5f+(a.morph[Hips]-1)*hips*.6f+(a.morph[Head]-1)*head*.6f+(a.morph[Arms]-1)*arm*.5f+(a.morph[Legs]-1)*leg*.5f;
     return {q.x*xscale,(q.y+.2f)*stature(a)-.2f,q.z*zscale};
@@ -82,12 +90,12 @@ inline Vec bindPivot(int id,const Appearance& a){
     if((id>=21&&id<=23)||id>=39)p.x=-p.x;
     return p;
 }
-inline Vec jointCenter(int id,const Appearance& a){return deform(bindPivot(id,a),a);}
+inline Vec jointCenter(int id,const Appearance& a){return deform(bindPivot(id,a),a,id);}
 inline lowpoly::Matrices transforms(const blank::Pose& pose,const Appearance& appearance){
     lowpoly::Matrices matrices{};
     for(size_t i=0;i<blank::boneCount;++i){
-        const auto& b=blank::bones[i];const auto& p=pose[i];Vec r=blank::add(b.rotation,p.rotation),origin=bindPivot(int(i),appearance),pivot=deform(origin,appearance);
-        Vec pos=blank::sub(deform(blank::add(origin,p.position),appearance),pivot);
+        const auto& b=blank::bones[i];const auto& p=pose[i];Vec r=blank::add(b.rotation,p.rotation),origin=bindPivot(int(i),appearance),pivot=deform(origin,appearance,int(i));
+        Vec pos=blank::sub(deform(blank::add(origin,p.position),appearance,int(i)),pivot);
         blank::Affine m{blank::rotate({p.scale.x,0,0},r),blank::rotate({0,p.scale.y,0},r),blank::rotate({0,0,p.scale.z},r),{}};
         m.t=blank::sub(blank::add(pivot,pos),blank::vector(m,pivot));
         matrices[i]=b.parent<0?m:blank::compose(matrices[size_t(b.parent)],m);
@@ -95,7 +103,7 @@ inline lowpoly::Matrices transforms(const blank::Pose& pose,const Appearance& ap
     return matrices;
 }
 inline Vec point(const lowpoly::Matrices& matrices,int bone,Vec local,const Appearance& a){
-    Vec q=blank::point(matrices[bone],deform(blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)),a));
+    Vec q=blank::point(matrices[bone],deform(blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)),a,bone));
     return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
 }
 // Both halves of a joint use the same rest-space weights, including fitted clothes.
@@ -106,7 +114,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         if(t>=1)return point(m,lower,anatomy::local(lower,rest),a);
         float smooth=t*t*(3-2*t);
         t=(upper==33&&(lower==36||lower==39)) ? .68f*t+.32f*smooth:smooth;
-        auto p=deform(rest,a);
+        auto p=deform(rest,a,bone);
         // Preserve the radius of the joint instead of collapsing it under
         // linear matrix blending. Interpolate the pivot separately so authored
         // translations and custom rig adjustments remain supported.
@@ -214,3 +222,4 @@ template<class RNG> void randomize(Appearance& a,RNG& rng){
     for(size_t i=0;i<MorphCount;++i)a.morph[i]=std::uniform_real_distribution<float>(1+(low[i]-1)*.6f,1+(high[i]-1)*.6f)(rng);
 }
 }
+

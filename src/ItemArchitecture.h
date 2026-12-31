@@ -7,7 +7,7 @@
 #include <vector>
 namespace edw::items {
 enum class Rarity {Common,Uncommon,Rare,Epic,Legendary,Mythic};
-enum class Kind {Material,Health,Chi,Stamina,Ring,Rune,Talisman,Artifact,Manual,Quest,Currency};
+enum class Kind {Material,Health,Chi,Stamina,Ring,Rune,Talisman,Artifact,Manual,Quest,Currency,Weapon,Ammo};
 struct Definition {const char* name;Kind kind;Rarity rarity;int power;};
 inline constexpr Definition catalog[]={
  {"ORBE DE SAKURA",Kind::Rune,Rarity::Rare,3},{"ORBE DEL VACIO",Kind::Rune,Rarity::Epic,5},{"CRISTAL VIOLETA",Kind::Material,Rarity::Rare,0},{"ORBE ASTRAL",Kind::Rune,Rarity::Epic,4},{"PERGAMINO ESPIRITUAL",Kind::Manual,Rarity::Uncommon,0},
@@ -20,9 +20,10 @@ inline constexpr Definition catalog[]={
  {"LOTO CARMESI",Kind::Material,Rarity::Rare,0},{"PIEDRA VOLCANICA",Kind::Material,Rarity::Uncommon,0},{"RUBI CARMESI",Kind::Material,Rarity::Rare,0},{"PERLA LUNAR",Kind::Rune,Rarity::Epic,5},{"PIEDRA DE VIENTO",Kind::Rune,Rarity::Uncommon,2},
  {"CAMPANA SAGRADA",Kind::Artifact,Rarity::Rare,0},{"ESPEJO LUNAR",Kind::Artifact,Rarity::Epic,0},{"MASCARA KITSUNE",Kind::Talisman,Rarity::Epic,5},{"MASCARA ONI",Kind::Talisman,Rarity::Epic,5},{"RELOJ DEL TIEMPO",Kind::Artifact,Rarity::Legendary,0},
  {"COFRE MISTERIOSO",Kind::Artifact,Rarity::Rare,0},{"MAPA DEL VALLE",Kind::Quest,Rarity::Uncommon,0},{"NUDO SAKURA",Kind::Talisman,Rarity::Rare,3},{"SELLO LUNAR",Kind::Rune,Rarity::Legendary,7},{"CORAZON DEL COSMOS",Kind::Rune,Rarity::Mythic,10},
- {"TRONCO",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0}
+ {"TRONCO",Kind::Material,Rarity::Common,0},{"PIEDRA",Kind::Material,Rarity::Common,0},{"FIBRA",Kind::Material,Rarity::Common,0},
+ {"ARCO",Kind::Weapon,Rarity::Common,0},{"FLECHA",Kind::Ammo,Rarity::Common,0}
 };
-inline constexpr int Base=200,Count=50,CatalogCount=53,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
+inline constexpr int Base=200,Count=50,CatalogCount=55,Bow=Base+53,Arrow=Base+54,InstanceBase=200000,MaxSerial=10000000,MaxStack=999,Yen=Base+9;
 inline constexpr int SlotCount=17; // ring, 8 runes, 8 talismans
 inline int index(int id){if(id>=Base&&id<Base+CatalogCount)return id-Base;if(id>=InstanceBase){int n=id-InstanceBase;if(n/Count>=1&&n/Count<=MaxSerial)return n%Count;}return -1;}
 inline const Definition* get(int id){int n=index(id);return n<0?nullptr:&catalog[n];}

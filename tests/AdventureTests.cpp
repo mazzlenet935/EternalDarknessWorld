@@ -1,4 +1,5 @@
 #include "Telekinesis.h"
+#include "ArcShot.h"
 #include "BodyState.h"
 #include <sstream>
 #include <iostream>
@@ -39,6 +40,21 @@ int main(){
         auto full=quick.hot;
         if(!pickup(206)||quick.hot!=full||quick.units(floor,206)!=1)return 135;
         floor.food=food;
+    }
+    {
+        auto guide=archery::Flight::fire({0,5,0},0,0,1);
+        auto shot=guide;
+        auto weak=archery::Flight::fire({0,5,0},0,0,.2f);
+        if(weak.velocity.z>=shot.velocity.z||weak.damage()>=shot.damage())return 136;
+        if(shot.point(.5f).y>=shot.start.y||shot.direction().z<.99f)return 137;
+        floor.mobs={{0,5,6,0,20}};
+        int hit=-1;
+        for(int i=0;i<60&&shot.active;++i){
+           int expected=guide.step(floor);hit=shot.step(floor);
+           if(hit!=expected||shot.position.y!=guide.position.y)return 138;
+        }
+        if(hit!=0||shot.active)return 139;
+        floor.mobs.clear();
     }
     body::Injuries wounds;
     wounds.hurt(body::Legs,5,20);wounds.hurt(body::Arms,4,20);
@@ -83,7 +99,10 @@ int main(){
  t.mobs.resize(1); auto& m=t.mobs[0];m={4,5,4,0,20,3};float hp=t.health;
  for(int i=0;i<50;++i)updateMobs(t,{4,5,6},.1f);
  if(t.health>=hp||std::hypot(m.x-4,m.z-6)>2)return 13;
- t.creative=true;hp=t.health;for(int i=0;i<20;++i)updateMobs(t,{4,5,6},.1f);if(t.health!=hp)return 14;
+ t.creative=true;m.attack=0;hp=t.health;
+ updateMobs(t,{m.x,m.y,m.z},.1f);
+ if(m.attack>0||t.health!=hp)return 140;
+ for(int i=0;i<20;++i)updateMobs(t,{4,5,6},.1f);if(t.health!=hp)return 14;
  m.hp=0;for(int i=0;i<210;++i)updateMobs(t,{4,5,6},.1f);if(m.hp<=0)return 15;
  std::vector<Drop> drops;t.creative=false;t.stock[Stone]=voxel::Units;
  if(!dropSelected(t,drops,Stone,{.5f,5,2.5f},0)||t.stock[Stone]!=0||drops.size()!=1)return 16;

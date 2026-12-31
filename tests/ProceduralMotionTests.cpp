@@ -9,6 +9,12 @@ int main(){
         constexpr auto girl=locomotion(true),boy=locomotion(false);
         static_assert(girl.walk==2&&girl.run==3&&girl.fly==5&&girl.sneak==8&&girl.sneaking==9);
         static_assert(boy.walk==13&&boy.run==14&&boy.fly==16&&boy.sneak==18&&boy.sneaking==19);
+        appearance::Appearance narrow,standard;
+        narrow.morph[appearance::Waist]=.75f;narrow.morph[appearance::Hips]=.75f;
+        for(int bone:{15,16,17,21,22,23})for(float y:{17.f,21.f,23.f}){
+            Vec q{4.f,y,1.f};
+            if(appearance::deform(q,narrow,bone).x!=appearance::deform(q,standard,bone).x)return 37;
+        }
         World player(true);
         int impulses=0;
         for(int i=0;i<18;++i){

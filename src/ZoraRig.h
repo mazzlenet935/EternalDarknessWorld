@@ -98,7 +98,7 @@ inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const app
             const auto& foot=joints[i<62?59:64];
             origin=blank::add(origin,blank::sub(appearance::bindPivot(foot.driver,look),foot.pivot));
         }
-        Vec pivot=appearance::deform(origin,look);
+        Vec pivot=appearance::deform(origin,look,j.driver);
         blank::Affine local{blank::rotate({p.scale.x,0,0},p.rotation),
             blank::rotate({0,p.scale.y,0},p.rotation),blank::rotate({0,0,p.scale.z},p.rotation),{}};
         local.t=blank::sub(blank::add(pivot,p.position),blank::vector(local,pivot));
@@ -178,3 +178,4 @@ inline lowpoly::Matrices fittedPose(const blank::Pose& pose,const appearance::Ap
     return m;
 }
 }
+

@@ -4,9 +4,11 @@
 using namespace edw;
 int main(){
  using namespace edw::items;
- if(std::size(catalog)!=CatalogCount||Count!=50||CatalogCount!=53)return 1;
- for(int i=Count;i<CatalogCount;++i)if(!get(Base+i)||get(Base+i)->kind!=Kind::Material)return 22;
+ if(std::size(catalog)!=CatalogCount||Count!=50||CatalogCount!=55)return 1;
+ for(int i=Count;i<Bow-Base;++i)if(!get(Base+i)||get(Base+i)->kind!=Kind::Material)return 22;
  for(int i=0;i<Count;++i){auto r=uv(Base+i);if(r.x0<0||r.y0<0||r.x1>1||r.y1>1||r.x0>=r.x1||r.y0>=r.y1)return 2;}
+ if(get(Bow)->kind!=Kind::Weapon||get(Arrow)->kind!=Kind::Ammo)return 23;
+ if(adventure::category(Bow)!=adventure::Weapons||adventure::category(Arrow)!=adventure::Weapons)return 24;
  World w(true);auto& t=*w.terrain;adventure::Bag b;b.rpgItems.init();
  if(b.rpgItems.yen!=100||b.rpgItems.count(210)!=3)return 3;
  b.rpgItems.init();if(b.rpgItems.yen!=100)return 4;
@@ -19,6 +21,7 @@ int main(){
  PlayerVitals v;float hp=5;if(!b.rpgItems.consume(210,hp,20,v)||hp!=13||b.rpgItems.count(210)!=2)return 11;
  hp=20;if(b.rpgItems.consume(210,hp,20,v)||b.rpgItems.count(210)!=2)return 12;
  v.mana=20;if(!b.rpgItems.consume(207,hp,20,v)||v.mana!=50)return 13;
+ if(!b.rpgItems.grant(Bow)||!b.rpgItems.grant(Arrow,16)||!b.rpgItems.take(Arrow)||b.rpgItems.count(Arrow)!=15)return 25;
  b.equipShortcut(2,210);std::stringstream ss;b.save(ss);adventure::Bag copy;if(!copy.load(ss)||copy.hot!=b.hot||copy.rpgItems.worn!=b.rpgItems.worn||copy.rpgItems.stock!=b.rpgItems.stock||copy.rpgItems.yen!=100)return 14;
  adventure::HandGesture g;g.down(210);if(g.tick(.5f)!=adventure::HandEvent::None||g.tick(.5f)!=adventure::HandEvent::Consume||g.tick(1)!=adventure::HandEvent::None)return 15;
  std::stringstream legacy;legacy<<"EDW_BAG_4 2 0 0 1 3 18 21 22 23 24\n0\n1";for(int i=0;i<90;++i)legacy<<" 0";adventure::Bag old;if(!old.load(legacy)||old.rpgItems.starter)return 16;

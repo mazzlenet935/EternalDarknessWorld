@@ -151,6 +151,9 @@ bool Game::publish(std::string_view key,const std::string& payload){
 void Game::garments(const std::string& data){publish("WEAR",data);}
 void Game::outfit(const std::string& model){publish("LOOK",model);}
 void Game::hands(int right,int left){publish("HANDS",std::to_string(right)+" "+std::to_string(left));}
+void Game::shoot(float yaw,float pitch,float tension,int side,bool combat){
+    if(synced)ene::send(link->server,"SWING "+std::to_string(combat?3:4)+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(tension)+" "+std::to_string(side));
+}
 void Game::swing(float yaw,float pitch,float charge,bool spell,int side,bool peaceful){
     if(synced)ene::send(link->server,"SWING "+std::to_string(spell&&peaceful?2:int(spell))+" "+std::to_string(yaw)+" "+std::to_string(pitch)+" "+std::to_string(charge)+" "+std::to_string(side));
 }

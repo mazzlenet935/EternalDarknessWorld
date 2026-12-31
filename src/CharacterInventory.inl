@@ -11,7 +11,7 @@ auto leaf=[&](float x,float y,float w,float h){
 leaf(20,122,492,656);leaf(532,122,544,656);leaf(1096,122,556,656);
 leaf(20,20,1632,84);
 rpgText(v,"EQUIPO",52,43,5.7f,aspect,gold);
-rpgText(v,"NIVEL "+std::to_string(playerRpg.level)+" / "+playerRpg.cheng(),370,53,3.3f,aspect,jade);
+if(t.creative&&!spectator)block(485,37,438,51,"CATALOGO CREATIVO",7,-1);else rpgText(v,"NIVEL "+std::to_string(playerRpg.level)+" / "+playerRpg.cheng(),370,53,3.3f,aspect,jade);
 block(980,37,274,51,"MOCHILA",0,1,floatingBag.open);
 block(1268,37,270,51,"ESTADISTICAS",0,2);
 block(1554,37,70,51,"X",0,-1);

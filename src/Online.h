@@ -66,6 +66,7 @@ public:
     std::deque<std::pair<int,float>> hits;
     std::deque<int> defeated;
     int stage=0;
+    void shoot(float yaw,float pitch,float tension,int side,bool combat);
     void swing(float yaw,float pitch,float charge,bool spell,int side=1,bool peaceful=false);
     bool publish(std::string_view key,const std::string& payload);
     void garments(const std::string& data);

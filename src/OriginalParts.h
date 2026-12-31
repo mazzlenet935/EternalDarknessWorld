@@ -536,12 +536,17 @@ inline std::pair<float,float> innerEdges(int style,Vec c){
 }
 struct HemRange {float lo=-100,hi=100;};
 inline HemRange pattern(const Part& p,int b,Vec v){
+    if(!p.fittedSlot&&(b==15||b==21)&&(flower(p)||underwear(p)||p.style==1)){
+        float edge=30.f-std::abs(v.x)*.82f;
+        return {std::max(edge,underwear(p)&&p.style==31?24.f:19.65f),flower(p)?29.14f:underwear(p)&&p.style==31?28.4f:30.f};
+    }
     if(underwear(p)){
         if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
-        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo,hi};}
-        return {p.style==30?15.f:p.style==31?13.4f:10.5f,20};
+        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+.58f,hi+.72f};}
+        return {p.style==30?15.58f:p.style==31?13.98f:11.08f,20.65f};
     }
-    if(flower(p)&&p.fittedSlot==0)return {23.2f,100};
+    if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
+    if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:19.65f,30.f};
     if(p.fittedSlot==10){
         if(p.style==0)return flower(p)?HemRange{22.9f,26.7f}:HemRange{25.9f,100};
         if(p.style==1)return {flower(p)?17.84f:18.2f,23.1f};
@@ -549,6 +554,7 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(p.fittedSlot==14)return flower(p)?HemRange{19.18f,21.45f}:HemRange{19.25f,20.6f};
     if(p.fittedSlot==1){
+        if(!flower(p)&&!heraldic(p)&&b!=37&&b!=40)return {-100,20.05f};
         if(b==36||b==39){
             if(flower(p))return {-100,11.65f};
             if(heraldic(p))return p.name.ends_with("MUSLERAS")?HemRange{10.9f,100}:HemRange{-100,11.2f};
@@ -564,11 +570,17 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false){
     int b=t.bone;
     bool arm=b==15||b==21,fore=b==16||b==22,thigh=b==36||b==39,shin=b==37||b==40;
     switch(p.fittedSlot){
-    case 0:if(b!=4&&(flower(p)||underwear(p)||!((p.style!=1&&arm)||(p.style==2&&fore))))return false;break;
+    case 0:
+        if(b!=4&&b!=33&&b!=7&&!(arm||(!flower(p)&&!underwear(p)&&p.style==2&&fore)))return false;
+        if(arm&&(flower(p)||underwear(p)||p.style==1)){
+            // Include the socket up to the armhole, not the full upper arm.
+            if(!partial)return false;
+        }
+        break;
     case 1:
-        if(underwear(p)){if(b!=33&&!thigh)return false;}
+        if(underwear(p)){if(b!=33&&b!=4&&!thigh)return false;}
         else if(heraldic(p)||flower(p)){if(!thigh&&!(shin&&!p.name.ends_with("MUSLERAS")))return false;}
-        else if(b!=33&&!thigh&&!(p.style!=1&&shin))return false;
+        else if(b!=33&&b!=4&&!thigh&&!(p.style!=1&&shin))return false;
         break;
     case 2:return b==38||b==41||(shin&&std::all_of(t.points.begin(),t.points.end(),[&](Vec q){return anatomy::rest(b,q).y<=bootTop(p)-.18f;}));
     case 10:
@@ -1069,8 +1081,8 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 if(lowpoly::dot(normal,normal)>1.e-20f)out.push_back(f);
             }
         };
-        if(!lunar&&!armored&&!underwear(p)&&p.fittedSlot==0&&b==4&&!p.name.starts_with("VIGILIA - ")&&!p.name.starts_with("UMBRIO - ")&&(std::abs(y-20.5f)<.7f||std::abs(y-29.f)<.6f)){q.color=gold;q.channel=1;}
-        if(p.fittedSlot==1&&!forged&&!crimson(p)&&!underwear(p)&&b==33&&y>19.3f){q.color=leather;q.channel=1;}
+        bool topTrim=!lunar&&!armored&&!underwear(p)&&p.fittedSlot==0&&b==4&&!p.name.starts_with("VIGILIA - ")&&!p.name.starts_with("UMBRIO - ");
+        bool waistTrim=p.fittedSlot==1&&!forged&&!crimson(p)&&!underwear(p);
         if(!flower(p)&&!crimson(p)&&!forged&&(p.fittedSlot==10||p.fittedSlot==14)){
             if(p.fittedSlot==14||std::abs(y-(p.style==0?27.4f:20.5f))>.7f){q.color=wine;q.channel=1;}
         }
@@ -1115,6 +1127,13 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 middle=cut(std::move(middle),lower,.23f);
             }
             emitSurface(middle,p.garmentColor,0);
+        }else if(waistTrim){
+            emitSurface(band(surface,-100,19.3f),q.color,q.channel);
+            emitSurface(band(surface,19.3f,100),leather,1);
+        }else if(topTrim){
+            emitSurface(band(surface,-100,21.f),gold,1);
+            emitSurface(band(surface,21.f,28.6f),q.color,q.channel);
+            emitSurface(band(surface,28.6f,100),gold,1);
         }else emitSurface(surface,q.color,q.channel);
         if(forged){
             // Segment the fitted steel into staggered, raised overlapping lames.
@@ -1245,16 +1264,16 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     if(underwear(p)&&p.fittedSlot==1){
         // The left and right leg shells separate during a stride. Sew a
         // pelvic gusset underneath them, independent of either leg joint.
-        float bottom=std::max(14.55f,pattern(p,33,{}).lo);
+        float bottom=std::max(15.33f,pattern(p,33,{}).lo);
         for(float side:{-1.f,1.f}){
             auto patch=[&](int i,int j){
-                float t=j/6.f,x=(i-4)*(.092f+.055f*t);
-                float y=bottom+(.18f*std::abs(i-4))*(1-t)+(16.72f-bottom)*t;
-                float z=side*(.72f+.52f*t);
+                float t=j/6.f,u=(i-4)*.25f,x=u*(.60f+.42f*t);
+                float y=bottom+.14f*u*u*(1-t)+(18.1f-bottom)*t;
+                float z=side*(.78f+1.09f*std::sin(t*1.57f)-.14f*u*u);
                 return Vec{x,y,z};
             };
             for(int i=0;i<8;++i)for(int j=0;j<6;++j){
-                bool trim=!j&&p.style!=31&&p.style!=32&&p.style!=34;
+                bool trim=false;
                 size_t first=raised.part.triangles.size();
                 raised.quad(33,patch(i,j),patch(i+1,j),patch(i+1,j+1),patch(i,j+1),trim?ivory:p.garmentColor);
                 for(;first<raised.part.triangles.size();++first)raised.part.triangles[first].channel=trim;
