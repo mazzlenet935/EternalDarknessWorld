@@ -5,7 +5,7 @@
 #include <functional>
 namespace edw::adventure {
 enum Item:int {Empty=0,Pick=18,Axe,Shovel,Sword,Magic,Berries,Campfire,ItemCount=26};
-enum Category:int {All,Blocks,Food,Weapons,Tools,Equipment,Materials,Objects,Drinks,Skills,Construction};
+enum Category:int {All,Blocks,Food,Weapons,Tools,Equipment,Materials,Objects,Drinks,Skills,Construction,Projectiles};
 inline constexpr int GearBase=1000;
 inline int gearId(int slot,int variant,int color){return GearBase+slot*8192+variant*10+color;}
 inline bool gear(int id){if(id<GearBase||id>=GearBase+17*8192)return false;int v=(id-GearBase)%8192;return v/10>0&&v/10<=512&&v%10<=8;}
@@ -13,7 +13,7 @@ inline int gearSlot(int id){return (id-GearBase)/8192;}
 inline int gearVariant(int id){return (id-GearBase)%8192/10;}
 inline int gearColor(int id){return (id-GearBase)%10;}
 inline bool validItem(int id){return (id>=0&&id<ItemCount&&id!=voxel::Bedrock)||gear(id)||items::valid(id);}
-inline constexpr const char* categories[]={"TODOS","ESTRUCTURAS","COMESTIBLES","ARMAS","HERRAMIENTAS","EQUIPO","MATERIALES","OBJETOS","BEBIDAS","HABILIDADES","CONSTRUCCION"};
+inline constexpr const char* categories[]={"TODOS","ESTRUCTURAS","COMESTIBLES","ARMAS","HERRAMIENTAS","EQUIPO","MATERIALES","OBJETOS","BEBIDAS","HABILIDADES","CONSTRUCCION","PROYECTILES"};
 inline bool block(int id){return id>0&&voxel::validBlock(id)&&id!=voxel::Bedrock;}
 struct Classification {
  Category group;
@@ -30,7 +30,7 @@ inline Classification classify(int id){
     using K=items::Kind;
     switch(d->kind){
       case K::Weapon:return {Weapons,"ARCOS"};
-      case K::Ammo:return {Weapons,"MUNICION"};
+      case K::Ammo:return {Projectiles,"FLECHAS"};
       case K::Material:return {Materials,id>=items::Base+50&&id<items::Base+items::CatalogCount?"CONSTRUCCION":"RECURSOS"};
       case K::Health:return items::index(id)==11?Classification{Objects,"CURACION"}:Classification{Drinks,"VIDA"};
       case K::Chi:return {Drinks,"CHI"};
@@ -99,6 +99,15 @@ struct Bag {
  bool missing(int id)const{return tool(id)&&(missingTools&(1<<(id-Pick)));}
  int units(const voxel::Terrain& t,int id)const{if(missing(id))return 0;if(items::get(id))return rpgItems.count(id);if(!gear(id))return int(count(t,id));auto it=equipment.find(id);return it==equipment.end()?0:it->second;}
  int usable(const voxel::Terrain& t,int id)const{if(missing(id))return Empty;return items::get(id)?(rpgItems.count(id)>0&&!rpgItems.equipped(id)?id:Empty):gear(id)?(units(t,id)>0?id:Empty):heldItem(t,id);}
+ bool canDrawBow()const{return rpgItems.count(items::Bow)>0&&rpgItems.count(items::Arrow)>0;}
+ bool spendArrow(){
+    if(!canDrawBow()||!rpgItems.take(items::Arrow))return false;
+    if(!rpgItems.count(items::Arrow)){
+        for(int& slot:hot)if(slot==items::Arrow)slot=Empty;
+        for(int& slot:storage)if(slot==items::Arrow)slot=Empty;
+    }
+    return true;
+ }
  void collect(int id,int n=1){if(gear(id)&&n>0)equipment[id]=std::min(999,equipment[id]+n);}
  int item()const{return hot[selected];}
  int held(const voxel::Terrain& t)const{return usable(t,item());}

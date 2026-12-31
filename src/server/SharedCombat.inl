@@ -88,10 +88,10 @@
             if(!inventory.read(p.record.bag))return;
             auto& bag=inventory.bag;
             int hand=side<0?0:(bag.selected>=2?bag.selected:1);
-            if(bag.hot[hand]!=edw::items::Bow||bag.rpgItems.count(edw::items::Bow)<1||
-               (!p.immune&&bag.rpgItems.count(edw::items::Arrow)<1))return;
-            if(!p.immune){
-                if(!bag.rpgItems.take(edw::items::Arrow))return;
+            float height=1.4f;
+            if(!(in>>height))height=1.4f;
+            if(!(height>=.15f&&height<=2.8f)||bag.hot[hand]!=edw::items::Bow||!bag.spendArrow())return;
+            {
                 std::ostringstream saved;
                 bag.save(saved);saved<<'\n'<<inventory.food;
                 for(auto n:inventory.stock)saved<<' '<<n;
@@ -99,12 +99,13 @@
             }
             p.lastAttack=now;
             std::ostringstream packet;
-            packet<<a[0]<<' '<<a[1]<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<side*2;
+            // CAST clients add the default release height to this base.
+            packet<<a[0]<<' '<<(a[1]+height-1.4f)<<' '<<a[2]<<' '<<yaw<<' '<<pitch<<' '<<charge<<' '<<side*2;
             p.shared.publish(edw::net::features::channel("CAST"),p.session,packet.str(),now,
                 [&](const auto& data){broadcast(host,data);});
             if(magic==3&&live(p,now)){
                 prepare();
-                arrows.push_back({slot,p.session,now,edw::archery::Flight::fire({a[0],a[1],a[2]},yaw,pitch,charge)});
+                arrows.push_back({slot,p.session,now,edw::archery::Flight::fire({a[0],a[1],a[2]},yaw,pitch,charge,height)});
             }
             return;
         }

@@ -8,7 +8,7 @@ int main(){
  for(int i=Count;i<Bow-Base;++i)if(!get(Base+i)||get(Base+i)->kind!=Kind::Material)return 22;
  for(int i=0;i<Count;++i){auto r=uv(Base+i);if(r.x0<0||r.y0<0||r.x1>1||r.y1>1||r.x0>=r.x1||r.y0>=r.y1)return 2;}
  if(get(Bow)->kind!=Kind::Weapon||get(Arrow)->kind!=Kind::Ammo)return 23;
- if(adventure::category(Bow)!=adventure::Weapons||adventure::category(Arrow)!=adventure::Weapons)return 24;
+ if(adventure::category(Bow)!=adventure::Weapons||adventure::category(Arrow)!=adventure::Projectiles)return 24;
  World w(true);auto& t=*w.terrain;adventure::Bag b;b.rpgItems.init();
  if(b.rpgItems.yen!=100||b.rpgItems.count(210)!=3)return 3;
  b.rpgItems.init();if(b.rpgItems.yen!=100)return 4;

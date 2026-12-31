@@ -43,6 +43,15 @@ int main(){
     }
     {
         auto guide=archery::Flight::fire({0,5,0},0,0,1);
+        Bag archer;
+        if(!archer.rpgItems.grant(items::Bow)||archer.canDrawBow()||archer.spendArrow())return 141;
+        archer.hot[0]=items::Bow;archer.hot[1]=items::Arrow;
+        if(!archer.rpgItems.grant(items::Arrow,1)||!archer.canDrawBow()||!archer.spendArrow())return 142;
+        if(archer.hot[1]!=Empty||archer.hot[0]!=items::Bow||archer.spendArrow())return 143;
+        for(float h:{.92f,1.38f,1.62f}){
+            auto aimed=archery::Flight::fire({0,5,0},.75f,.3f,1,h);
+            if(std::abs(aimed.start.y-(5+h))>.0001f||std::abs(aimed.direction().y+std::sin(.3f))>.0001f)return 144;
+        }
         auto shot=guide;
         auto weak=archery::Flight::fire({0,5,0},0,0,.2f);
         if(weak.velocity.z>=shot.velocity.z||weak.damage()>=shot.damage())return 136;

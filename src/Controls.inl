@@ -8,11 +8,11 @@ static Binding list[]={
  {'R',"BLOQUEAR / GIRAR PLANO"},{'K',"MEDITAR"},{'H',"CONSUMIR"},{'E',"INTERACTUAR"},{'U',"SOLTAR OBJETO"},
  {'I',"INVENTARIO"},{'T',"CAMBIAR HERRAMIENTA"},{VK_PRIOR,"SIGUIENTE RANURA"},{VK_NEXT,"RANURA ANTERIOR"},
  {'M',"MAPA"},{VK_F5,"CAMARA"},{zoomIn,"ACERCAR"},{zoomOut,"ALEJAR"},{VK_F1,"MOSTRAR HUD"},
- {VK_LMENU,"MENU RADIAL"},{VK_RMENU,"LIBERAR CURSOR"},{'J',"SASTRERIA"},{'Q',"COLOCAR"},{VK_DELETE,"RETIRAR / BORRAR"},
+ {VK_RMENU,"LIBERAR CURSOR"},{'J',"SASTRERIA"},{'Q',"COLOCAR"},{VK_DELETE,"RETIRAR / BORRAR"},
  {VK_INSERT,"EDITOR DE PERSONAJE"},{VK_F11,"BIBLIOTECA"},{VK_RETURN,"CHAT"},{VK_F2,"CONEXION"},
  {'1',"RANURA 1"},{'2',"RANURA 2"},{'3',"RANURA 3"},{'4',"RANURA 4"},{'5',"RANURA 5"},
  {'6',"RANURA 6"},{'7',"RANURA 7"},{'8',"RANURA 8"},{'9',"RANURA 9"},
- {VK_F3,"DEPURACION"},{VK_ESCAPE,"PAUSA"},{'P',"CAMPAMENTO"},{'V',"CONSTRUCCION"},
+ {VK_F3,"DEPURACION"},{VK_ESCAPE,"PAUSA"},{'P',"CAMPAMENTO"},{'V',"MENU RADIAL"},
  {VK_F4,"SALIR DE CONSTRUCCION"},{'Z',"DESHACER CON CTRL"},{'Y',"REHACER CON CTRL"},
  {VK_OEM_PLUS,"AUMENTAR PRECISION"},{VK_OEM_MINUS,"REDUCIR PRECISION"}
 };
@@ -42,7 +42,7 @@ static std::string label(int action){auto b=findAction(action);return name(b?b->
 static void defaults(){for(auto& b:list)b.key=b.action;}
 static auto path(){return renderOptionsFile.parent_path()/L"controls.edw";}
 static void save()try{
- std::ostringstream out;out<<"EDW_CONTROLS_1\n";
+ std::ostringstream out;out<<"EDW_CONTROLS_2\n";
  for(auto& b:list)out<<b.action<<' '<<b.key<<'\n';
  std::filesystem::create_directories(path().parent_path());accounts::replace(path(),out.str());writeError=false;
 }catch(...){writeError=true;}
@@ -50,12 +50,20 @@ static bool valid(int key){return key>0&&key<=zoomOut&&key!=255&&key!=VK_LWIN&&k
 static void load()try{
  std::ifstream in(path());std::string tag;
  if(!in){save();return;}
- if(!(in>>tag)||tag!="EDW_CONTROLS_1")return;
+ if(!(in>>tag)||(tag!="EDW_CONTROLS_1"&&tag!="EDW_CONTROLS_2"))return;
  bool used[258]{};
+ int oldRadial=VK_LMENU;
  for(auto& b:list){
     int a,k;
+    if(tag=="EDW_CONTROLS_1"&&b.action==VK_RMENU){
+        if(!(in>>a>>oldRadial)||a!=VK_LMENU||!valid(oldRadial)){defaults();return;}
+    }
     if(!(in>>a>>k)||a!=b.action||!valid(k)||used[k]){defaults();return;}
     b.key=k;used[k]=true;
+ }
+ if(tag=="EDW_CONTROLS_1"){
+    if(oldRadial!=VK_LMENU&&!used[oldRadial])findAction('V')->key=oldRadial;
+    in.close();save();
  }
 }catch(...){defaults();}
 static void draw(std::vector<Vertex>& v,float aspect){

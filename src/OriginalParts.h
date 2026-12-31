@@ -1262,28 +1262,10 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
     if(underwear(p)&&p.fittedSlot==1){
-        // The left and right leg shells separate during a stride. Sew a
-        // pelvic gusset underneath them, independent of either leg joint.
-        // Keep the center seam below the leg split even on high-cut styles.
-        constexpr float bottom=15.20f;
-        for(float side:{-1.f,1.f}){
-            auto patch=[&](int i,int j){
-                float t=j/6.f,u=(i-4)*.25f,x=u*(.60f+.42f*t);
-                float y=bottom+.14f*u*u*(1-t)+(18.1f-bottom)*t;
-                float z=side*(.78f+1.09f*std::sin(t*1.57f)-.14f*u*u);
-                return Vec{x,y,z};
-            };
-            for(int i=0;i<8;++i)for(int j=0;j<6;++j){
-                bool trim=false;
-                size_t first=raised.part.triangles.size();
-                raised.quad(33,patch(i,j),patch(i+1,j),patch(i+1,j+1),patch(i,j+1),trim?ivory:p.garmentColor);
-                for(;first<raised.part.triangles.size();++first)raised.part.triangles[first].channel=trim;
-                if(!j&&side<0){
-                    Vec a=patch(i,0),d=patch(i+1,0);
-                    raised.quad(33,a,d,{d.x,d.y,-d.z},{a.x,a.y,-a.z},p.garmentColor);
-                }
-            }
-        }
+        // Close only the central slit inside the leg shells. Never overlay
+        // the exterior fabric with a second front/back panel.
+        raised.quad(33,{-.18f,15.2f,0},{.18f,15.2f,0},
+                       {.24f,16.8f,0},{-.24f,16.8f,0},p.garmentColor);
     }
     if(p.fittedSlot==1&&!armored&&!underwear(p)){auto shape=skirtShape(body,under);beltLoops(raised,shape.wx-.16f,shape.wz-.16f,19.65f,p.garmentColor);}
     for(auto& [k,e]:edges)addHem(e);

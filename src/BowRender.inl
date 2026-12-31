@@ -30,14 +30,15 @@ static void drawBow(std::vector<Vertex>& v,Vec grip,float yaw,float tension,bool
     }
     if(aiming)drawArrow(v,blank::add(nock,blank::mul(f,.68f)),f);
 }
-static void drawFlights(std::vector<Vertex>& v,const World& w,float yaw,float pitch){
+static void drawFlights(std::vector<Vertex>& v,const World& w,float yaw,float pitch,float height,bool firstPerson){
     if(bowDraw.hand){
-        auto guide=archery::Flight::fire(w.player,yaw,pitch,bowDraw.tension());
+        auto guide=archery::Flight::fire(w.player,yaw,pitch,bowDraw.tension(),height);
         Vec prev=guide.start;
         for(int i=1;i<=840&&guide.active;++i){
             guide.step(*w.terrain);
             if(i%4==0||!guide.active){
-                shaft(v,prev,guide.position,.012f,{.69f,.26f,1.f});prev=guide.position;
+                float radius=firstPerson?std::min(.012f,.002f*guide.age*std::hypot(guide.velocity.x,guide.velocity.y,guide.velocity.z)):.012f;
+                shaft(v,prev,guide.position,radius,{.69f,.26f,1.f});prev=guide.position;
             }
         }
     }

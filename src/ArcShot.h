@@ -12,9 +12,9 @@ struct Flight {
     float age=0,charge=0;
     bool active=true,harmful=false;
     static constexpr float stepTime=1.f/120;
-    static Flight fire(Vec player,float yaw,float pitch,float tension){
+    static Flight fire(Vec player,float yaw,float pitch,float tension,float height=1.4f){
         Flight a;
-        a.start=a.position={player.x,player.y+1.4f,player.z};
+        a.start=a.position={player.x,player.y+height,player.z};
         a.charge=std::clamp(tension,0.f,1.f);
         float speed=5.f+27.f*a.charge;
         a.velocity={std::sin(yaw)*std::cos(pitch)*speed,-std::sin(pitch)*speed,std::cos(yaw)*std::cos(pitch)*speed};
