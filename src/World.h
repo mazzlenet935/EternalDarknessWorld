@@ -116,6 +116,7 @@ struct World {
         return false;
     }
     bool blocked(float x,float z) const {
+        if(terrain&&terrain->smooth)return std::hypot(x,z)>=surfaceworld::Terrain::radius-.34f||(!flying&&collides(x,player.y,z));
         if(terrain)return x<voxel::Min+.34f||x>=voxel::Max-.34f||z<voxel::Min+.34f||z>=voxel::Max-.34f||(!flying&&collides(x,player.y,z));
         if(std::abs(x)>39 || std::abs(z)>39) return true;
         for(auto& b:obstacles)
@@ -267,7 +268,7 @@ struct World {
                     player.y+=increment;
                 }
                 if(!stopped)grounded=vy<=0&&collides(player.x,player.y-.025f,player.z);
-                if(player.y<voxel::Bottom){player={.5f,5.f,.5f};resetJump();}
+                if(player.y<(terrain->smooth?surfaceworld::Terrain::bottom:float(voxel::Bottom))){player={.5f,5.f,.5f};resetJump();}
             }
         }else{
         player.y+=vy*dt-.5f*Gravity*dt*dt;vy-=Gravity*dt;

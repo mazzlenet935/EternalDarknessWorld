@@ -24,5 +24,15 @@ int main(){
     World next(true,true);if(!next.terrain->load(ss)||next.terrain->surfaceField.brushes.size()!=2||next.terrain->surfaceField.solid({0,4,0}))return 13;
     commands::smoothCommands=true;auto names=commands::commandNames();
     if(std::find(names.begin(),names.end(),"/terrain")==names.end()||std::find(names.begin(),names.end(),"/set")!=names.end())return 14;
-    std::cout<<"Flat plane, smooth excavation, cave, density collision, cached mesh and migration format passed\n";
+    using Surface=surfaceworld::Terrain;
+    static_assert(Surface::radius==2052.f);
+    if(!Surface::inBounds({2000,0,0})||Surface::inBounds({1600,0,1600}))return 15;
+    float hill=Surface::height(560,0);
+    if(hill>=0||world.blocked(55,0)||!f.solid({560,hill-.1f,0}))return 16;
+    if(!f.carve({560,hill,0},-1.25f)||!f.solid({560,hill+.95f,0}))return 17;
+    if(std::abs(f.floorBelow(560,hill+3,0)-hill-1.25f)>.04f||f.mesh(140,0).empty())return 18;
+    std::stringstream edits;Surface restored;
+    if(!f.save(edits)||!restored.load(edits)||!restored.solid({560,hill+.95f,0}))return 19;
+    if(!restored.carve({560,hill+1,0},1.25f)||restored.solid({560,hill+.95f,0}))return 20;
+    std::cout<<"Planet bounds, excavation, fill, mesh, collision and save replay passed\n";
 }

@@ -88,6 +88,9 @@ int main(){
     features::forget(newcomer,4);
     CHECK(newcomer.equipment.empty()&&newcomer.health.empty());
     WorldJournal<TerrainEdit> history,copy;
+    TerrainEdit::Value fill{525,-70,20,-1.25f},decoded{};
+    CHECK(TerrainEdit::decode(TerrainEdit::encode(fill),decoded)&&decoded==fill);
+    fill[3]=-4;CHECK(!TerrainEdit::valid(fill));
     TerrainEdit::Value edit{2,4,5,1};
     CHECK(!history.commit(edit,[]{return false;})&&history.entries().empty());
     CHECK(history.commit(edit,[]{return true;}));

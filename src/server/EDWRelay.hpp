@@ -219,8 +219,22 @@ public:
             p.spoke=millis();broadcast(h,"CHAT "+std::to_string(s.id)+" "+msg.substr(5));log(p.record.name+" > "+msg.substr(5));
         }else if(msg.starts_with(edw::net::TerrainEdit::prefix)){
             edw::net::TerrainEdit::Value b{};
-            if(p.seen&&edw::net::TerrainEdit::decode(msg,b)&&
-                (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+b[3]))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
+            auto clearFill=[&](){
+                if(b[3]>0)return true;
+                auto blocked=[&](float x,float y,float z){
+                    return std::hypot(x-b[0],std::clamp(b[1],y,y+1.8f)-b[1],z-b[2])<.42f-b[3];
+                };
+                for(auto& other:players)if(other.session&&other.seen){
+                    auto& q=other.record.pos;if(blocked(q[0],q[1],q[2]))return false;
+                }
+                prepare();
+                for(auto& m:arena->terrain->mobs)if(m.hp>0&&blocked(m.x,m.y,m.z))return false;
+                for(auto& box:arena->terrain->dynamicBoxes)
+                    if(edw::voxel::intersects(box,b[0],b[1]+b[3],b[2],-b[3],-2*b[3]))return false;
+                return true;
+            };
+            if(p.seen&&edw::net::TerrainEdit::decode(msg,b)&&clearFill()&&
+                (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+std::abs(b[3])))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
             else send(e.peer,"DIG REJECTED");
         }else if(msg.starts_with("CMD /")&&msg.size()<=184&&clean(msg.substr(4))){
             if(p.record.admin)send(e.peer,msg);else send(e.peer,"SYS Solo administradores");

@@ -6,7 +6,7 @@ Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); Sampl
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=v.ui>0.5?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/75); return o;}
+o.c=v.ui>0.5?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.

@@ -9,7 +9,7 @@ struct Unit {
     float x=0,y=0,z=0;
     std::string owner;
     voxel::DynamicBox box()const{return {x,y,z,kind?.65f:2.f,kind?1.9f:.94f,kind?.56f:1.18f,0};}
-    bool valid()const{return kind>=0&&kind<3&&std::abs(x)<=47&&std::abs(z)<=47&&y>=-97&&y<=6;}
+    bool valid()const{return kind>=0&&kind<3&&std::hypot(x,z)<=surfaceworld::Terrain::radius-1.2f&&y>=surfaceworld::Terrain::bottom+3&&y<=320;}
     bool overlaps(const Unit& other)const{
         auto a=box(),b=other.box();
         return std::abs(x-b.x)<(a.w+b.w)*.5f&&std::abs(z-b.z)<(a.d+b.d)*.5f&&y+a.h>b.y&&b.y+b.h>y;

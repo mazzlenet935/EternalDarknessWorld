@@ -227,7 +227,7 @@ inline bool saveActors(std::ostream& o,const voxel::Terrain& t,const status::Sta
 }
 inline bool loadActors(std::istream& i,voxel::Terrain& t,status::State& player){
  std::string tag;size_t count;status::State p;if(!(i>>tag>>count)||tag!="EDW_ACTORS_1"||count>256||!p.load(i))return false;
- std::vector<voxel::Mob> mobs;for(size_t k=0;k<count;++k){voxel::Mob m{};int kind;if(!(i>>m.x>>m.y>>m.z>>m.phase>>m.hp>>kind>>m.yaw>>m.attack>>m.respawn>>m.angry)||!std::isfinite(m.x)||!std::isfinite(m.y)||!std::isfinite(m.z)||!std::isfinite(m.phase)||!std::isfinite(m.hp)||!std::isfinite(m.yaw)||!std::isfinite(m.attack)||!std::isfinite(m.respawn)||m.x<voxel::Min||m.x>=voxel::Max||m.z<voxel::Min||m.z>=voxel::Max||m.y<voxel::Bottom||m.y>voxel::Top||m.hp<0||m.hp>10000||m.attack<0||m.respawn<0||m.respawn>21||(kind!=0&&kind!=3)||!m.profile.load(i)||!m.statuses.load(i))return false;m.kind=uint8_t(kind);m.hp=std::min(m.hp,m.profile.stats().healthMax);mobs.push_back(m);}
+ std::vector<voxel::Mob> mobs;for(size_t k=0;k<count;++k){voxel::Mob m{};int kind;if(!(i>>m.x>>m.y>>m.z>>m.phase>>m.hp>>kind>>m.yaw>>m.attack>>m.respawn>>m.angry)||!std::isfinite(m.x)||!std::isfinite(m.y)||!std::isfinite(m.z)||!std::isfinite(m.phase)||!std::isfinite(m.hp)||!std::isfinite(m.yaw)||!std::isfinite(m.attack)||!std::isfinite(m.respawn)||!surfaceworld::Terrain::inBounds({m.x,m.y,m.z})||m.y<surfaceworld::Terrain::bottom||m.y>voxel::Top||m.hp<0||m.hp>10000||m.attack<0||m.respawn<0||m.respawn>21||(kind!=0&&kind!=3)||!m.profile.load(i)||!m.statuses.load(i))return false;m.kind=uint8_t(kind);m.hp=std::min(m.hp,m.profile.stats().healthMax);mobs.push_back(m);}
  t.mobs=std::move(mobs);player=p;return true;
 }
 inline bool clearAt(const voxel::Terrain& t,float x,float y,float z){
@@ -246,7 +246,7 @@ inline void updateMobs(voxel::Terrain& t,Vec player,float dt,bool immune=false,f
    if(t.smooth){float floor=t.floorBelow(m.x,m.y+.15f,m.z);if(floor<m.y)m.y=std::max(floor,m.y-5.f*dt);}
    float oldX=m.x,oldZ=m.z; m.yaw=angle;
    for(float turn:{0.f,.9f,-.9f,1.8f,-1.8f}){float nx=m.x+std::sin(angle+turn)*dt*speed,nz=m.z+std::cos(angle+turn)*dt*speed;
-      if(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1)continue;float y=t.floorBelow(nx,m.y+.6f,nz);
+      if(t.smooth?std::hypot(nx,nz)>=surfaceworld::Terrain::radius-1:(nx<voxel::Min+1||nx>voxel::Max-1||nz<voxel::Min+1||nz>voxel::Max-1))continue;float y=t.floorBelow(nx,m.y+.6f,nz);
       if(std::abs(y-m.y)<=1.01f&&clearAt(t,nx,y,nz)){m.x=nx;m.y=y;m.z=nz;break;}}
    float distMoved=std::hypot(m.x-oldX,m.z-oldZ);m.gait+=distMoved/(chase?1.05f:.7f);m.motion+=(std::clamp(distMoved/(dt*std::max(.01f,speed)),0.f,1.f)*(speed>0)-m.motion)*std::min(1.f,dt*9);m.run+=(float(chase)-m.run)*std::min(1.f,dt*6);
  }
@@ -258,7 +258,7 @@ inline bool dropSelected(voxel::Terrain& t,std::vector<Drop>& drops,int id,Vec p
  p.y+=.65f;
  for(int i=0;i<10;++i){
     p.x+=std::sin(yaw)*.19f;p.z+=std::cos(yaw)*.19f;
-    if(p.x<voxel::Min+.2f||p.x>voxel::Max-.2f||p.z<voxel::Min+.2f||p.z>voxel::Max-.2f||t.solidAt(p.x,p.y,p.z))return false;
+    if((!t.smooth&&(p.x<voxel::Min+.2f||p.x>voxel::Max-.2f||p.z<voxel::Min+.2f||p.z>voxel::Max-.2f))||t.solidAt(p.x,p.y,p.z))return false;
  }
  if(block(id)){n=t.creative?voxel::Units:std::min<int64_t>(voxel::Units,t.stock[id]);if(n<=0)return false;if(!t.creative)t.stock[id]-=n;}
  else if(id==Berries){if(!t.creative&&t.food<=0)return false;if(!t.creative)--t.food;}
@@ -281,10 +281,10 @@ inline void updateDrops(voxel::Terrain& t,std::vector<Drop>& drops,Vec player,fl
     float h=dt/steps;
     d.vy-=9.81f*h;float y=d.p.y+d.vy*h;
     float x=d.p.x+d.vx*h,z=d.p.z+d.vz*h;
-    if(t.solidAt(x,d.p.y,z)||std::abs(x)>47.8f||std::abs(z)>47.8f)d.vx=d.vz=0;
+    if(t.solidAt(x,d.p.y,z)||(!t.smooth&&(std::abs(x)>47.8f||std::abs(z)>47.8f)))d.vx=d.vz=0;
     else{d.p.x=x;d.p.z=z;}
     if(t.solidAt(d.p.x,y-.1f,d.p.z)){d.vy=0;d.vx*=.89f;d.vz*=.89f;}else d.p.y=y;}
-    if(d.p.y<voxel::Bottom)d.age=301;
+    if(d.p.y<(t.smooth?surfaceworld::Terrain::bottom:float(voxel::Bottom)))d.age=301;
  }
  for(auto it=drops.begin();it!=drops.end();){auto& d=*it;if(d.lifted){++it;continue;}if(!classify(d.id).transferable()){it=drops.erase(it);continue;}
     if(d.age>1.f&&std::hypot(d.p.x-player.x,d.p.z-player.z)<1.35f&&std::abs(d.p.y-player.y)<1.8f){

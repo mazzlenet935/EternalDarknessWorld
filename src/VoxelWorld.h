@@ -98,7 +98,7 @@ public:
  bool occupied(I p,I m)const{if(!solid(get(p)))return false;auto it=matter.find(p);return it==matter.end()||it->second.test(idx(m.x,m.y,m.z));}
  bool solidAt(float x,float y,float z)const{if(staticSolidAt(x,y,z))return true;for(auto& b:dynamicBoxes)if(intersects(b,x,y,z,.001f,.001f))return true;return false;}
  bool staticSolidAt(float x,float y,float z)const{
-    if(smooth)return !surfaceworld::Terrain::inBounds({x,y,z})||y<Bottom||surfaceField.solid({x,y,z});
+    if(smooth)return !surfaceworld::Terrain::inBounds({x,y,z})||y<surfaceworld::Terrain::bottom||surfaceField.solid({x,y,z});
     I p{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};if(!inside(p))return p.y<Bottom||p.x<Min||p.x>=Max||p.z<Min||p.z>=Max;
     auto micro=[&](float v,int a){return std::clamp(int((v-a)*16),0,15);};return occupied(p,{micro(x,p.x),micro(y,p.y),micro(z,p.z)});
  }
@@ -130,7 +130,12 @@ public:
     food=3;stock.fill(0);stock[Grass]=stock[Stone]=8*Units;stock[Water]=2*Units;stock[Lava]=stock[Acid]=Units;
  }
  Block topBlock(int x,int z)const{
-    if(smooth)return surfaceField.floorBelow(float(x)+.5f,Top,float(z)+.5f)>4.75f?Grass:Dirt;
+    if(smooth){
+        float u=x+.5f,v=z+.5f;
+        if(!surfaceworld::Terrain::inBounds({u,0,v}))return Air;
+        float depth=surfaceworld::Terrain::height(u,v)-surfaceField.floorBelow(u,Top,v);
+        return depth>2?Stone:depth>.25f?Dirt:Grass;
+    }
     for(int cy=floorDiv(Top);cy>=floorDiv(Bottom);--cy){auto it=chunks.find({floorDiv(x),cy,floorDiv(z)});if(it==chunks.end()||!it->second.count)continue;for(int y=15;y>=0;--y){auto b=Block(it->second.cells[idx(local(x),y,local(z))]);if(b!=Air)return b;}}return Air;
  }
  float floorBelow(float x,float y,float z)const{
@@ -466,3 +471,4 @@ public:
  }
 };
 }
+
