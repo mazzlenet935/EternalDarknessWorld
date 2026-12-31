@@ -263,7 +263,7 @@ public:
             add(Items,adventure::name(i),cls.label(),cls.transferable()?"BASE":"INTRANSFERIBLE",{},false,Preview::Item,0,size_t(i));
         }
         for(int i=0;i<building::Count;++i){
-            auto type=i<=building::Floor?"BASES":i<=building::Frame?"MUROS Y MARCOS":"TECHOS Y ESCALERAS";
+            auto type=i<=building::Floor?"BASES":(i<=building::Frame||i==building::Trim)?"MUROS Y MARCOS":"TECHOS Y ESCALERAS";
             add(WorldAssets,building::recipes[i].name,adventure::Classification{adventure::Construction,type}.label(),"PLANO",{},false,Preview::None,10,i);
         }
         const char* fixtures[]={"MESA DE SASTRERIA","MANIQUI HOMBRE","MANIQUI MUJER"};

@@ -1,7 +1,7 @@
 #pragma once
 namespace edw::render {
 inline constexpr const char* shader=R"(
-cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; };
+cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; float4 reliefParams; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
@@ -29,31 +29,68 @@ float3 swatch(uint code){
 }
 // RGB/roughness, DirectX normal XY/AO/metal, emission/transmission.
 Texture2DArray surfaces : register(t2);
+Texture2DArray detailMap : register(t3);
 SamplerState repeatUV : register(s1);
 static const int clothMap[134] = {-1,41,44,27,129,130,69,39,42,40,30,131,31,15,46,38,70,71,72,73,74,45,75,76,77,78,28,132,33,32,79,50,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,34,35,36,47,48,49,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,43,37,29};
 static const int stockMap[16] = {16,134,133,15,137,138,1,11,18,23,21,25,22,136,135,20};
 static const int blockMap[26] = {-1,3,0,1,16,2,4,18,36,51,10,15,7,8,5,53,15,15,-1,-1,-1,-1,-1,-1,-1,57};
 float3 finishSurface(int layer,float2 uv,float3 tint,float3 world,float paintMix){
     float2 gx=ddx(uv),gy=ddy(uv);
+    float3 px=ddx(world),py=ddy(world);
+    float det=gx.x*gy.y-gy.x*gx.y;
+    float3 T=(px*gy.y-py*gx.y)*sign(det),B=(py*gx.x-px*gy.x)*sign(det);
+    T*=rsqrt(max(dot(T,T),1e-20)); B*=rsqrt(max(dot(B,B),1e-20));
+    float3 N=cross(T,B);N*=rsqrt(max(dot(N,N),1e-16));
+    float3 view=eye.xyz-world;view*=rsqrt(max(dot(view,view),1e-12));
+    if(dot(view,N)<0)N=-N;
+    float3 lamp=solar.w>.5?solar.xyz:float3(-.46,.78,.42);
+    float3 viewTS=solar.w>.5?float3(dot(T,view),dot(B,view),abs(dot(N,view))):float3(0,0,1);
+    float3 L=float3(dot(T,lamp),dot(B,lamp),solar.w>.5?dot(N,lamp):.65);
+    float footprint=max(length(gx),length(gy));
+    float nearWeight=eye.w>1.5?1-smoothstep(.0018,.0046,footprint):0;
+    float amount=reliefParams.y*(layer==134?.38:1.0)*nearWeight*smoothstep(.09,.36,viewTS.z);
+    // Keep the zero plane at half height, then refine the first intersection.
+    [branch] if(solar.w>.5 && amount>.0001 && layer!=36 && abs(det)>1e-12){
+        float2 ray=viewTS.xy*(amount/max(.28,viewTS.z));
+        int steps=6+(int)(6*(1-saturate(viewTS.z)));
+        float2 offset=ray/steps;
+        float2 cursor=uv+.5*ray;
+        float prev=1-detailMap.SampleLevel(repeatUV,float3(cursor,layer),0).a;
+        [loop] for(int k=1;k<=steps;++k){
+            cursor-=offset;
+            float gap=1-(float)k/steps-detailMap.SampleLevel(repeatUV,float3(cursor,layer),0).a;
+            if(gap<=0){cursor+=offset*saturate(-gap/max(prev-gap,.00001));break;}
+            prev=gap;
+        }
+        uv=cursor;
+    }
     float4 base=surfaces.SampleGrad(repeatUV,float3(uv,layer*3),gx,gy);
     float4 packedN=surfaces.SampleGrad(repeatUV,float3(uv,layer*3+1),gx,gy);
     float4 glow=surfaces.SampleGrad(repeatUV,float3(uv,layer*3+2),gx,gy);
     float2 slope=packedN.xy*2-1;
-    float3 normalTS=float3(slope,sqrt(saturate(1-dot(slope,slope))));
-    // Project the light into the UV frame so rotated surfaces keep their relief.
-    float3 px=ddx(world),py=ddy(world);
-    float orientation=sign(gx.x*gy.y-gy.x*gx.y);
-    float3 tangent=(px*gy.y-py*gx.y)*orientation;
-    float3 bitangent=(py*gx.x-px*gy.x)*orientation;
-    tangent*=rsqrt(max(dot(tangent,tangent),1e-16));
-    bitangent*=rsqrt(max(dot(bitangent,bitangent),1e-16));
-    float3 lamp=solar.w>.5 ? solar.xyz : float3(-.46,.78,.42);
-    float3 lightTS=normalize(float3(dot(tangent,lamp),dot(bitangent,lamp),.57));
-    float relief=clamp(1+dot(normalTS-float3(0,0,1),lightTS)*1.35,.32,1.7);
-    float gloss=1-base.a;
-    float highlight=pow(saturate(dot(normalTS,normalize(lightTS+float3(0,0,1)))),8+60*gloss);
+    float ao=pow(saturate(packedN.b),1.4);
+    [branch] if(nearWeight>0){
+        float4 fine=detailMap.SampleGrad(repeatUV,float3(uv,layer),gx,gy);
+        base.rgb=lerp(base.rgb,fine.rgb,nearWeight);
+        float du=detailMap.SampleGrad(repeatUV,float3(uv+float2(.0009765625,0),layer),gx,gy).a;
+        float dv=detailMap.SampleGrad(repeatUV,float3(uv+float2(0,.0009765625),layer),gx,gy).a;
+        slope+=nearWeight*(fine.a-float2(du,dv))*1.15;
+        ao*=1-.28*nearWeight*saturate(1-2*fine.a);
+    }
+    float3 n=normalize(float3(slope*reliefParams.x,max(.18,sqrt(saturate(1-dot(slope,slope))))));
+    float3 H=L+viewTS;H*=rsqrt(max(dot(H,H),1e-10));
+    float nl=saturate(dot(n,L)),nv=max(.08,saturate(dot(n,viewTS))),nh=saturate(dot(n,H));
+    float rough=clamp(base.a,.22,1),a2=rough*rough*rough*rough;
+    float denom=1+nh*nh*(a2-1);
+    float D=a2/(3.141593*denom*denom);
+    float k=(rough+1)*(rough+1)*.125;
+    float visibility=.25/((nv*(1-k)+k)*(nl*(1-k)+k));
+    float3 F0=lerp(float3(.04,.04,.04),base.rgb,packedN.a);
+    float3 F=F0+(1-F0)*pow(1-saturate(dot(H,viewTS)),5);
+    float direct=solar.w>.5?smoothstep(-.08,.2,solar.y):1;
     float3 paint=lerp(tint*(.38+base.rgb*1.22),base.rgb*(.5+dot(tint,float3(.25,.47,.13))),paintMix);
-    return paint*relief*packedN.b+gloss*(.14+.65*packedN.a+.18*glow.a)*highlight+glow.rgb;
+    float shade=1+direct*(.76*(nl-saturate(L.z))+.18*(saturate(L.z)-.5));
+    return ao*(paint*clamp(shade,.36,1.65)+min(.65,D*F*visibility*nl)*direct)+glow.rgb;
 }
 )"
 R"(float daylight(){return smoothstep(-.14,.26,solar.y);}
@@ -147,13 +184,22 @@ float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(eye.w>.5 && sid>=0){
+  if(codeMat==1221){
+    float2 xy=p.fabric*2-1;
+    float r=length(xy),a=atan2(xy.y,xy.x+.000001);
+    float radius=length(xy-float2(.085,-.048))+.013*sin(a*5+r*7)+.008*sin(a*9);
+    float phase=radius*11+.19*sin(radius*18);
+    float rings=(1-smoothstep(.08,.49,fwidth(phase)))*pow(.5+.5*cos(6.283185*phase),5);
+    float split=(1-smoothstep(.001,.014,abs(xy.y+.31*xy.x+.007*sin(xy.x*24))))*smoothstep(.45,.9,xy.x);
+    color*=1.13-.22*rings-.32*split-.16*smoothstep(.92,1.03,r)+.045*sin(phase*3.14);
+  }else if(eye.w>.5 && sid>=0){
     color=finishSurface(sid,p.fabric,p.c,p.world,codeMat>=1200 ? .51 : (sid>=69 || codeMat>=1032 ? .87 : .25));
   }else if(p.mat>=1200 && p.mat<1216){
     int k=(int)p.mat-1200;
     float2 uv=p.fabric;
     float fade=1-smoothstep(.008,.05,max(length(ddx(uv)),length(ddy(uv))));
     float n=pixelNoise(floor(uv*86))-.5;
+    if(k==1)uv=uv.yx;
     float a=uv.x+.009*sin(uv.y*13+uv.x*7)+.004*sin(uv.y*27);
     float tone=.05*n;
     if(k<=3||k==13||k==14){

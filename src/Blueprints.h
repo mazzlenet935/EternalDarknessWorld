@@ -5,11 +5,11 @@
 #include "ItemArchitecture.h"
 namespace edw::building {
 using voxel::DynamicBox;using surfaceworld::Point;
-enum Type {Foundation,Floor,Wall,DoorFrame,WindowFrame,Frame,Roof,Stairs,Count,Table=Count,ManA,ManB,PlanCount};
+enum Type {Foundation,Floor,Wall,DoorFrame,WindowFrame,Frame,Roof,Stairs,Trim,Count,Table=Count,ManA,ManB,PlanCount};
 struct Recipe{const char* name;int wood,stone,fiber;};
 inline constexpr Recipe legacyRecipes[]={{"BASE",4,6,2},{"PISO",5,0,1},{"PARED",5,0,2},{"MARCO PUERTA",4,0,2},{"MARCO VENTANA",4,0,2},{"MARCO",3,0,1},{"TECHO",6,0,2},{"ESCALERA",6,0,2}};
 inline constexpr float module=3.f,wallHeight=2.7f,wallDepth=.26f;
-inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2},{"MESA DE SASTRERIA",6,0,3},{"MANIQUI HOMBRE",4,0,2},{"MANIQUI MUJER",4,0,2}};
+inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2},{"TABLA DE REMATE",1,0,0},{"MESA DE SASTRERIA",6,0,3},{"MANIQUI HOMBRE",4,0,2},{"MANIQUI MUJER",4,0,2}};
 enum Shape{Log,Rock,Plank,Lashing};
 struct Part{int material;Shape shape;Point a,b;float radius,depth;};
 inline constexpr int surfaceId(Shape s){return craft::first+(s==Log?0:s==Plank?1:s==Rock?6:11);}
@@ -37,6 +37,8 @@ inline const std::vector<Part>& templateParts(int type){
                     else plank({-1.5f,y,0},{1.5f,y,0},.1125f,.13f);
                 }
                 for(float x:{-1.33f,1.33f})tie({x,2.44f,-.145f},{x,2.68f,-.145f});
+            }else if(t==Trim){
+                plank({0,0,0},{0,wallHeight,0},.16f,.04f);
             }else if(t==Stairs){
                 for(float x:{-.48f,.48f})log({x,.03f,-1.48f},{x,2.60f,1.48f},.10f);
                 for(int i=0;i<12;++i)plank({-.62f,(i+1)*.225f-.065f,-1.375f+i*.25f},{.62f,(i+1)*.225f-.065f,-1.375f+i*.25f},.125f,.065f);
@@ -62,6 +64,7 @@ struct Plan{
         auto beam=[&](float x,float y,float h){add(x,y,0,.16f,h,.18f);};
         if(!legacy){
             switch(type){
+                case Trim:add(0,0,0,.08f,wallHeight,.32f);break;
                 case Table:add(0,0,0,2,.94f,1.18f);break;
                 case ManA:case ManB:add(0,0,0,.65f,1.9f,.56f);break;
                 case Foundation:add(0,0,0,3,.35f,3);break;
@@ -128,9 +131,22 @@ struct Site{
     static void fit(Plan& p,const voxel::Terrain& t){
         if(deck(p))p.p.y=ground(p,t)+.025f;
     }
+    static bool fitsTrim(const Plan& trim,const Plan& wall){
+        if(trim.type!=Trim||wall.legacy||!vertical(wall.type)||trim.rotation%2!=wall.rotation%2)return false;
+        return distance(trim.p,wall.transform({1.54f,0,0}))<.015f||distance(trim.p,wall.transform({-1.54f,0,0}))<.015f;
+    }
+    bool trimSupported(const Plan& p,bool finished)const{
+        for(auto& wall:plans)if(fitsTrim(p,wall)&&(!finished||wall.complete()))return true;
+        return false;
+    }
+    bool hasTrim(const Plan& wall)const{
+        for(auto& trim:plans)if(fitsTrim(trim,wall))return true;
+        return false;
+    }
     bool valid(const Plan& p,const voxel::Terrain& t,Point player,float h)const{
         if(p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340||plans.size()>=maxPlans)return false;
-        bool supported=false;
+        bool supported=p.type==Trim&&trimSupported(p,false);
+        if(p.type==Trim&&!supported)return false;
         if(deck(p)){
             float gap=p.p.y-ground(p,t);
             if(gap<-.004f)return false;
@@ -159,7 +175,7 @@ struct Site{
     std::optional<Plan> snap(int type,int rotation,Point o,Point d,Point player,float h,const voxel::Terrain& t)const{
         std::optional<Plan> best;float score=1.55f;
         auto candidate=[&](Point at,int r,float bias=0.f){
-            Point center=at;center.y+=vertical(type)?wallHeight*.5f:type==Stairs?1.15f:.08f;
+            Point center=at;center.y+=(vertical(type)||type==Trim)?wallHeight*.5f:type==Stairs?1.15f:.08f;
             auto delta=center-o;float along=delta.x*d.x+delta.y*d.y+delta.z*d.z;
             if(along<0||along>8.f)return;
             float cost=distance(center,o+d*along)+along*.015f+bias;
@@ -169,6 +185,10 @@ struct Site{
         };
         for(auto& a:plans){
             if(a.legacy||a.type>=Table||distance(a.p,player)>11.f)continue;
+            if(type==Trim){
+                if(vertical(a.type))for(float sign:{-1.f,1.f})candidate(a.transform({sign*1.54f,0,0}),a.rotation);
+                continue;
+            }
             bool flat=a.type==Foundation||a.type==Floor||a.type==Roof;
             float top=a.p.y+(a.type==Foundation?.35f:.16f);
             if(flat){
@@ -207,7 +227,10 @@ struct Site{
         int best=-1;float nearestDistance=limit;
         for(size_t i=0;i<plans.size();++i)for(auto b:plans[i].boxes()){float s=rayBox(o,d,b,nearestDistance,.12f);if(s>=0&&s<nearestDistance){nearestDistance=s;best=int(i);}}return best;
     }
-    bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_2 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
-    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag=="EDW_BLUEPRINTS_2"&&!(in>>p.legacy))return false;if(p.type>=Table&&(p.legacy||p.complete()))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
+    bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_3 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
+    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2"&&tag!="EDW_BLUEPRINTS_3")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag!="EDW_BLUEPRINTS_1"&&!(in>>p.legacy))return false;
+        if(tag!="EDW_BLUEPRINTS_3"&&p.type>=Trim)++p.type;
+        if(p.type>=PlanCount||(p.legacy&&p.type>=Trim))return false;
+        if(p.type>=Table&&(p.legacy||p.complete()))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
 };
 }

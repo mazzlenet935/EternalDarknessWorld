@@ -41,6 +41,7 @@
 #include "BodyState.h"
 #include "Telekinesis.h"
 #include "CommandTools.h"
+#include "SolarClock.h"
 #include "ChatHistory.h"
 #include "HandActions.h"
 #include "Architecture.h"
@@ -113,7 +114,8 @@ class Renderer {
     size_t capacity=800000;
     ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swap;ComPtr<ID3D12DescriptorHeap> rtHeap,dsHeap,rpgHeap;
-    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture,surfaceTexture;
+    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture,surfaceTexture,detailTexture;
+    float normalStrength=1.5f,depthScale=.022f;
     ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso,uiPso,transparentPso;
     ComPtr<ID3D12Fence> fence;HANDLE eventHandle{};UINT64 fenceNumber=0;
@@ -138,19 +140,21 @@ public:
         ComPtr<IDXGISwapChain1> sc;ck(factory->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&sc));ck(sc.As(&swap));factory->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);
         D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.NumDescriptors=N;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtHeap)));
         hd.NumDescriptors=1;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsHeap)));stride=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);surfaces();
-        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=3;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
+        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=4;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
         D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};nullView.Format=DXGI_FORMAT_R8G8B8A8_UNORM;nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;nullView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;nullView.Texture2DArray.MipLevels=1;nullView.Texture2DArray.ArraySize=9;device->CreateShaderResourceView(nullptr,&nullView,rpgHeap->GetCPUDescriptorHandleForHeapStart());
         auto previewHandle=rpgHeap->GetCPUDescriptorHandleForHeapStart();previewHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         auto surfaceHandle=previewHandle;surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
+        surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
         nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;nullView.Texture2D.MipLevels=1;device->CreateShaderResourceView(nullptr,&nullView,previewHandle);
-        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=36;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
-        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=3;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=40;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=4;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         param[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;param[1].DescriptorTable={1,&range};param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=2;rs.pParameters=param;D3D12_STATIC_SAMPLER_DESC samplers[2]={sampler,sampler};
         samplers[1].ShaderRegister=1;samplers[1].AddressU=samplers[1].AddressV=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        samplers[1].MaxLOD=8.f;rs.NumStaticSamplers=2;rs.pStaticSamplers=samplers;rs.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        samplers[1].Filter=D3D12_FILTER_ANISOTROPIC;samplers[1].MaxAnisotropy=4;samplers[1].MaxLOD=8.f;rs.NumStaticSamplers=2;rs.pStaticSamplers=samplers;rs.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         ComPtr<ID3DBlob> serialized,error;ck(D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&serialized,&error));ck(device->CreateRootSignature(0,serialized->GetBufferPointer(),serialized->GetBufferSize(),IID_PPV_ARGS(&root)));
         ComPtr<ID3DBlob> vs,ps;ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"VS","vs_5_0",0,0,&vs,&error));ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"PS","ps_5_0",0,0,&ps,&error));
         D3D12_INPUT_ELEMENT_DESC layout[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",0,DXGI_FORMAT_R32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",1,DXGI_FORMAT_R32_FLOAT,0,28,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",2,DXGI_FORMAT_R32G32_FLOAT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
@@ -193,6 +197,49 @@ public:
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2DArray.MipLevels=9;srv.Texture2DArray.ArraySize=slices;auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();
             handle.ptr+=2*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             device->CreateShaderResourceView(surfaceTexture.Get(),&srv,handle);
+    }
+    void loadDetail(const std::filesystem::path& file){
+        std::ifstream settings(file.parent_path().parent_path()/L"surface-depth.txt");
+        float strength=0,scale=0;
+        if(settings>>strength>>scale&&std::isfinite(strength)&&std::isfinite(scale)){
+            normalStrength=std::clamp(strength,0.f,3.f);depthScale=std::clamp(scale,0.f,.05f);
+        }
+        constexpr UINT slices=materials::surfaceCount,batch=16;
+        std::ifstream input(file,std::ios::binary|std::ios::ate);
+        if(!surfaceTexture.Get()||!input||std::streamoff(input.tellg())!=std::streamoff(slices*1310720ull))return;
+        input.seekg(0);
+        D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width=d.Height=1024;d.DepthOrArraySize=slices;d.MipLevels=2;
+        d.Format=DXGI_FORMAT_BC3_UNORM;d.SampleDesc.Count=1;
+        auto def=heap(D3D12_HEAP_TYPE_DEFAULT),hp=heap(D3D12_HEAP_TYPE_UPLOAD);
+        ComPtr<ID3D12Resource> tex,staging;
+        if(FAILED(device->CreateCommittedResource(&def,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&tex))))return;
+        auto bd=buffer(batch*1310720ull);
+        if(FAILED(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&staging))))return;
+        // BC3 block rows are already pitch-aligned for both 1024 and 512.
+        for(UINT start=0;start<slices;start+=batch){
+            UINT count=std::min(batch,slices-start);
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp[batch*2]{};UINT64 bytes=0;
+            device->GetCopyableFootprints(&d,start*2,count*2,0,fp,nullptr,nullptr,&bytes);
+            if(bytes!=1310720ull*count)return;
+            char* mem=nullptr;D3D12_RANGE empty{0,0};
+            if(FAILED(staging->Map(0,&empty,reinterpret_cast<void**>(&mem))))return;
+            input.read(mem,std::streamsize(bytes));staging->Unmap(0,nullptr);if(!input)return;
+            ck(allocator->Reset());ck(list->Reset(allocator.Get(),nullptr));
+            for(UINT i=0;i<count*2;++i){
+                D3D12_TEXTURE_COPY_LOCATION dst{},src{};
+                dst.pResource=tex.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.SubresourceIndex=start*2+i;
+                src.pResource=staging.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=fp[i];
+                list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+            }
+            if(start+count==slices){auto b=barrier(tex.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);}
+            ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
+        }
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2DArray.MipLevels=2;srv.Texture2DArray.ArraySize=slices;
+        auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();
+        handle.ptr+=3*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        detailTexture=tex;device->CreateShaderResourceView(tex.Get(),&srv,handle);
     }
     bool loadRpg(const std::filesystem::path& dir){
         constexpr UINT tw=1280,th=720,slices=9;
@@ -274,7 +321,8 @@ public:
         auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
         const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
-        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];float sun[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=surfaceTexture.Get()?1.f:0.f;
+        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];float sun[4];float relief[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=detailTexture.Get()?2.f:(surfaceTexture.Get()?1.f:0.f);
+        c.relief[0]=normalStrength;c.relief[1]=depthScale;
         c.sun[0]=sunDir.x;c.sun[1]=sunDir.y;c.sun[2]=sunDir.z;
         c.sun[3]=lowpoly::dot(sunDir,sunDir)>.5f?1.f:0.f;
         for(int j=0;j<3;++j)c.tint[j]=packs::active.light[j]*.01f;
@@ -283,7 +331,7 @@ public:
             for(int j=0;j<64;++j){char digit=packs::active.tile[j];
                 c.tile[j/8]|=uint32_t(digit<='9'?digit-'0':digit-'a'+10)<<((j%8)*4);}
         }
-        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,36,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
+        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,40,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
         D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);if(backgroundCount){
             if(studio&&eal::studio()){
                 auto r=dock::layout.get(dock::Viewport);
@@ -291,8 +339,8 @@ public:
                 list->RSSetScissorRects(1,&area);
             }
             Constants bg=c;XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
-            list->SetGraphicsRoot32BitConstants(0,36,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
-            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,36,&c,0);
+            list->SetGraphicsRoot32BitConstants(0,40,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,40,&c,0);
         }
         if(studio){
             auto r=dock::layout.get(dock::Viewport);
@@ -496,7 +544,7 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
     Color bark{base.x,base.y,base.z};
     Color cut{.73f,.51f,.28f};size_t first=v.size();
     auto face=[&](Point a,Point b,Point c,Color col){tri(v,toVec(a),toVec(b),toVec(c),solid?col:shade(ghost,.65f+.35f*col.r));};
-    auto panel=[&](Point a,Point b,Point c,Point d,Color col){face(a,b,c,col);face(a,c,d,col);};
+
     constexpr int sides=8;constexpr float pi=3.14159265f;
     if(q.shape==building::Rock){
         Point lo=q.a+Point{0,-q.depth,0},hi=q.a+Point{0,q.depth,0};
@@ -506,24 +554,56 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
         }
     }else{
         Point delta=q.b-q.a;float len=surfaceworld::length(delta);if(len<.001f)return;Point axis=delta*(1.f/len);
-        Point u,w;if(std::abs(axis.y)>.9f){u={1,0,0};w={0,0,1};}
-        else{u={-axis.y,axis.x,0};float l=surfaceworld::length(u);if(l<.01f)u={0,1,0};else u=u*(1.f/l);w={axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};}
-        float ru=q.radius,rv=q.depth;if(q.shape==building::Plank&&!building::vertical(p.type))std::swap(ru,rv);
-        auto ring=[&](Point center,int j,float scale){
-            // Bevelled timber profile: flat sides meet without a visible gap.
-            constexpr float bevel=.65f;const float xs[]={1,bevel,-bevel,-1,-1,-bevel,bevel,1},ys[]={bevel,1,1,bevel,-bevel,-1,-1,-bevel};
-            float x=q.shape==building::Plank?xs[j%sides]:std::cos(2*pi*j/sides),y=q.shape==building::Plank?ys[j%sides]:std::sin(2*pi*j/sides);
-            return center+u*(x*ru*scale)+w*(y*rv*scale);
+        Point u=std::abs(axis.z)>.99f?Point{0,1,0}:Point{-axis.y,axis.x,0};
+        u=u*(1.f/surfaceworld::length(u));
+        Point w{axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
+        bool timber=q.shape==building::Plank;
+        bool cabin=timber&&building::vertical(p.type)&&q.radius>.1f;
+        float ru=q.radius,rv=q.depth;
+        if(timber&&!building::vertical(p.type))std::swap(ru,rv);
+        const int count=cabin?12:8;
+        const float seed=std::abs(std::sin(q.a.y*31.3f+q.a.z*12.1f+p.p.x*4.3f+p.p.z*7.7f+q.a.x)*53.11f);
+        const float shift=seed-std::floor(seed);
+        if(cabin)bark=shade({.71f,.47f,.245f},.90f+.18f*shift);
+        auto point=[&](Point pos,float x,float y){return pos+u*(x*ru)+w*(y*rv);};
+        auto push=[&](Point pos,float x,float y,Color col,int mat){
+            Vec a=toVec(pos);if(!solid)col=shade(ghost,.65f+.35f*col.r);
+            v.push_back({a.x,a.y,a.z,col.r,col.g,col.b,0,solid?float(mat):991.f,x,y});
         };
-        for(int j=0;j<sides;++j){
-            auto a=ring(q.a,j,1),b=ring(q.a,j+1,1),c=ring(q.b,j+1,1),d=ring(q.b,j,1);
-            panel(a,b,c,d,shade(bark,.76f+.055f*(j%5)));
-            // Two contrasting end rings suggest the cut grain without a texture download.
-            auto ia=ring(q.a,j,.72f),ib=ring(q.a,j+1,.72f),ic=ring(q.b,j+1,.72f),id=ring(q.b,j,.72f);
-            Color edge=q.material==0?shade(cut,.78f):bark,core=q.material==0?cut:bark;
-            if(solid){panel(a,ia,ib,b,edge);panel(d,c,ic,id,edge);face(q.a,ib,ia,core);face(q.b,id,ic,core);}
-            else{face(q.a,b,a,bark);face(q.b,d,c,bark);}
+        for(int j=0;j<count;++j){
+            auto profile=[&](int k,float& x,float& y){
+                float angle=2*pi*(float(k%count)+.5f)/float(count);
+                x=std::cos(angle);y=std::sin(angle);
+                if(cabin){x=std::clamp(x*1.18f,-1.f,1.f);y*=1.035276f;}
+                else if(timber){
+                    constexpr float e=.89f,xs[]={1,e,-e,-1,-1,-e,e,1},ys[]={e,1,1,e,-e,-1,-1,-e};
+                    x=xs[k%8];y=ys[k%8];
+                }
+            };
+            float x,y,X,Y;profile(j,x,y);profile(j+1,X,Y);
+            auto sideVertex=[&](bool end,bool next){
+                float h=next?X:x,z=next?Y:y,along=end?len:0;
+                float t=float(j+int(next))/float(count);
+                float U=t,V=shift+along/(q.material==2?.32f:1.65f);
+                float occlusion=1.f;
+                if(timber){
+                    U=shift+along/2.8f;
+                    // The sawmill atlas contains four horizontal boards.
+                    float transverse=cabin?((j<count/2)?t*4-1:3-t*4):(std::abs(X-x)>std::abs(Y-y)?h:z);
+                    V=.125f+.25f*std::floor(shift*4)+transverse*.105f;
+                    occlusion=cabin?1.f-.42f*std::pow(std::abs(h),6.f):(j%2?1.f:.78f);
+                }
+                push(point(end?q.b:q.a,h,z),U,V,shade(bark,occlusion),1000+finish);
+            };
+            sideVertex(false,false);sideVertex(false,true);sideVertex(true,true);
+            sideVertex(false,false);sideVertex(true,true);sideVertex(true,false);
+            auto cap=[&](Point c,float h,float z){
+                push(point(c,h,z),.5f+.5f*h,.5f+.5f*z,q.material==0?shade(cut,.96f+.14f*shift):bark,q.material==0?1221:1000+finish);
+            };
+            cap(q.a,0,0);cap(q.a,X,Y);cap(q.a,x,y);
+            cap(q.b,0,0);cap(q.b,x,y);cap(q.b,X,Y);
         }
+        return;
     }
     Vec a=toVec(q.a),axis=blank::sub(toVec(q.b),a);
     axis=q.shape==building::Rock?Vec{0,1,0}:lowpoly::unit(axis);
@@ -555,13 +635,59 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
         }
         return p.type>=building::Table;
     };
+    auto assemble=[&](const building::Plan& p,bool preview,Color tint){
+        using namespace building;
+        bool left=false,right=false;
+        if(vertical(p.type)&&p.type!=Frame){
+            auto end=p.transform({1.5f,0,0});
+            for(const auto& other:buildingSite.plans){
+                if(other.type==Frame||!Site::sharedCorner(p,other))continue;
+                if(std::hypot(end.x-other.p.x,end.z-other.p.z)<1.6f)right=true;else left=true;
+            }
+        }
+        std::array<int,3> seen{};
+        for(auto q:templateParts(p.type)){
+            bool solid=!preview&&p.installed(q,seen);
+            if(vertical(p.type)&&q.shape==Plank){
+                // Alternate which wall runs through the corner on each course.
+                int row=int(q.a.y/.225f);
+                float reach=((row+p.rotation)%2==0)?.295f:-.064f;
+                if(left&&q.a.x< -1.49f)q.a.x-=reach;
+                if(right&&q.b.x>1.49f)q.b.x+=reach;
+            }
+            if(q.shape==Lashing){
+                // Fibre is recessed in fixed joinery. Only the open frame has exposed wraps.
+                if(p.type!=Frame)continue;
+                float x=q.a.x<0?-1.37f:1.37f;
+                for(int turn=0;turn<3;++turn)for(int k=0;k<10;++k){
+                    auto knot=[&](int n){
+                        float a=n*.62831853f;
+                        return Point{x+.136f*std::cos(a),2.388f+turn*.024f,.136f*std::sin(a)};
+                    };
+                    drawBuildPart(v,p,{2,Lashing,knot(k),knot(k+1),.013f,.013f},solid,tint);
+                }
+                continue;
+            }
+            drawBuildPart(v,p,q,solid,tint);
+        }
+        if(p.type==DoorFrame||p.type==WindowFrame){
+            float low=p.type==DoorFrame?0.f:.9f,high=p.type==DoorFrame?2.025f:1.8f;
+            auto trim=[&](Point a,Point b,float r,float d){
+                drawBuildPart(v,p,{0,Plank,a,b,r,d},!preview&&p.complete(),tint);
+            };
+            for(float x:{-.626f,.626f})trim({x,low,0},{x,high,0},.056f,.146f);
+            trim({-.74f,high+.056f,0},{.74f,high+.056f,0},.056f,.15f);
+            if(low>0)trim({-.74f,low-.056f,0},{.74f,low-.056f,0},.056f,.16f);
+        }
+    };
     for(auto& p:buildingSite.plans){
         if(!visibleSphere({p.p.x,p.p.y+1,p.p.z},eye,forward,3.5f,aspect,float(renderOptions.distance)))continue;
         if(extras(p,{.19f,.57f,1}))continue;
         if(p.legacy){for(auto b:p.boxes())if(p.complete())box(v,{b.x,b.y,b.z},{b.w,b.h,b.d},p.type==building::Foundation?Color{.48f,.49f,.45f}:Color{.46f,.30f,.16f});else planWire(v,b,{.23f,.72f,.81f});continue;}
-        std::array<int,3> seen{};for(auto& q:building::templateParts(p.type))drawBuildPart(v,p,q,p.installed(q,seen),{.27f,.76f,.83f});
+        assemble(p,false,{.27f,.76f,.83f});
     }
-    if(planPreview&&!extras(*planPreview,planValid?Color{.18f,1,.52f}:Color{1,.2f,.23f}))for(auto& q:building::templateParts(planPreview->type))drawBuildPart(v,*planPreview,q,false,planValid?Color{.36f,.95f,.66f}:Color{.95f,.27f,.28f});
+    if(planPreview&&!extras(*planPreview,planValid?Color{.18f,1,.52f}:Color{1,.2f,.23f}))
+        assemble(*planPreview,true,planValid?Color{.36f,.95f,.66f}:Color{.95f,.27f,.28f});
 }
 static appearance::Appearance look,previousLook;
 static identity::Selection identityLook,previousIdentity;
@@ -2345,7 +2471,7 @@ static void overlayHud(std::vector<Vertex>& v,float aspect){
     centered(v,(label+" / RADIO "+std::to_string(int(soilRadius*100))+" CM").c_str(),.81f,.012f,aspect,mint);
     centered(v,"CLIC IZQ APLICAR / RUEDA RADIO / CLIC DER SALIR",.75f,.007f,aspect,white);
  }
- if(!radialPage&&selectedPlan>=0){centered(v,(std::string("CONSTRUCCION / ")+building::recipes[selectedPlan].name).c_str(),.81f,.012f,aspect,mint);centered(v,planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.69f,.007f,aspect,white);}
+ if(!radialPage&&selectedPlan>=0){centered(v,(std::string("CONSTRUCCION / ")+building::recipes[selectedPlan].name).c_str(),.81f,.012f,aspect,mint);centered(v,selectedPlan==building::Trim?(planValid?"CLIC IZQ COLOCAR / CLIC DER CANCELAR":"APUNTA AL EXTREMO LIBRE DE UNA PARED"):planValid?"CLIC IZQ COLOCAR / R ROTAR / CLIC DER CANCELAR":"BUSCA APOYO LIBRE / R ROTAR / CLIC DER CANCELAR",.69f,.007f,aspect,white);}
  if(!radialPage&&!soilMode&&selectedPlan<0&&aimedPlan>=0&&size_t(aimedPlan)<buildingSite.plans.size()){auto& p=buildingSite.plans[size_t(aimedPlan)];if(!p.complete()){auto r=p.required();std::string a=std::string(building::recipes[p.type].name)+" / TRONCOS "+std::to_string(p.paid[0])+"/"+std::to_string(r[0])+"  PIEDRA "+std::to_string(p.paid[1])+"/"+std::to_string(r[1])+"  FIBRA "+std::to_string(p.paid[2])+"/"+std::to_string(r[2]);centered(v,a.c_str(),.78f,.008f,aspect,mint);centered(v,activeWorld&&activeWorld->terrain->creative?"E CONSTRUIR / Q RETIRAR":"E APORTAR / MANTEN E CONSTRUIR / Q RETIRAR",.70f,.008f,aspect,white);}}
 
 }
@@ -5011,7 +5137,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.20 Weave",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.21 Surface Depth",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5038,6 +5164,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         atelier::models=&catalog;
         DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);
         renderer.loadSurfaces(gameDirectory/L"assets"/L"surfaces.edw");
+        renderer.loadDetail(gameDirectory/L"assets"/L"detail.edw");
         bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");
         titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);titleScreen::resumeLast();
         std::vector<Vertex> v;v.reserve(200000);
@@ -5174,6 +5301,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(rules.debug()){terrain.creative=true;refreshLibrary();}
             };
             configureWorld();
+            double solarOffset=0;
             auto worldFile=dir/L"world-surface.edw";
             size_t applied=0;
             auto syncTerrain=[&](){
@@ -5208,6 +5336,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                             customNPCs[id]={name,std::move(m)};
                         }
                         buildingSite.load(in);
+                        double offset=0;
+                        if(in>>tag>>offset&&tag=="EDW_SUN_1"&&std::isfinite(offset))solarOffset=std::fmod(offset,1200.);
                     }
                 }
             }else if(!std::filesystem::exists(worldFile)){
@@ -5249,6 +5379,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             out<<"EDW_TEMPLATES_1 "<<customNPCs.size()<<'\n';
             for(auto& [id,data]:customNPCs){out<<id<<' '<<std::quoted(data.first)<<'\n';if(!creator::writeModel(out,data.second))return false;}
             if(!buildingSite.save(out))return false;
+            out<<"\nEDW_SUN_1 "<<solarOffset<<'\n';
             out.close();if(!out)return false;}
             bool b=MoveFileExW(btmp.c_str(),bagFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
             bool w=MoveFileExW(tmp.c_str(),worldFile.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;return b&&w;
@@ -5468,6 +5599,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     if(!authorizedCommand&&onlineGame.approve(in.str())){slashCommand=false;worldNotice.clear();}
                     else worldNotice="SOLO ADMINISTRADORES";
                 }
+                else if(cmd=="/time"){
+                    int hour=sunclock::parse(in.str());
+                    if(!hour)worldNotice="USO /TIME SET 1-24 / DAY / NIGHT";
+                    else{
+                        if(!network){solarOffset=sunclock::offset(hour,terrain.clock);rpgDirty=true;}
+                        worldNotice=std::string("HORA ")+std::to_string(hour%12?hour%12:12)+(hour%24<12?" AM":" PM");
+                    }
+                }
                 else if(cmd=="/gamemode"||cmd=="/gm"){int gm;if(in>>gm&&gm>=1&&gm<=3&&!(in>>extra)){spectator=gm==3;terrain.creative=gm!=1;
                     if(network)onlineGame.vitals(terrain.health,bag.rpgItems.stats(playerRpg.stats()).healthMax,terrain.creative);
                     else if(terrain.creative)for(auto& npc:terrain.mobs){npc.angry=false;npc.attack=0;}
@@ -5638,7 +5777,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         removePlan=false;
                         if(pendingStation<0&&!spectator&&aimedPlan>=0&&playerStatus.canAct()){
                             auto p=buildingSite.plans[aimedPlan];
-                            if(!p.complete()){
+                            if(!p.complete()&&buildingSite.hasTrim(p)){worldNotice="RETIRA PRIMERO LA TABLA DE REMATE";noticeTime=2;}
+                            else if(!p.complete()){
                                 if(!terrain.creative)for(int n=0;n<3;++n)if(p.paid[n])
                                     drops.push_back({building::materialIds[n],p.paid[n],{p.p.x,p.p.y+.55f,p.p.z}});
                                 buildingSite.plans.erase(buildingSite.plans.begin()+aimedPlan);
@@ -5652,7 +5792,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                         auto hit=terrain.surfaceField.ray(o,dd,8.f);float nearestDistance=hit.hit?building::distance(o,hit.p):8.f;bool found=hit.hit;
                         auto at=hit.p;for(auto b:terrain.dynamicBoxes){float k=building::rayBox(o,dd,b,nearestDistance);if(k>=0&&k<nearestDistance){nearestDistance=k;at=o+dd*k;found=true;if(std::abs(at.y-b.y-b.h)<.12f)at.y=b.y+b.h;}}
                         auto snapped=buildingSite.snap(selectedPlan,planRotation,o,dd,{world.player.x,world.player.y,world.player.z},world.bodyHeight(),terrain);
-                        if(found||snapped){building::Plan p;p.type=selectedPlan;p.rotation=planRotation;p.p={std::round(at.x*4.f)*.25f,at.y,std::round(at.z*4.f)*.25f};if(snapped)p=*snapped;
+                        if((found&&selectedPlan!=building::Trim)||snapped){building::Plan p;p.type=selectedPlan;p.rotation=planRotation;p.p={std::round(at.x*4.f)*.25f,at.y,std::round(at.z*4.f)*.25f};if(snapped)p=*snapped;
                             else if(std::abs(at.y-hit.p.y)<.01f)building::Site::fit(p,terrain);
                             if(p.type>=building::Table)p.rotation=0;
                             planValid=buildingSite.valid(p,terrain,{world.player.x,world.player.y,world.player.z},world.bodyHeight());if(p.type>=building::Table){
@@ -5701,6 +5841,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     }
                     bool station=p.type>=building::Table&&trial.complete();
                     if(pendingStation>=0)worldNotice="ESPERANDO AL SERVIDOR";
+                    else if(p.type==building::Trim&&!buildingSite.trimSupported(p,true))worldNotice="TERMINA LA PARED PRIMERO";
                     else if(blocked)worldNotice="DESPEJA EL ESPACIO DE CONSTRUCCION";
                     else if(!added)worldNotice="FALTAN MATERIALES";
                     else{
@@ -5825,7 +5966,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             bool creating=mode==Mode::Creator;
             Vec solar{};
             if(!creating && mode!=Mode::Library && mode!=Mode::Tailor){
-                double seconds=network?std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count():double(terrain.clock);
+                double seconds=network?sunclock::utc()+onlineGame.sunOffset:double(terrain.clock)+solarOffset;
                 solar=solarDirection(seconds);
             }
             UINT backgroundCount=0;XMMATRIX backgroundVP=XMMatrixIdentity();Vec backgroundEye{};

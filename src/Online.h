@@ -83,6 +83,7 @@ public:
     bool useKey(const proof::Key&);
     void logout();
     void identify(std::string name){tag=std::move(name);}
+    double sunOffset=0;
     bool approve(const std::string& line);
     std::deque<std::string> approved;
     bool admin()const{return privileged;}

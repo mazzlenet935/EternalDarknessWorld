@@ -1,5 +1,6 @@
 #pragma once
 #include "stability.hpp"
+#include "../SolarClock.h"
 #include "../ene/Status.hpp"
 #include "ServerWorld.hpp"
 #include "Registry.hpp"
@@ -9,6 +10,7 @@
 #include "ContentPacks.h"
 namespace ene {
 class EDWRelay: public Stability{
+    double sunOffset=0;
     static constexpr uint32_t Version=0x45445704;
     using Frame=std::array<uint8_t,74>;
     struct Player {
@@ -172,6 +174,7 @@ public:
             }
             p.session=s.id;p.moved=millis();
             send(e.peer,content.wire());
+            if(sunOffset!=0)send(e.peer,"SUN "+std::to_string(sunOffset));
             if(!worldId.empty())send(e.peer,"SCOPE "+worldId);
             if(!welcome.empty()&&welcome.size()<=160&&clean(welcome))send(e.peer,"SYS "+welcome);
             if(!p.record.style.empty())send(e.peer,"DRESS "+p.record.style);
@@ -240,7 +243,14 @@ public:
                 (p.record.admin||(p.record.builder&&std::hypot(b[0]-.5f,b[2]-.5f)>=protection+(b[3]>edw::surfaceworld::Terrain::levelBrush?b[3]-edw::surfaceworld::Terrain::levelBrush:std::abs(b[3]))))&&world.carve(msg,p.pose.data()))broadcast(h,msg);
             else send(e.peer,"DIG REJECTED");
         }else if(msg.starts_with("CMD /")&&msg.size()<=184&&clean(msg.substr(4))){
-            if(p.record.admin)send(e.peer,msg);else send(e.peer,"SYS Solo administradores");
+            if(!p.record.admin)send(e.peer,"SYS Solo administradores");
+            else{
+                if(int hour=edw::sunclock::parse(msg.substr(4))){
+                    sunOffset=edw::sunclock::offset(hour,edw::sunclock::utc());
+                    broadcast(h,"SUN "+std::to_string(sunOffset));
+                }
+                send(e.peer,msg);
+            }
         }
     }
     template<class Log>void tick(ENetHost* h,Log log){

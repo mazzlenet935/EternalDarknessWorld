@@ -1,3 +1,4 @@
+#include "SolarClock.h"
 #include "AssetLibrary.h"
 #include "OriginalParts.h"
 #include "MPMParts.h"
@@ -24,6 +25,18 @@ int main(int argc,char** argv){
         panel.p={10,floor.p.y+.16f,11.5f};
         if(!site.valid(panel,terrain,visitor,1.8f))return 182;
         site.plans.push_back(panel);
+        building::Plan trim;trim.type=building::Trim;trim.p=panel.transform({1.54f,0,0});
+        if(!site.trimSupported(trim,false)||site.trimSupported(trim,true))return 189;
+        if(!site.valid(trim,terrain,visitor,1.8f))return 190;
+        site.plans.push_back(trim);
+        if(!site.hasTrim(panel)||site.valid(trim,terrain,visitor,1.8f))return 191;
+        site.plans.pop_back();
+        building::Site oldSite;
+        std::stringstream legacyPlans("EDW_BLUEPRINTS_2 1 1 8 0 1 5 2 0 0 0 0");
+        if(!oldSite.load(legacyPlans)||oldSite.plans.at(0).type!=building::Table)return 192;
+        if(sunclock::parse("/time set day")!=24||sunclock::parse("/time set NIGHT")!=12)return 193;
+        for(int i=1;i<=24;++i)if(sunclock::parse("/time set "+std::to_string(i))!=i)return 194;
+        if(sunclock::parse("/time set 25")||sunclock::parse("/time set 0")||sunclock::parse("/time set 9 extra"))return 195;
         building::Plan roof;roof.type=building::Roof;
         roof.p={10,panel.p.y+building::wallHeight,10};
         if(!site.valid(roof,terrain,visitor,1.8f))return 183;

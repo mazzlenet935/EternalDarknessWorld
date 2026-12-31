@@ -183,7 +183,7 @@ std::string Game::command(const std::string& action,const std::string& address){
     if(link)return "USA /ONLINE LEAVE ANTES DE CAMBIAR";
     try {
         if(tag.empty()||account->key.user.empty())return "PERFIL NO DISPONIBLE";
-        content={};scope.clear();dress.clear();sewn.clear();stage=0;static_cast<RemoteState&>(*this)={};hits.clear();defeated.clear();receivedMobs=false;approved.clear();names.clear();latency.clear();layout={};layoutChanged=false;fighting.clear();mobFight={};speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
+        content={};scope.clear();dress.clear();sewn.clear();stage=0;static_cast<RemoteState&>(*this)={};hits.clear();defeated.clear();receivedMobs=false;approved.clear();sunOffset=0;names.clear();latency.clear();layout={};layoutChanged=false;fighting.clear();mobFight={};speech.clear();messages.clear();privileged=false;initialBag.clear();self=0;
         auto next=std::make_unique<Link>();
         ENetAddress addr{ENET_HOST_ANY,Port};
         if(!resolve(address,addr))return "DIRECCION NO VALIDA";
@@ -246,6 +246,11 @@ void Game::tick(Pose local,float elapsed){
             if(ok){mobs=next;receivedMobs=true;}
         }
         enet_packet_destroy(e.packet);
+        if(l.self&&msg.starts_with("SUN ")){
+            double offset=0;
+            auto end=msg.data()+msg.size();auto r=std::from_chars(msg.data()+4,end,offset);
+            if(r.ec==std::errc{}&&r.ptr==end&&std::isfinite(offset)&&std::abs(offset)<=1300.)sunOffset=offset;
+        }
         if(!synced&&l.self){
             if(msg.starts_with("PACK1 "))content.parse(msg);
             if(msg.starts_with("SCOPE ")&&msg.size()==42&&msg.find_first_not_of("0123456789abcdef-",6)==msg.npos)scope=msg.substr(6);
