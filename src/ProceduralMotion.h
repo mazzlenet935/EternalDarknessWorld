@@ -93,6 +93,10 @@ inline void aimArm(lowpoly::Matrices& m,const appearance::Appearance& a,int uppe
 // Find a nearby microvoxel surface, not the top of a potentially hollow block.
 inline float surfaceNear(const World& w,float x,float z,const voxel::Terrain* terrain=nullptr){
     if(!terrain)terrain=w.terrain.get();if(!terrain)return ground(x,z);
+    if(terrain->smooth){
+        auto hit=World::footRay(*terrain,x,z,w.player.y);
+        return hit.hit?hit.y:w.player.y;
+    }
     float top=w.player.y+.40f,bottom=w.player.y-.75f;
     for(float y=top;y>=bottom;y-=1.f/32)if(terrain->solidAt(x,y,z)&&!terrain->solidAt(x,y+.035f,z))return y+.032f;
     return w.player.y;
@@ -108,6 +112,53 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
     orient(m,hip,h,blank::sub(k,h),blank::sub(solvedK,h),weight);
     k=pivot(m,knee,a);f=pivot(m,foot,a);orient(m,knee,k,blank::sub(f,k),blank::sub(solvedF,k),weight);
     f=pivot(m,foot,a);orient(m,foot,f,blank::vector(m[foot],{0,1,0}),{0,1,0},weight);
+}
+// Add only the support correction to the final animated ankles. The original
+// clips retain their horizontal stride, timing, and toe-off on level ground.
+struct ContactFilter{
+    float time=-1;
+    float height[2]{},blend[2]{};
+    Vec up[2]{{0,1,0},{0,1,0}};
+};
+inline void placeFeet(lowpoly::Matrices& m,const World& w,const appearance::Appearance& look,
+                      const voxel::Terrain& terrain,ContactFilter& cache){
+    if(!w.grounded||w.flying||w.evading()||w.windup>0){cache=ContactFilter{};return;}
+    float dt=w.motionTime-cache.time;
+    float mix=cache.time<0||dt<0||dt>.16f?1.f:1.f-std::exp(-28.f*dt);
+    cache.time=w.motionTime;
+    float c=std::cos(w.facing),s=std::sin(w.facing),scale=blank::modelScale;
+    Vec ankle[2]{};
+    float pelvis=0;
+    for(int i=0;i<2;++i){
+        int bone=38+3*i;
+        ankle[i]=pivot(m,bone,look);
+        float x=-ankle[i].x*scale,z=-ankle[i].z*scale;
+        auto hit=World::footRay(terrain,w.player.x+x*c+z*s,w.player.z-x*s+z*c,w.player.y);
+        float offset=hit.hit?std::clamp(hit.y-w.player.y,-.32f,.32f):0.f;
+        float uneven=fluid::smooth(std::clamp((std::abs(offset)-.018f)/.055f,0.f,1.f));
+        if(hit.hit)uneven=std::max(uneven,std::clamp((1-hit.up.y)*30.f,0.f,1.f));
+        float phase=std::fmod(w.gaitPhase+i*.5f,1.f);
+        float swing=phase<.58f?0.f:std::sin(Pi*(phase-.58f)/.42f)*w.motionBlend;
+        float contact=uneven*(1-swing*swing)*(1-w.airBlend);
+        cache.height[i]+=(offset-cache.height[i])*mix;
+        cache.blend[i]+=(contact-cache.blend[i])*mix;
+        cache.up[i]=unit(blank::add(cache.up[i],blank::mul(blank::sub(hit.up,cache.up[i]),mix)),{0,1,0});
+        pelvis=std::min(pelvis,cache.height[i]*cache.blend[i]);
+    }
+    if(std::max(cache.blend[0],cache.blend[1])<.002f)return;
+    pelvis=std::max(-.21f,pelvis*.94f);
+    for(int j=0;j<int(blank::boneCount);++j)m[j].t.y+=pelvis/scale;
+    for(int i=0;i<2;++i){
+        int hip=36+i*3,foot=hip+2;
+        Vec target=ankle[i];
+        float stand=appearance::jointCenter(foot,look).y+cache.height[i]/scale;
+        target.y+=(stand-target.y)*cache.blend[i];
+        if(std::abs(pelvis)<.001f&&cache.blend[i]<.002f)continue;
+        legIK(m,look,hip,hip+1,foot,target,std::max(cache.blend[i],std::clamp(-pelvis*12,0.f,1.f)));
+        auto n=cache.up[i];
+        Vec local{-n.x*c+n.z*s,n.y,-n.x*s-n.z*c};
+        orient(m,foot,pivot(m,foot,look),blank::vector(m[foot],{0,1,0}),local,cache.blend[i]*.85f);
+    }
 }
 inline void reachArm(lowpoly::Matrices& m,const appearance::Appearance& a,int upper,int lower,int hand,Vec target,float weight,float side){
     Vec h=pivot(m,upper,a),k=pivot(m,lower,a),f=pivot(m,hand,a);
@@ -203,7 +254,7 @@ inline lowpoly::Matrices solve(const World& w,const appearance::Appearance& a,co
                 wx=pos.x;wz=pos.z;
             }
             legIK(m,a,hip,knee,foot,target,weight);
-            if(w.feet[side].ready&&w.feet[side].stance&&w.motionBlend>.10f){
+            if(w.feet[side].ready&&w.feet[side].stance&&w.motionBlend>.10f&&(!w.terrain||!w.terrain->smooth)){
                 float sx=std::clamp((surfaceNear(w,wx+.07f,wz,terrain)-surfaceNear(w,wx-.07f,wz,terrain))/.14f,-.55f,.55f);
                 float sz=std::clamp((surfaceNear(w,wx,wz+.09f,terrain)-surfaceNear(w,wx,wz-.09f,terrain))/.18f,-.55f,.55f);
                 Vec normal{sx*cy-sz*sy,1,sx*sy+sz*cy};

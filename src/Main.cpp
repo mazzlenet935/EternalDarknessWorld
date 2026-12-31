@@ -783,6 +783,7 @@ static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
 struct LayerCache{cloth::Patch clothPatch;adaptive::Plan<identity::Triangle> meshPlan;size_t meshRevision=0;bool under=false,hideRear=false,skirt=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{
+ procedural::ContactFilter feetContact;
  adaptive::Coverage coverage;
  adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
  std::array<adaptive::Plan<identity::Triangle>,identity::partSlots> partPlans;
@@ -912,6 +913,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             float authored=procedural::authoredWeight(w);
             if(authored>0)footCorrection+=( -appearance::footHeight(body,matrices,look)-footCorrection)*authored;
         }
+        if(!preview&&w.terrain&&w.terrain->smooth&&(&cache==&playerAvatarCache))
+            procedural::placeFeet(matrices,w,look,*w.terrain,cache.feetContact);
         if(extra){
             creator::applyRig(matrices,*extra,look);
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
@@ -5154,7 +5157,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.22 Timber Fit",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.23 Ground Contact",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -6055,7 +6058,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     return Vec{pos.x+r*std::cos(az),y+radius*std::sin(el),pos.z+r*std::sin(az)};
                 };
                 auto lineCapsule=[&](Vec a,Vec b){shaft(v,a,b,.006f,{.2f,1,.97f});};
-                for(int i=0;i<16;++i){
+                if(cameraMode!=fluid::CameraMode::First)for(int i=0;i<16;++i){
                     float az=XM_2PI*i/16;
                     for(float y:{low,high}){
                         lineCapsule(rimPoint(az,0,y),rimPoint(az+XM_2PI/16,0,y));
@@ -6066,22 +6069,27 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     }
                     if(i%2==0)lineCapsule(rimPoint(az,0,low),rimPoint(az,0,high));
                 }
-                // Sample the physical density field, including cave ceilings and vertical walls.
-                int count=0;
-                for(int x=-12;x<=12;++x)for(int z=-12;z<=12;++z){
-                    float u=std::floor(pos.x*2)*.5f+x*.5f,w=std::floor(pos.z*2)*.5f+z*.5f;
-                    auto& field=terrain.surfaceField;if(!field.inside(u,w))continue;
-                    if(!field.changed.contains({field.tile(u),field.tile(w)})){
-                        box(v,{u,field.height(u,w)+.01f,w},{.055f,.04f,.055f},{.25f,1,.4f});continue;
+                // Outline actual nearby collision triangles, including overhangs.
+                using TerrainPoint=surfaceworld::Point;
+                TerrainPoint feet{pos.x,low,pos.z};
+                terrain.surfaceField.nearby(pos.x,pos.z,3.f,pos.y-2.5f,high+2.f,[&](const surfaceworld::Triangle& t){
+                    const auto& a=t.p;
+                    auto n=surfaceworld::unit(surfaceworld::cross(a[1]-a[0],a[2]-a[0]));
+                    bool contact=surfaceworld::Terrain::touches(t,feet,high,radius+.005f);
+                    Color color=contact?Color{1,.71f,.12f}:Color{.23f,.96f,.39f};
+                    auto vertex=[&](TerrainPoint point){
+                        auto q=point+n*.003f;
+                        return Vec{q.x,q.y,q.z};
+                    };
+                    auto center=(a[0]+a[1]+a[2])*(1.f/3);
+                    for(int k=0;k<3;++k){
+                        auto u=a[k],w=a[(k+1)%3];
+                        float width=contact?.12f:.035f;
+                        Vec A=vertex(u),B=vertex(w),C=vertex(w+(center-w)*width),D=vertex(u+(center-u)*width);
+                        tri(v,A,B,C,color);tri(v,A,C,D,color);
                     }
-                    for(int y=-12;y<=10&&count<1700;++y){
-                        surfaceworld::Point q{u,std::floor(pos.y*2)*.5f+y*.5f,w};
-                        float dist=field.density(q);
-                        if(std::abs(dist)>.36f)continue;
-                        auto hit=q-field.normal(q)*(dist-.025f);
-                        box(v,{hit.x,hit.y,hit.z},{.062f,.05f,.062f},{.35f,1,.33f});++count;
-                    }
-                }
+                    return false;
+                });
             }
             UINT worldCount=UINT(v.size());
             auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;

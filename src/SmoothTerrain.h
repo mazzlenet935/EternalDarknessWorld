@@ -76,7 +76,13 @@ public:
     }
     static constexpr size_t maxBrushes=1024;
     using Key=std::pair<int,int>;
-    struct Tile {std::vector<size_t> edits;std::vector<Triangle> mesh;bool dirty=true;};
+    static constexpr int grid=int(tileSize/step);
+    struct Tile {
+        std::vector<size_t> edits;
+        mutable std::vector<Triangle> mesh;
+        mutable std::vector<std::vector<uint32_t>> bins;
+        mutable bool dirty=true;
+    };
     std::vector<Brush> brushes;
     std::map<Key,Tile> changed;
     static int tile(float p){return int(std::floor(p/tileSize));}
@@ -146,30 +152,95 @@ public:
         }
         return {};
     }
-    bool capsule(float x,float y,float z,float r,float h)const{
-        if(!inside(x,z,r)||y<bottom)return true;
-        bool edited=false;for(int i=tile(x-r);i<=tile(x+r);++i)for(int j=tile(z-r);j<=tile(z+r);++j)edited|=changed.contains({i,j});
-        if(!edited)return y+.015f<height(x,z);
-        r=std::min(r,(h-.015f)*.5f);
-        float lo=y+.015f+r,hi=y+h-r;
-        // Probe overlapping spheres along the capsule. Refine near a slope or a brush seam.
-        int count=std::max(1,int(std::ceil((hi-lo)/.15f)));
-        for(int n=0;n<=count;++n){
-            Point center{x,lo+(hi-lo)*n/count,z};
-            float dist=density(center);
-            if(dist>r+.16f)continue;
-            if(dist<r-.001f)return true;
-            if(solid(center-normal(center)*r))return true;
+    // Minimum distance between the vertical capsule axis and a triangle.
+    // An interior minimum is on the plane, or on one of the three edges.
+    static bool touches(const Triangle& tri,Point low,float high,float radius){
+        const auto& p=tri.p;
+        float rr=radius*radius;
+        Point n=cross(p[1]-p[0],p[2]-p[0]);
+        float nn=dot(n,n);
+        if(nn<1.e-16f)return false;
+        float a=dot(n,low-p[0]),b=a+(high-low.y)*n.y;
+        float d=std::abs(a)<std::abs(b)?a:b;
+        float y=std::abs(a)<std::abs(b)?low.y:high;
+        if((a<0&&b>0)||(a>0&&b<0)){y=low.y-a/n.y;d=0;}
+        if(d*d>=rr*nn)return false;
+        Point proj=Point{low.x,y,low.z}-n*(d/nn);
+        bool face=true;
+        for(int i=0;i<3;++i){
+            Point u=p[i],e=p[(i+1)%3]-u;
+            if(dot(cross(e,proj-u),n)<0)face=false;
+            // Minimize first in XZ. If the nearest point is beyond
+            // the spine, minimize against the corresponding endpoint.
+            float flatLen=e.x*e.x+e.z*e.z;
+            float t=flatLen>1.e-15f?std::clamp(((low.x-u.x)*e.x+(low.z-u.z)*e.z)/flatLen,0.f,1.f):0.f;
+            float ey=u.y+e.y*t;
+            Point center{low.x,std::clamp(ey,low.y,high),low.z};
+            if(center.y!=ey)t=std::clamp(dot(center-u,e)/std::max(1.e-16f,dot(e,e)),0.f,1.f);
+            Point delta=(u-center)+e*t;
+            if(dot(delta,delta)<rr)return true;
+        }
+        return face;
+    }
+    // Spatial bins point into the renderer's mesh. No separate collision mesh.
+    template<class Visit>
+    bool nearby(float x,float z,float r,float ymin,float ymax,Visit visit)const{
+        for(int i=tile(x-r);i<=tile(x+r);++i)for(int j=tile(z-r);j<=tile(z+r);++j){
+            auto it=changed.find({i,j});
+            if(it==changed.end()){
+                auto pt=[&](int u,int v){return Point{u*tileSize,corner(u,v),v*tileSize};};
+                Point a=pt(i,j),b=pt(i,j+1),c=pt(i+1,j+1),d=pt(i+1,j);
+                if(visit(Triangle{{a,b,c}})||visit(Triangle{{a,c,d}}))return true;
+                continue;
+            }
+            const auto& faces=mesh(i,j);
+            auto cell=[](float v,int origin){return std::clamp(int(std::floor((v-origin*tileSize)/step)),0,grid-1);};
+            int x0=cell(x-r,i),x1=cell(x+r,i),z0=cell(z-r,j),z1=cell(z+r,j);
+            for(int v=z0;v<=z1;++v)for(int u=x0;u<=x1;++u){
+                for(auto idx:it->second.bins[v*grid+u]){
+                    const Triangle& t=faces[idx];
+                    if(t.p[0].y<ymin-step||t.p[0].y>ymax+step)continue;
+                    if(visit(t))return true;
+                }
+            }
         }
         return false;
+    }
+    // Use the same six tetrahedra and linear interpolation as mesh() for
+    // the containment case. A brush can leave sub-grid density spikes.
+    bool buried(Point q)const{
+        if(!changed.contains({tile(q.x),tile(q.z)}))return q.y<height(q.x,q.z);
+        Point a{std::floor(q.x/step)*step,std::floor(q.y/step)*step,std::floor(q.z/step)*step};
+        Point f=(q-a)*(1.f/step);
+        struct Axis {float weight;Point delta;};
+        Axis axes[]={{f.x,{step,0,0}},{f.y,{0,step,0}},{f.z,{0,0,step}}};
+        if(axes[0].weight<axes[1].weight)std::swap(axes[0],axes[1]);
+        if(axes[1].weight<axes[2].weight)std::swap(axes[1],axes[2]);
+        if(axes[0].weight<axes[1].weight)std::swap(axes[0],axes[1]);
+        float value=(1-axes[0].weight)*density(a);
+        for(int i=0;i<3;++i){
+            a=a+axes[i].delta;
+            value+=(axes[i].weight-(i==2?0.f:axes[i+1].weight))*density(a);
+        }
+        return value<0;
+    }
+    bool capsule(float x,float y,float z,float r,float h)const{
+        if(!inside(x,z,r)||y<bottom)return true;
+        // A fully buried capsule may not intersect a boundary at all.
+        if(buried({x,y+.5f*h,z}))return true;
+        r=std::min(r,(h-.015f)*.5f);
+        Point low{x,y+.015f+r,z};
+        float high=std::max(low.y,y+h-r);
+        return nearby(x,z,r,y,y+h,[&](const Triangle& t){return touches(t,low,high,r);});
     }
     static std::array<Triangle,2> flat(int x,int z){
         float a=x*tileSize,b=z*tileSize;
         return {Triangle{{Point{a,level,b},Point{a,level,b+tileSize},Point{a+tileSize,level,b+tileSize}}},
                 Triangle{{Point{a,level,b},Point{a+tileSize,level,b+tileSize},Point{a+tileSize,level,b}}}};
     }
-    const std::vector<Triangle>& mesh(int x,int z){
-        auto& t=changed.at({x,z});if(!t.dirty)return t.mesh;t.dirty=false;t.mesh.clear();
+    const std::vector<Triangle>& mesh(int x,int z)const{
+        auto& t=changed.at({x,z});if(!t.dirty)return t.mesh;t.mesh.clear();
+        t.bins.resize(grid*grid);for(auto& bin:t.bins)bin.clear();
         float low=400,high=bottom;
         for(int u:{x,x+1})for(int v:{z,z+1}){
             float y=elevation(u*tileSize,v*tileSize);low=std::min(low,y);high=std::max(high,y);
@@ -177,8 +248,10 @@ public:
         for(auto i:t.edits){auto b=brushes[i];low=std::min(low,b.center.y-std::abs(b.radius));high=std::max(high,b.center.y+std::abs(b.radius));}
         int base=int(std::floor((low-.5f)/step)),top=int(std::ceil((high+.5f)/step));
         constexpr int N=int(tileSize/step);
+        int column=0;
         auto add=[&](Point a,Point b,Point c){if(length(cross(b-a,c-a))<1.e-7f)return;auto u=normal(a),v=normal(b),w=normal(c);
             if(dot(cross(b-a,c-a),u+v+w)<0){std::swap(b,c);std::swap(v,w);}
+            t.bins[column].push_back(uint32_t(t.mesh.size()));
             t.mesh.push_back({{a,b,c},{u,v,w},{height(a.x,a.z)-a.y,height(b.x,b.z)-b.y,height(c.x,c.z)-c.y}});};
         constexpr int tetra[6][4]={{0,1,3,7},{0,3,2,7},{0,2,6,7},{0,6,4,7},{0,4,5,7},{0,5,1,7}};
         // Shared world grid, same tetrahedral diagonal on neighboring tiles;
@@ -202,6 +275,7 @@ public:
                 if(d[n]<0)mask|=1<<n;
             }
             if(mask==0||mask==255)continue;
+            column=iz*grid+ix;
             auto edge=[&](int a,int b){if(d[a]>d[b])std::swap(a,b);return p[a]+(p[b]-p[a])*std::clamp(d[a]/(d[a]-d[b]),0.f,1.f);};
             for(auto& f:tetra){int inside[4],outside[4],ni=0,no=0;for(int i:f){if(d[i]<0)inside[ni++]=i;else outside[no++]=i;}if(!ni||!no)continue;
                 if(ni==1)add(edge(inside[0],outside[0]),edge(inside[0],outside[1]),edge(inside[0],outside[2]));
@@ -211,7 +285,7 @@ public:
           }
           prev.swap(next);
         }
-        return t.mesh;
+        t.dirty=false;return t.mesh;
     }
     bool save(std::ostream& o)const{o<<brushes.size()<<'\n';for(auto b:brushes)o<<std::setprecision(9)<<b.center.x<<' '<<b.center.y<<' '<<b.center.z<<' '<<(b.flatten?levelBrush+b.radius:b.radius)<<'\n';return bool(o);}
     bool load(std::istream& in){size_t n;if(!(in>>n)||n>maxBrushes)return false;Terrain result;result.rules=rules;for(size_t i=0;i<n;++i){Point p;float r;if(!(in>>p.x>>p.y>>p.z>>r)||!result.carve(p,r))return false;}*this=std::move(result);return true;}

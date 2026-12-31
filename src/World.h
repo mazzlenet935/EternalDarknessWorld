@@ -49,8 +49,46 @@ struct World {
     bool evading()const{return evasion!=fluid::Evasion::None;}
     bool invulnerable()const{return (evasion==fluid::Evasion::Roll||evasion==fluid::Evasion::Dodge)&&actionProgress()>.10f&&actionProgress()<.72f;}
     float lowProfile{};
+    struct Support {float y;Vec up;bool hit;};
+    // Vertical ray from above an ankle. Choose the nearest walkable surface
+    // inside one step, including individual stair treads and rotated platforms.
+    static Support footRay(const voxel::Terrain& t,float x,float z,float reference){
+        const float top=reference+.38f,bottom=reference-.46f;
+        Support result{bottom,{0,1,0},false};
+        if(t.smooth){
+            t.surfaceField.nearby(x,z,.0005f,bottom,top,[&](const surfaceworld::Triangle& face){
+                const auto& p=face.p;
+                auto e=p[1]-p[0],f=p[2]-p[0];
+                auto n=surfaceworld::cross(e,f);
+                if(n.y<=1.e-9f)return false;
+                float a=((z-p[0].z)*f.x-(x-p[0].x)*f.z)/n.y;
+                float b=(e.z*(x-p[0].x)-e.x*(z-p[0].z))/n.y;
+                if(a<-.0001f||b<-.0001f||a+b>1.0001f)return false;
+                float y=p[0].y+e.y*a+f.y*b;
+                if(y>top||y<result.y)return false;
+                n=surfaceworld::unit(n);
+                if(n.y>.55f)result={y,{n.x,n.y,n.z},true};
+                return false;
+            });
+        }else{
+            float y=t.floorBelow(x,top,z);
+            if(y>=bottom&&y<=top)result={y,{0,1,0},true};
+        }
+        for(auto& box:t.dynamicBoxes){
+            float y=box.y+box.h;
+            if(y>top||y<result.y)continue;
+            float dx=x-box.x,dz=z-box.z,c=std::cos(box.yaw),s=std::sin(box.yaw);
+            if(std::abs(dx*c-dz*s)<=box.w*.5f&&std::abs(dx*s+dz*c)<=box.d*.5f)
+                result={y,{0,1,0},true};
+        }
+        return result;
+    }
     float surface(float x,float z,float reference)const{
         if(!terrain)return ground(x,z);
+        if(terrain->smooth){
+            auto hit=footRay(*terrain,x,z,reference);
+            return hit.hit?hit.y:reference;
+        }
         for(float y=reference+.30f;y>=reference-.60f;y-=1.f/32)
             if(terrain->solidAt(x,y,z)&&!terrain->solidAt(x,y+.035f,z))return y+.032f;
         return reference;
@@ -232,19 +270,48 @@ struct World {
         }
         else walk=0;
         float lastX=player.x,lastZ=player.z;
+        // Refine the boundary between a blocked lower position and a clear upper one.
+        auto supportHeight=[&](float x,float z,float lower,float upper){
+            for(int i=0;i<9;++i){
+                float mid=(lower+upper)*.5f;
+                if(mid==lower||mid==upper)break;
+                if(collides(x,mid,z))lower=mid;else upper=mid;
+            }
+            return upper;
+        };
         auto horizontal=[&](float x,float z){
+            if(x==player.x&&z==player.z)return true;
             if(!blocked(x,z)){player.x=x;player.z=z;return true;}
             if(terrain&&grounded&&!flying&&!evading()&&std::hypot(x-player.x,z-player.z)>.00001f){
-                for(float h=1.f/16;h<=.26f;h+=1.f/16){if(collides(player.x,player.y+h,player.z))break;
-                    if(!collides(x,player.y+h,z)){player={x,player.y+h,z};return true;}}
+                if(terrain->smooth&&!terrain->surfaceField.inside(x,z,.34f))return false;
+                const int probes=terrain->smooth?5:4;
+                for(int probe=1;probe<=probes;++probe){
+                    float top=player.y+probe*.0625f;
+                    if(collides(player.x,top,player.z))break;
+                    if(!collides(x,top,z)){
+                        float support=terrain->smooth?supportHeight(x,z,top-.0625f,top):top;
+                        player={x,support,z};return true;
+                    }
+                }
             }
             return false;
         };
         // Axis-separated swept movement prevents tunnelling through microvoxel walls.
         int slices=std::max(1,int(std::ceil(std::hypot(vx,vz)*dt/.045f)));
         for(int i=0;i<slices;++i){
+            float sx=player.x,sz=player.z;
             if(!horizontal(player.x+vx*dt/slices,player.z)){vx=0;}
             if(!horizontal(player.x,player.z+vz*dt/slices)){vz=0;}
+            if(terrain&&terrain->smooth&&grounded&&!flying&&vy<=0&&!in.jump){
+                float travel=std::hypot(player.x-sx,player.z-sz);
+                // Only follow a continuous downhill slope. A drop or a freshly
+                // excavated hole still enters the normal gravity path.
+                if(travel>.00001f&&!collides(player.x,player.y-.002f,player.z)){
+                    float lower=player.y-std::min(.09f,travel*1.55f+.003f);
+                    if(collides(player.x,lower,player.z))
+                        player.y=supportHeight(player.x,player.z,lower,player.y);
+                }
+            }
         }
         if(evading()){actionTime+=dt;if(actionTime>=fluid::duration(evasion)){evasion=fluid::Evasion::None;actionTime=0;}}
 
@@ -260,6 +327,10 @@ struct World {
         if(terrain){
             if(flying){vy=0;grounded=false;}
             else{
+                // Resolve the small sole tolerance on spawn without entering a fall.
+                if(terrain->smooth&&wasGrounded&&vy<=0&&!collides(player.x,player.y-.003f,player.z)
+                   &&collides(player.x,player.y-.02f,player.z))
+                    player.y=supportHeight(player.x,player.z,player.y-.02f,player.y);
                 float next=player.y+vy*dt-.5f*Gravity*dt*dt;vy-=Gravity*dt;
                 float delta=next-player.y;int slicesY=std::max(1,int(std::ceil(std::abs(delta)/.04f)));
                 float increment=delta/slicesY;bool stopped=false;
@@ -272,7 +343,10 @@ struct World {
                     }
                     player.y+=increment;
                 }
-                if(!stopped)grounded=vy<=0&&collides(player.x,player.y-.025f,player.z);
+                if(!stopped){
+                    grounded=vy<=0&&collides(player.x,player.y-(terrain->smooth?.003f:.025f),player.z);
+                    if(grounded&&terrain->smooth)vy=0;
+                }
                 if(player.y<(terrain->smooth?surfaceworld::Terrain::bottom:float(voxel::Bottom))){player={.5f,5.f,.5f};resetJump();}
             }
         }else{

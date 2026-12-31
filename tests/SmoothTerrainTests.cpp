@@ -25,6 +25,42 @@ int main(){
     commands::smoothCommands=true;auto names=commands::commandNames();
     if(std::find(names.begin(),names.end(),"/terrain")==names.end()||std::find(names.begin(),names.end(),"/set")!=names.end())return 14;
     using Surface=surfaceworld::Terrain;
+    {
+        // Dig through a tile boundary while the player stands over the cut.
+        World pit(true,true);
+        auto& ground=pit.terrain->surfaceField;
+        pit.player={4,5,4};
+        if(!pit.collides(4,4.95f,4)||!ground.carve({4,5,4},2.f))return 31;
+        if(pit.collides(4,4.95f,4)||pit.collides(4,3.15f,4))return 32;
+        pit.step({},1.f/60);
+        if(pit.grounded||pit.vy>=0)return 33;
+        for(int i=0;i<120;++i)pit.step({},1.f/120);
+        if(!pit.grounded||std::abs(pit.player.y-3.f)>.05f)return 34;
+        if(!ground.carve({4,3,4},1.f)||pit.collides(4,2.9f,4))return 35;
+        auto ray=World::footRay(*pit.terrain,4,4,2.10f);
+        if(!ray.hit||std::abs(ray.y-2.f)>.01f)return 39;
+        if(World::footRay(*pit.terrain,4,4,4.95f).hit)return 40;
+        pit.terrain->dynamicBoxes={{-.12f,5,0,.24f,.225f,.5f,0},{.12f,5,0,.24f,.45f,.5f,0}};
+        auto left=World::footRay(*pit.terrain,-.085f,0,5.35f);
+        auto right=World::footRay(*pit.terrain,.085f,0,5.35f);
+        if(!left.hit||!right.hit||std::abs(right.y-left.y-.225f)>.001f)return 41;
+        // Avoid false collisions beyond the ends of a finite triangle.
+        surfaceworld::Triangle face{{surfaceworld::Point{0,0,0},{0,0,1},{1,0,0}}};
+        if(Surface::touches(face,{.9f,.1f,.9f},1,.31f)||
+           !Surface::touches(face,{.25f,.3f,.25f},1,.31f))return 36;
+    }
+    {
+        World hill(true,true);
+        auto& ground=hill.terrain->surfaceField;
+        ground.rules.type=worlds::Type::Story;
+        hill.player={26,ground.height(26,1),1};
+        Input walk{};walk.forward=1;
+        for(int i=0;i<1080;++i){
+            hill.step(walk,1.f/120);
+            if(i>90&&(!hill.grounded||hill.airBlend>.02f||hill.landingBlend>.001f))return 37;
+        }
+        if(hill.player.z<29)return 38;
+    }
     Surface a,b;
     a.rules={worlds::Type::Procedural,12345};b.rules=a.rules;
     if(a.height(100,45)!=b.height(100,45)||a.height(0,0)!=5)return 21;
