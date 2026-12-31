@@ -251,7 +251,7 @@ public:
             add(Animations,c.motions[i].name,c.motions[i].category(),"BANCO",bank/(i<c.extendedStart?"motions.edb":i<c.localStart?"extended.edb":"ysm-local.edb"),false,Preview::Motion,0,i);
         for(size_t i=0;i<c.voices.size();++i)for(size_t j=0;j<3;++j){const char* types[]={"MAGIA","ATAQUE","VISTA PREVIA"};add(Sounds,c.voices[i].name+" / "+types[j],"VOZ","BANCO",bank/"voices.edb",false,Preview::Voice,j,i);}
         for(int i=0;i<craft::count;++i){auto& m=craft::catalog[i];add(Materials,m.name,m.group,"CONSTRUCCION",{},false,Preview::Material,0,size_t(craft::first+i));}
-        for(int i=1;i<materials::count;++i)add(Fabrics,materials::get(i).name,materials::shapeName(materials::get(i).shape),"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
+        for(int i=1;i<materials::count;++i)add(i<32||materials::get(i).shape==materials::Cloth?Fabrics:Materials,materials::get(i).name,materials::shapeName(materials::get(i).shape),materials::surfaceIndex[i]>=0?"PBR":"MATERIAL NATIVO",{},false,Preview::Material,0,size_t(i));
         for(int i=0;i<items::CatalogCount;++i)add(Items,items::catalog[i].name,adventure::classify(items::Base+i).label(),items::rarityName(items::catalog[i].rarity),game/"assets"/"rpg"/"items.jpg",false,Preview::Item,0,size_t(items::Base+i));
         for(int i=adventure::Pick;i<adventure::ItemCount;++i){
             auto cls=adventure::classify(i);
@@ -282,7 +282,7 @@ public:
                 auto rel=it->path().lexically_relative(root);
                 bool fx=package.contains(key(rel));
                 auto before=entries.size();
-                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":"PERSONAL",it->path(),true);
+                add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":key(rel).starts_with("sonidos/Nuevos/")?"EDW AUDIO":"PERSONAL",it->path(),true);
                 if(fx&&entries.size()>before)++fxReady;
                 if(entries.size()>before&&rel.extension()==".edmodel"){
                     std::ifstream model(it->path());char header[1024]{};

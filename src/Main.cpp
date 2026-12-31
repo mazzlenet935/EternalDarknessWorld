@@ -113,7 +113,7 @@ class Renderer {
     size_t capacity=800000;
     ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swap;ComPtr<ID3D12DescriptorHeap> rtHeap,dsHeap,rpgHeap;
-    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture;
+    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture,surfaceTexture;
     ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso,uiPso,transparentPso;
     ComPtr<ID3D12Fence> fence;HANDLE eventHandle{};UINT64 fenceNumber=0;
@@ -138,15 +138,19 @@ public:
         ComPtr<IDXGISwapChain1> sc;ck(factory->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&sc));ck(sc.As(&swap));factory->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);
         D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.NumDescriptors=N;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtHeap)));
         hd.NumDescriptors=1;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsHeap)));stride=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);surfaces();
-        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=2;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
+        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=3;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
         D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};nullView.Format=DXGI_FORMAT_R8G8B8A8_UNORM;nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;nullView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;nullView.Texture2DArray.MipLevels=1;nullView.Texture2DArray.ArraySize=9;device->CreateShaderResourceView(nullptr,&nullView,rpgHeap->GetCPUDescriptorHandleForHeapStart());
         auto previewHandle=rpgHeap->GetCPUDescriptorHandleForHeapStart();previewHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        auto surfaceHandle=previewHandle;surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
         nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;nullView.Texture2D.MipLevels=1;device->CreateShaderResourceView(nullptr,&nullView,previewHandle);
         D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=32;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
-        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=2;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=3;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         param[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;param[1].DescriptorTable={1,&range};param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=2;rs.pParameters=param;rs.NumStaticSamplers=1;rs.pStaticSamplers=&sampler;rs.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=2;rs.pParameters=param;D3D12_STATIC_SAMPLER_DESC samplers[2]={sampler,sampler};
+        samplers[1].ShaderRegister=1;samplers[1].AddressU=samplers[1].AddressV=D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        samplers[1].MaxLOD=8.f;rs.NumStaticSamplers=2;rs.pStaticSamplers=samplers;rs.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         ComPtr<ID3DBlob> serialized,error;ck(D3D12SerializeRootSignature(&rs,D3D_ROOT_SIGNATURE_VERSION_1,&serialized,&error));ck(device->CreateRootSignature(0,serialized->GetBufferPointer(),serialized->GetBufferSize(),IID_PPV_ARGS(&root)));
         ComPtr<ID3DBlob> vs,ps;ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"VS","vs_5_0",0,0,&vs,&error));ck(D3DCompile(shader,strlen(shader),nullptr,nullptr,nullptr,"PS","ps_5_0",0,0,&ps,&error));
         D3D12_INPUT_ELEMENT_DESC layout[]={{"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"COLOR",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",0,DXGI_FORMAT_R32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",1,DXGI_FORMAT_R32_FLOAT,0,28,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},{"TEXCOORD",2,DXGI_FORMAT_R32G32_FLOAT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
@@ -162,6 +166,33 @@ public:
         auto hp=heap(D3D12_HEAP_TYPE_UPLOAD);auto bd=buffer(sizeof(Vertex)*capacity);ck(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&vertices)));D3D12_RANGE read{0,0};ck(vertices->Map(0,&read,reinterpret_cast<void**>(&mapped)));
         ck(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)));ck(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),pso.Get(),IID_PPV_ARGS(&list)));ck(list->Close());
         ck(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));eventHandle=CreateEvent(nullptr,FALSE,FALSE,nullptr);if(!eventHandle)throw std::runtime_error("Fence event creation failed");
+    }
+    // Three RGBA8 layers per surface, each with a full mip chain.
+    void loadSurfaces(const std::filesystem::path& file){
+        std::ifstream input(file,std::ios::binary);
+        constexpr UINT slices=69*3,levels=slices*9;
+        if(!input||std::filesystem::file_size(file)!=slices*87381ull*4)return;
+        D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        d.Width=d.Height=256;d.DepthOrArraySize=slices;d.MipLevels=9;
+        d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;
+        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(levels);
+        UINT64 total=0;device->GetCopyableFootprints(&d,0,levels,0,footprints.data(),nullptr,nullptr,&total);
+        ComPtr<ID3D12Resource> staging;auto hp=heap(D3D12_HEAP_TYPE_UPLOAD);auto bd=buffer(total);
+        ck(device->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&staging)));
+        BYTE* mem=nullptr;D3D12_RANGE empty{0,0};ck(staging->Map(0,&empty,reinterpret_cast<void**>(&mem)));
+        for(auto& entry:footprints){
+            const auto& f=entry.Footprint;
+            for(UINT y=0;y<f.Height;++y)
+                input.read(reinterpret_cast<char*>(mem+entry.Offset+size_t(y)*f.RowPitch),f.Width*4);
+        }
+        staging->Unmap(0,nullptr);if(!input)return;
+            auto def=heap(D3D12_HEAP_TYPE_DEFAULT);ck(device->CreateCommittedResource(&def,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&surfaceTexture)));
+            ck(allocator->Reset());ck(list->Reset(allocator.Get(),nullptr));
+            for(UINT i=0;i<levels;++i){D3D12_TEXTURE_COPY_LOCATION dst{},src{};dst.pResource=surfaceTexture.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.SubresourceIndex=i;src.pResource=staging.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=footprints[i];list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);}
+            auto b=barrier(surfaceTexture.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2DArray.MipLevels=9;srv.Texture2DArray.ArraySize=slices;auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();
+            handle.ptr+=2*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            device->CreateShaderResourceView(surfaceTexture.Get(),&srv,handle);
     }
     bool loadRpg(const std::filesystem::path& dir){
         constexpr UINT tw=1280,th=720,slices=9;
@@ -243,7 +274,7 @@ public:
         auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
         const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
-        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;
+        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=surfaceTexture.Get()?1.f:0.f;
         for(int j=0;j<3;++j)c.tint[j]=packs::active.light[j]*.01f;
         if(packs::active.tile.size()==64){
             c.tint[3]=1;
@@ -408,7 +439,7 @@ static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forw
             float light=.60f+.40f*std::max(0.f,n.x*.32f+n.y*.87f+n.z*.35f);
             Color c{(.36f+(.22f-.36f)*grass)*light,(.24f+(.53f-.24f)*grass)*light,(.15f+(.18f-.15f)*grass)*light};
             c.r+=(.34f*light-c.r)*rock;c.g+=(.32f*light-c.g)*rock;c.b+=(.33f*light-c.b)*rock;
-            v.push_back({p.x,p.y,p.z,c.r,c.g,c.b,0,990.f});
+            v.push_back({p.x,p.y,p.z,c.r,c.g,c.b,0,990.f,grass,rock});
         }
     };
 #include "PlanetView.inl"
@@ -4959,7 +4990,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.17 Foundations",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.18 Surface",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -4985,6 +5016,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         lowpoly::Catalog catalog(gameDirectory/L"assets"/L"lowpoly");
         atelier::models=&catalog;
         DragAcceptFiles(hwnd,TRUE);ShowWindow(hwnd,show);Renderer renderer(hwnd,width,height);
+        renderer.loadSurfaces(gameDirectory/L"assets"/L"surfaces.edw");
         bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");
         titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);titleScreen::resumeLast();
         std::vector<Vertex> v;v.reserve(200000);

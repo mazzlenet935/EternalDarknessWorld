@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(EternalDarknessWorld VERSION 0.1.17 LANGUAGES C CXX)
+project(EternalDarknessWorld VERSION 0.1.18 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
@@ -120,13 +120,23 @@ if(WIN32)
   add_test(NAME OnlineDedicated COMMAND OnlineTests)
   set_tests_properties(OnlineDedicated PROPERTIES TIMEOUT 25)
   add_executable(EternalDarknessWorld WIN32 src/Main.cpp src/VorbisDecoder.cpp)
-  add_dependencies(EternalDarknessWorld EDWServer)
+  set(content_dir "$<TARGET_FILE_DIR:EternalDarknessWorld>")
+  add_custom_target(EDWContent
+    COMMAND ${CMAKE_COMMAND} "-DEDW_OUT=${content_dir}" -P "${CMAKE_CURRENT_SOURCE_DIR}/assets/surface18/install.cmake"
+    VERBATIM)
+  add_dependencies(EternalDarknessWorld EDWServer EDWContent)
   add_custom_target(DeployEDWServer ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${server_dir}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:EDWServer>" "${server_dir}/$<TARGET_FILE_NAME:EDWServer>"
     DEPENDS EDWServer VERBATIM)
   if(CMAKE_BINARY_DIR MATCHES "/build-native$")
     add_dependencies(EternalDarknessWorld DeployEDWServer)
+    # The runner also launches a copy of the executable one level above build-native.
+    add_custom_command(TARGET EDWContent POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/../assets"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${content_dir}/assets/surfaces.edw" "${CMAKE_BINARY_DIR}/../assets/surfaces.edw"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${content_dir}/assets/library/sonidos/Nuevos" "${CMAKE_BINARY_DIR}/../assets/library/sonidos/Nuevos"
+      VERBATIM)
   endif()
   target_compile_definitions(EternalDarknessWorld PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_link_libraries(EternalDarknessWorld PRIVATE EDWClient d3d12 dxgi d3dcompiler user32 gdi32 winmm shell32 windowscodecs ole32 comdlg32)

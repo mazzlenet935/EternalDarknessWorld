@@ -27,6 +27,34 @@ float3 swatch(uint code){
     if(k>=40)col=lerp(col,k<80?float3(1,.9,.69):float3(.29,.13,.05),.32);
     return col*(m==0?.91:m==1?1.12:m==2?.99:m==3?.82:.71);
 }
+// RGB/roughness, DirectX normal XY/AO/metal, emission/transmission.
+Texture2DArray surfaces : register(t2);
+SamplerState repeatUV : register(s1);
+static const int clothMap[82] = {-1,41,44,27,43,43,-1,39,42,40,30,37,31,15,46,38,-1,-1,-1,-1,-1,45,-1,-1,-1,-1,28,29,33,32,-1,50,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,34,35,36,47,48,49,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68};
+static const int stockMap[16] = {16,15,15,15,17,17,1,11,18,23,21,25,22,15,15,20};
+static const int blockMap[26] = {-1,3,0,1,16,2,4,18,36,51,10,15,7,8,5,53,15,15,-1,-1,-1,-1,-1,-1,-1,57};
+float3 finishSurface(int layer,float2 uv,float3 tint,float3 world,float paintMix){
+    float2 gx=ddx(uv),gy=ddy(uv);
+    float4 base=surfaces.SampleGrad(repeatUV,float3(uv,layer*3),gx,gy);
+    float4 packedN=surfaces.SampleGrad(repeatUV,float3(uv,layer*3+1),gx,gy);
+    float4 glow=surfaces.SampleGrad(repeatUV,float3(uv,layer*3+2),gx,gy);
+    float2 slope=packedN.xy*2-1;
+    float3 normalTS=float3(slope,sqrt(saturate(1-dot(slope,slope))));
+    // Project the light into the UV frame so rotated surfaces keep their relief.
+    float3 px=ddx(world),py=ddy(world);
+    float orientation=sign(gx.x*gy.y-gy.x*gx.y);
+    float3 tangent=(px*gy.y-py*gx.y)*orientation;
+    float3 bitangent=(py*gx.x-px*gy.x)*orientation;
+    tangent*=rsqrt(max(dot(tangent,tangent),1e-16));
+    bitangent*=rsqrt(max(dot(bitangent,bitangent),1e-16));
+    float3 lamp=float3(-.46,.78,.42);
+    float3 lightTS=normalize(float3(dot(tangent,lamp),dot(bitangent,lamp),.57));
+    float relief=clamp(1+dot(normalTS-float3(0,0,1),lightTS)*1.35,.32,1.7);
+    float gloss=1-base.a;
+    float highlight=pow(saturate(dot(normalTS,normalize(lightTS+float3(0,0,1)))),8+60*gloss);
+    float3 paint=lerp(tint*(.38+base.rgb*1.22),base.rgb*(.5+dot(tint,float3(.25,.47,.13))),paintMix);
+    return paint*relief*packedN.b+gloss*(.14+.65*packedN.a+.18*glow.a)*highlight+glow.rgb;
+}
 float4 PS(P p):SV_TARGET {
   // Metric editor grid. Filter each spacing in screen pixels at grazing angles.
   if(p.mat==-10001){
@@ -90,7 +118,13 @@ float4 PS(P p):SV_TARGET {
   if(p.mat==-12){float4 art=libraryArt.Sample(rpgSampler,p.c.xy);art.rgb+=float3(.42,1,1)*max(0,p.c.z-1);return art;}
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;if(p.mat==-8)art.rgb+=float3(.42,1,1)*p.fabric.x;return art;}
   float3 color=p.c;float alpha=1;
-  if(p.mat>=1200 && p.mat<1216){
+  int sid=-1;
+  int codeMat=(int)p.mat;
+  if(codeMat>=1001 && codeMat<1082)sid=clothMap[codeMat-1000];
+  if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
+  if(eye.w>.5 && sid>=0){
+    color=finishSurface(sid,p.fabric,p.c,p.world,codeMat>=1032 && codeMat<1082 ? .87 : .25);
+  }else if(p.mat>=1200 && p.mat<1216){
     int k=(int)p.mat-1200;
     float2 uv=p.fabric;
     float fade=1-smoothstep(.008,.05,max(length(ddx(uv)),length(ddy(uv))));
@@ -191,7 +225,13 @@ float4 PS(P p):SV_TARGET {
     float n=lerp(lerp(pixelNoise(cell),pixelNoise(cell+float2(1,0)),f.x),lerp(pixelNoise(cell+float2(0,1)),pixelNoise(cell+1),f.x),f.y);
     float detail=pixelNoise(floor(p.world.xz*36+p.world.y*12));
     float fade=1.0-saturate(max(length(ddx(uv)),length(ddy(uv)))-.5);
-    color*=.84+.24*n+.10*detail*fade;
+    if(eye.w>.5){
+      float2 groundUV=(p.world.xz+p.world.y*float2(.36,.68))*.44;
+      float3 soil=finishSurface(0,groundUV,color,p.world,.35);
+      float3 grass=finishSurface(3,groundUV,color,p.world,.35);
+      float3 rock=finishSurface(1,groundUV,color,p.world,.35);
+      color=lerp(lerp(soil,grass,p.fabric.x),rock,p.fabric.y);
+    }else color*=.84+.24*n+.10*detail*fade;
     if(packTint.w>0.5){
       uint2 xy=(uint2)(frac(p.world.xz)*8.0);
       uint bits=tiles[xy.y/4][xy.y%4];
@@ -205,7 +245,11 @@ float4 PS(P p):SV_TARGET {
     float2 px=floor(frac(uv)*16.0);
     float n=pixelNoise(px+float2(id*19,face*7));
     float grain=pixelNoise(floor(px/2.0)+float2(id*7,face*11));
-    if(id==1){
+    int blockLayer=blockMap[clamp(id,0,25)];
+    if(eye.w>.5 && id<=25 && blockLayer>=0){
+      if(id==1 && !(axis==1 && side==1))blockLayer=0;
+      color=finishSurface(blockLayer,uv,color,p.world,.54);
+    }else if(id==1){
       float y=frac(p.world.y)*16.0;
       float fringe=11.0+floor(pixelNoise(float2(px.x+px.y,5))*4.0);
       if((axis==1&&side==0)||(axis!=1&&y<fringe))

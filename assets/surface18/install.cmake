@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.21)
+# Reassemble the transport chunks outside the game folder.
+function(edw_unpack name expected)
+  file(GLOB parts "${CMAKE_CURRENT_LIST_DIR}/${name}.[0-9][0-9]")
+  list(SORT parts)
+  set(bundle "${CMAKE_CURRENT_BINARY_DIR}/edw-${name}.zip")
+  if(WIN32)
+    # Keep the concatenation binary even when the Windows CRT uses text mode.
+    list(TRANSFORM parts REPLACE "^.*/" "")
+    list(JOIN parts "+" inputs)
+    file(TO_NATIVE_PATH "${bundle}" target_zip)
+    execute_process(COMMAND cmd.exe /D /C copy /Y /B ${inputs} "${target_zip}"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+  else()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E cat ${parts}
+                    OUTPUT_FILE "${bundle}" COMMAND_ERROR_IS_FATAL ANY)
+  endif()
+  file(SHA256 "${bundle}" actual)
+  if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "Incomplete EDW content pack: ${name}")
+  endif()
+  file(ARCHIVE_EXTRACT INPUT "${bundle}" DESTINATION "${EDW_OUT}")
+  file(REMOVE "${bundle}")
+endfunction()
+edw_unpack(maps 5c2242ef201b2d37f12ce41b8d801bcd5f3849b7c67d369c2cfe44beb226087b)
+edw_unpack(audio 6b163cdcfb1f5477b838d71d306120734b14c2aade2d42832381a44137a304fe)
