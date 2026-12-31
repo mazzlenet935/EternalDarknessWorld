@@ -103,18 +103,18 @@ struct World {
     bool collides(float x,float y,float z,float height=-1.f)const {
         if(height<0)height=bodyHeight();
         if(!terrain)return false;
-        for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,height-.02f))return true;
+        for(auto& b:terrain->dynamicBoxes)if(voxel::intersects(b,x,y+.015f,z,.31f,height-.015f))return true;
         if(terrain->smooth)return terrain->surfaceField.capsule(x,y,z,.31f,height);
         int x0=int(std::floor(x-.31f)),x1=int(std::floor(x+.31f-.001f)),y0=int(std::floor(y+.015f)),y1=int(std::floor(y+height)),z0=int(std::floor(z-.31f)),z1=int(std::floor(z+.31f-.001f));
         for(int a=x0;a<=x1;++a)for(int b=y0;b<=y1;++b)for(int c=z0;c<=z1;++c){
             voxel::I p{a,b,c};if(a<voxel::Min||a>=voxel::Max||c<voxel::Min||c>=voxel::Max||b<voxel::Bottom)return true;
             if(!voxel::solid(terrain->get(p)))continue;auto it=terrain->matter.find(p);if(it==terrain->matter.end()){
-                if(voxel::intersects({a+.5f,float(b),c+.5f,1,1,1,0},x,y+.015f,z,.31f,height-.02f))return true;
+                if(voxel::intersects({a+.5f,float(b),c+.5f,1,1,1,0},x,y+.015f,z,.31f,height-.015f))return true;
                 continue;
             }
             auto lo=[](float q,int n){return std::clamp(int(std::floor((q-n)*16)),0,15);};
             for(int i=lo(x-.31f,a);i<=lo(x+.31f-.001f,a);++i)for(int j=lo(y+.015f,b);j<=lo(y+height,b);++j)for(int k=lo(z-.31f,c);k<=lo(z+.31f-.001f,c);++k)
-                if(it->second.test(voxel::idx(i,j,k))&&voxel::intersects({a+(i+.5f)/16,b+j/16.f,c+(k+.5f)/16,.0625f,.0625f,.0625f,0},x,y+.015f,z,.31f,height-.02f))return true;
+                if(it->second.test(voxel::idx(i,j,k))&&voxel::intersects({a+(i+.5f)/16,b+j/16.f,c+(k+.5f)/16,.0625f,.0625f,.0625f,0},x,y+.015f,z,.31f,height-.015f))return true;
         }
         return false;
     }
@@ -164,7 +164,9 @@ struct World {
         actionBlend=fluid::approach(actionBlend,evading()?1.f:0.f,20,dt);
         float nextCrouch=crouchBlend+(desired-crouchBlend)*(1.f-std::exp(-15.f*dt));
         if(std::abs(nextCrouch-desired)<.005f)nextCrouch=desired;
-        if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,heightAt(nextCrouch)-lowProfile))crouchBlend=nextCrouch;
+        // Keep the crouched pose until the entire upright capsule clears the ceiling.
+        if(flying||nextCrouch>=crouchBlend||!collides(player.x,player.y,player.z,StandingHeight-lowProfile))
+            crouchBlend=nextCrouch;
         bool sprint=in.sprint&&crouchBlend<.01f&&!in.crouch&&vitals.canSprint();
         if(sprint&&len>.05f&&!flying&&!evading()&&!vitals.spendEnergy(10.f*dt)){vitals.exhausted=true;sprint=false;}
         

@@ -6049,7 +6049,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 for(auto& m:terrain.mobs)if(m.hp>0)wire({m.x,m.y,m.z,.6f,1.8f,.6f,0},{1,.29f,.25f});
                 auto pos=world.player;
                 constexpr float radius=.31f;
-                float low=pos.y+.015f+radius,high=pos.y+world.bodyHeight()-.005f-radius;
+                float low=pos.y+.015f+radius,high=pos.y+world.bodyHeight()-radius;
                 auto rimPoint=[&](float az,float el,float y){
                     float r=radius*std::cos(el);
                     return Vec{pos.x+r*std::cos(az),y+radius*std::sin(el),pos.z+r*std::sin(az)};

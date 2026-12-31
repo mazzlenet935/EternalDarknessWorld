@@ -150,8 +150,8 @@ public:
         if(!inside(x,z,r)||y<bottom)return true;
         bool edited=false;for(int i=tile(x-r);i<=tile(x+r);++i)for(int j=tile(z-r);j<=tile(z+r);++j)edited|=changed.contains({i,j});
         if(!edited)return y+.015f<height(x,z);
-        r=std::min(r,(h-.02f)*.5f);
-        float lo=y+.015f+r,hi=y+h-.005f-r;
+        r=std::min(r,(h-.015f)*.5f);
+        float lo=y+.015f+r,hi=y+h-r;
         // Probe overlapping spheres along the capsule. Refine near a slope or a brush seam.
         int count=std::max(1,int(std::ceil((hi-lo)/.15f)));
         for(int n=0;n<=count;++n){
