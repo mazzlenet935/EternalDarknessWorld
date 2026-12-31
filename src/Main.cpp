@@ -144,7 +144,7 @@ public:
         auto surfaceHandle=previewHandle;surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
         nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;nullView.Texture2D.MipLevels=1;device->CreateShaderResourceView(nullptr,&nullView,previewHandle);
-        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=32;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+        D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=36;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
         D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=3;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         param[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;param[1].DescriptorTable={1,&range};param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
@@ -246,7 +246,7 @@ public:
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
     void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
-    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio,UINT backgroundCount=0,XMMATRIX backgroundVP=XMMatrixIdentity(),Vec backgroundEye={}){
+    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio,UINT backgroundCount=0,XMMATRIX backgroundVP=XMMatrixIdentity(),Vec backgroundEye={},Vec sunDir={}){
         if(v.size()>capacity){
             // Large collections of layered decals can outgrow the initial upload heap.
             const size_t next=(v.size()+65535)&~size_t(65535);
@@ -274,14 +274,16 @@ public:
         auto rt=rtHeap->GetCPUDescriptorHandleForHeapStart();rt.ptr+=i*stride;auto ds=dsHeap->GetCPUDescriptorHandleForHeapStart();
         const float sky[]={.065f,.085f,.13f,1},backdrop[]={.745f,.785f,.785f,1};list->ClearRenderTargetView(rt,sky,0,nullptr);list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->OMSetRenderTargets(1,&rt,FALSE,&ds);
         D3D12_VIEWPORT viewport{0,0,float(w),float(h),0,1};D3D12_RECT scissor{0,0,LONG(w),LONG(h)};list->RSSetViewports(1,&viewport);list->RSSetScissorRects(1,&scissor);
-        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=surfaceTexture.Get()?1.f:0.f;
+        struct Constants{XMFLOAT4X4 vp;float eye[4];float tint[4];uint32_t tile[8];float sun[4];} c{};XMStoreFloat4x4(&c.vp,vp);c.eye[0]=eye.x;c.eye[1]=eye.y;c.eye[2]=eye.z;c.eye[3]=surfaceTexture.Get()?1.f:0.f;
+        c.sun[0]=sunDir.x;c.sun[1]=sunDir.y;c.sun[2]=sunDir.z;
+        c.sun[3]=lowpoly::dot(sunDir,sunDir)>.5f?1.f:0.f;
         for(int j=0;j<3;++j)c.tint[j]=packs::active.light[j]*.01f;
         if(packs::active.tile.size()==64){
             c.tint[3]=1;
             for(int j=0;j<64;++j){char digit=packs::active.tile[j];
                 c.tile[j/8]|=uint32_t(digit<='9'?digit-'0':digit-'a'+10)<<((j%8)*4);}
         }
-        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,32,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
+        list->SetGraphicsRootSignature(root.Get());list->SetGraphicsRoot32BitConstants(0,36,&c,0);ID3D12DescriptorHeap* heaps[]={rpgHeap.Get()};list->SetDescriptorHeaps(1,heaps);list->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
         D3D12_VERTEX_BUFFER_VIEW vb{vertices->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};list->IASetVertexBuffers(0,1,&vb);list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);if(backgroundCount){
             if(studio&&eal::studio()){
                 auto r=dock::layout.get(dock::Viewport);
@@ -289,8 +291,8 @@ public:
                 list->RSSetScissorRects(1,&area);
             }
             Constants bg=c;XMStoreFloat4x4(&bg.vp,backgroundVP);bg.eye[0]=backgroundEye.x;bg.eye[1]=backgroundEye.y;bg.eye[2]=backgroundEye.z;
-            list->SetGraphicsRoot32BitConstants(0,32,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
-            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,32,&c,0);
+            list->SetGraphicsRoot32BitConstants(0,36,&bg,0);list->DrawInstanced(backgroundCount,1,0,0);
+            if(!eal::studio())list->ClearDepthStencilView(ds,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);list->SetGraphicsRoot32BitConstants(0,36,&c,0);
         }
         if(studio){
             auto r=dock::layout.get(dock::Viewport);
@@ -299,6 +301,8 @@ public:
         }
         list->DrawInstanced(opaque-backgroundCount,1,backgroundCount,0);if(worldCount>opaque){list->SetPipelineState(transparentPso.Get());list->DrawInstanced(worldCount-opaque,1,opaque,0);}
         if(studio)list->RSSetScissorRects(1,&scissor);
+        // HUD, inventory and catalog swatches use neutral studio lighting.
+        list->SetGraphicsRoot32BitConstant(0,0,35);
         list->SetPipelineState(uiPso.Get());list->DrawInstanced(UINT(v.size())-worldCount,1,worldCount,0);
         b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);ck(swap->Present(1,0));wait();
     }
@@ -424,7 +428,24 @@ static void drawDrop(std::vector<Vertex>& v,const adventure::Drop& d){
  }else if(items::get(d.id))box(v,d.p,{.20f,.20f,.20f},rarityColor(d.id),d.age*2);else box(v,{d.p.x,d.p.y-.1f,d.p.z},{.20f,.2f,.20f},adventure::block(d.id)?voxelColor(voxel::Block(d.id)):Color{.76f,.16f,.34f},d.age*2);
 }
 static unsigned worldEpoch=0;
-static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forward,float aspect){
+// Offline worlds persist their simulation clock. Online clients share the UTC phase.
+static Vec solarDirection(double seconds){
+    constexpr double cycleSeconds=1200.0;
+    const float angle=XM_2PI*float(std::fmod(seconds,cycleSeconds)/cycleSeconds+1.0/6.0);
+    return {std::cos(angle),.96f*std::sin(angle),.28f*std::sin(angle)};
+}
+static void solarSky(std::vector<Vertex>& v,Vec forward,float aspect){
+    // Screen triangle with unnormalized corner rays for the 65 degree world camera.
+    Vec right=lowpoly::unit(lowpoly::cross(Vec{0,1,0},forward));
+    Vec up=lowpoly::cross(forward,right);
+    float spread=std::tan(XMConvertToRadians(32.5f));
+    auto vertex=[&](float x,float y){
+        Vec ray=blank::add(forward,blank::add(blank::mul(right,x*aspect*spread),blank::mul(up,y*spread)));
+        v.push_back({x,y,.999999f,ray.x,ray.y,ray.z,1,-20000.f});
+    };
+    vertex(-1,-1);vertex(3,-1);vertex(-1,3);
+}
+static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forward,float aspect,Vec sunDir={.32f,.87f,.35f}){
     auto& field=world.terrain->surfaceField;
     if(field.rules.debug()){
         box(v,{0,4.5f,0},{1024,.5f,1024},{.094f,.13f,.18f});
@@ -436,7 +457,7 @@ static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forw
             float depth=t.depth[i];
             float grass=std::clamp((n.y-.42f)*2.2f,0.f,1.f)*std::clamp(1-depth*2,0.f,1.f);
             float rock=std::clamp((depth-1.8f)*.45f+(.6f-n.y),0.f,1.f);
-            float light=.60f+.40f*std::max(0.f,n.x*.32f+n.y*.87f+n.z*.35f);
+            float light=.60f+.40f*std::max(0.f,n.x*sunDir.x+n.y*sunDir.y+n.z*sunDir.z);
             Color c{(.36f+(.22f-.36f)*grass)*light,(.24f+(.53f-.24f)*grass)*light,(.15f+(.18f-.15f)*grass)*light};
             c.r+=(.34f*light-c.r)*rock;c.g+=(.32f*light-c.g)*rock;c.b+=(.33f*light-c.b)*rock;
             v.push_back({p.x,p.y,p.z,c.r,c.g,c.b,0,990.f,grass,rock});
@@ -4990,7 +5011,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.18 Surface",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.19 Solar",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5802,6 +5823,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(playerRpg.level!=oldLevel||(!oldGate&&playerRpg.gateReady())){applyRpg();saveWorld();worldNotice=playerRpg.gateReady()?"CHENG LISTO: K PARA CULTIVAR":"NIVEL "+std::to_string(playerRpg.level)+" / CHI POINTS +";noticeTime=3;}
             updateGameCamera(world,std::min(elapsed,.1f));
             bool creating=mode==Mode::Creator;
+            Vec solar{};
+            if(!creating && mode!=Mode::Library && mode!=Mode::Tailor){
+                double seconds=network?std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count():double(terrain.clock);
+                solar=solarDirection(seconds);
+            }
             UINT backgroundCount=0;XMMATRIX backgroundVP=XMMatrixIdentity();Vec backgroundEye{};
             if(mode==Mode::Tailor){
                 v.clear();atelier::picks.clear();atelier::station(v,atelier::viewId,{0,0,0},true);
@@ -5840,7 +5866,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     box(v,{meters(p.x+p.w*.5f),meters(p.y),meters(p.z+p.l*.5f)+voxelAnimals::gaitOffset(p,identityClock,0,.65f)},{meters(p.w),meters(p.h),meters(p.l)},c);
                 });
                 if(eal::active)labDraw(renderer,v,catalog);}
-            }else if(mode==Mode::Library){v.clear();}else{v.clear();adaptiveFrame={};auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect,terrain);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
+            }else if(mode==Mode::Library){v.clear();}else{v.clear();adaptiveFrame={};auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);solarSky(v,sceneForward,sceneAspect);
+                backgroundCount=3;
+                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect,terrain);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
                 if(renderOptions.effects&&!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
                     for(int i=0;i<20;++i){float a=identityClock*(spiritual.raging()?2.6f:1.2f)+i*XM_2PI/20.f;float r=.75f+.08f*std::sin(identityClock*3+i);float h=.10f+.70f*(.5f+.5f*std::sin(a*2+identityClock));
@@ -6052,7 +6080,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.009f,aspect,white);
                 char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.925f,.009f,aspect,white);
                 std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
-            renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye);
+            renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye,solar);
         }
         if(network&&onlineGame.ready()){
             sendBag();onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing},.01f);

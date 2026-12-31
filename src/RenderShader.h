@@ -1,7 +1,7 @@
 #pragma once
 namespace edw::render {
 inline constexpr const char* shader=R"(
-cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; };
+cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
@@ -47,7 +47,7 @@ float3 finishSurface(int layer,float2 uv,float3 tint,float3 world,float paintMix
     float3 bitangent=(py*gx.x-px*gy.x)*orientation;
     tangent*=rsqrt(max(dot(tangent,tangent),1e-16));
     bitangent*=rsqrt(max(dot(bitangent,bitangent),1e-16));
-    float3 lamp=float3(-.46,.78,.42);
+    float3 lamp=solar.w>.5 ? solar.xyz : float3(-.46,.78,.42);
     float3 lightTS=normalize(float3(dot(tangent,lamp),dot(bitangent,lamp),.57));
     float relief=clamp(1+dot(normalTS-float3(0,0,1),lightTS)*1.35,.32,1.7);
     float gloss=1-base.a;
@@ -55,7 +55,32 @@ float3 finishSurface(int layer,float2 uv,float3 tint,float3 world,float paintMix
     float3 paint=lerp(tint*(.38+base.rgb*1.22),base.rgb*(.5+dot(tint,float3(.25,.47,.13))),paintMix);
     return paint*relief*packedN.b+gloss*(.14+.65*packedN.a+.18*glow.a)*highlight+glow.rgb;
 }
+)"
+R"(float daylight(){return smoothstep(-.14,.26,solar.y);}
+float twilight(){return 1-smoothstep(.0,.35,abs(solar.y));}
+float3 horizonTint(){
+    float3 horizon=lerp(float3(.075,.11,.21),float3(.66,.83,.98),daylight());
+    return lerp(horizon,float3(1,.52,.29),.83*twilight());
+}
+float3 skyColor(float3 ray){
+    float3 skyTop=lerp(float3(.013,.019,.067),float3(.13,.44,.87),daylight());
+    float3 sky=lerp(horizonTint(),skyTop,pow(saturate(ray.y),.58));
+    float sunDistance=length(ray-solar.xyz);
+    float moonDistance=length(ray+solar.xyz);
+    float3 sunlight=lerp(float3(1,.52,.22),float3(1,.97,.81),smoothstep(0,.44,solar.y));
+    float above=smoothstep(-.055,.01,ray.y);
+    sky+=sunlight*(.38*exp(-sunDistance*5)+.48*exp(-sunDistance*25))*above;
+    sky=lerp(sky,sunlight,(1-smoothstep(.036,.040,sunDistance))*above);
+    sky+=float3(.23,.34,.6)*exp(-moonDistance*14)*above;
+    sky=lerp(sky,float3(.79,.91,1),(1-smoothstep(.027,.03,moonDistance))*above);
+    float3 cell=ray*174;
+    float seed=pixelNoise(floor(cell.xy)+floor(cell.z)*float2(113,41));
+    float star=step(.993,seed)*(1-smoothstep(.035,.26,length(frac(cell)-.5)));
+    sky+=star*smoothstep(.04,.37,ray.y)*(1-daylight())*smoothstep(.035,.05,moonDistance);
+    return sky;
+}
 float4 PS(P p):SV_TARGET {
+  if(p.mat==-20000)return float4(skyColor(normalize(p.c)),1);
   // Metric editor grid. Filter each spacing in screen pixels at grazing angles.
   if(p.mat==-10001){
     float2 pos=p.world.xz;
@@ -258,6 +283,18 @@ float4 PS(P p):SV_TARGET {
     }else if(id==3){color*=.79+.27*n+.15*grain;}
     else if(id==10){color*=.55+.55*n+.38*grain;}
     else color*=.86+.23*n;
+  }
+  if(solar.w>.5){
+    float3 lightColor=lerp(float3(.38,.47,.71),float3(1.06,1.03,.98),daylight());
+    lightColor+=twilight()*float3(.31,.06,-.08);
+    float3 faceNormal=cross(ddy(p.world),ddx(p.world));
+    faceNormal*=rsqrt(max(dot(faceNormal,faceNormal),1e-16));
+    if(dot(faceNormal,eye.xyz-p.world)<0)faceNormal=-faceNormal;
+    float diffuse=saturate(dot(faceNormal,solar.xyz));
+    float direct=lerp(.82,1.14,diffuse);
+    if(codeMat==990)direct=1;
+    color*=lightColor*lerp(1,direct,daylight());
+    return float4(lerp(color,horizonTint(),p.fog*.93),alpha);
   }
   return float4(lerp(color,float3(.065,.085,.13),p.fog*.85),alpha);
 }
