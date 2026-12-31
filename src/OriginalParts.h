@@ -1264,7 +1264,8 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     if(underwear(p)&&p.fittedSlot==1){
         // The left and right leg shells separate during a stride. Sew a
         // pelvic gusset underneath them, independent of either leg joint.
-        float bottom=std::max(15.33f,pattern(p,33,{}).lo);
+        // Keep the center seam below the leg split even on high-cut styles.
+        constexpr float bottom=15.20f;
         for(float side:{-1.f,1.f}){
             auto patch=[&](int i,int j){
                 float t=j/6.f,u=(i-4)*.25f,x=u*(.60f+.42f*t);
