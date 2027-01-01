@@ -10,6 +10,7 @@ struct Patch {
     std::array<Vec,3> weights{};
     Vec color{};
     float outward=1;
+    bool frontal=false;
 };
 struct Layout {
     int bone=10;
@@ -24,10 +25,14 @@ inline bool contains(int anchor,int bone){
     if(anchor==4)return bone==4||bone==33||bone==7;
     return bone>=anchor&&bone<=anchor+2;
 }
-inline float facialHeight(size_t slot){
-    return slot<2?.225f:slot==2?.30f:.115f;
+inline float facialHeight(size_t slot,size_t body=1){
+    // Head-local units. The socket centers are at Y=33.81 and lips at 32.52.
+    if(body==lowpoly::age16)return slot<2?.146875f:slot==2?.203125f:.05625f;
+    if(body==lowpoly::age35)return slot<2?.184375f:slot==2?.23125f:.106875f;
+    if(body==0)return slot<2?.1875f:slot==2?.236f:.10f;
+    return slot<2?.175625f:slot==2?.226f:.095f;
 }
-inline Layout layout(const lowpoly::Mesh& mesh,const creator::Layer& l,float gap=0,float blink=1){
+inline Layout layout(const lowpoly::Mesh& mesh,const creator::Layer& l,float gap=0,float blink=1,size_t body=1){
     Layout out;
     out.bone=l.anchor?creator::anchors[l.anchor]:(l.slot<4||l.slot==6?10:4);
     if(l.mirror)out.bone=identity::oppositeBone(out.bone);
@@ -46,7 +51,7 @@ inline Layout layout(const lowpoly::Mesh& mesh,const creator::Layer& l,float gap
     out.rx=std::max(.025f,(hi.x-lo.x)*.5f);out.rz=std::max(.025f,(hi.z-lo.z)*.5f);
     out.radius=std::sqrt(out.rx*out.rz);
     out.low=low;out.high=high;
-    float y=out.bone==10?(l.slot<4?facialHeight(l.slot):l.slot==6?lo.y+(hi.y-lo.y)*.74f:(lo.y+hi.y)*.5f):
+    float y=out.bone==10?(l.slot<4?facialHeight(l.slot,body):l.slot==6?lo.y+(hi.y-lo.y)*.74f:(lo.y+hi.y)*.5f):
         out.bone==4?(l.slot<4?.08f:0.f):(lo.y+hi.y)*.5f;
     constexpr float rad=.0174532925199433f;
     // X slides the design along the contour. Z and Y rotation allow reaching
@@ -106,6 +111,13 @@ inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face
         std::array<Vec,3> p{};
         std::array<float,3> u{};
         for(size_t j=0;j<3;++j){p[j]=lowpoly::rebase(t.points[j],t.bone,l.bone);u[j]=arc(p[j],l);}
+        // One frontal projection across eyelids, eyeballs and lips. A cylindrical
+        // projection gives overlapping pieces different UVs at the same XY.
+        bool front=l.bone==10&&slot<4&&std::abs(l.centerU)<l.radius*.75f;
+        if(front){
+            if(std::min({p[0].z,p[1].z,p[2].z})>=l.z)continue;
+            for(int j=0;j<3;++j)u[j]=(l.mirror?-1.f:1.f)*(p[j].x-l.x)/(slot<3?1.15f:1.f);
+        }
         // Unwrap each triangle locally, then select the copy nearest the stamp.
         for(int j=1;j<3;++j)u[j]=u[0]+std::remainder(u[j]-u[0],period);
         float average=(u[0]+u[1]+u[2])/3.f;
@@ -151,7 +163,7 @@ inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face
                         auto a=poly.points[0].weights,b=poly.points[j].weights,d=poly.points[j+1].weights;
                         Vec cross=lowpoly::cross(blank::sub(b,a),blank::sub(d,a));
                         if(lowpoly::dot(cross,cross)<1.e-14f)continue;
-                        result.push_back({ti,{a,b,d},color,orientation});
+                        result.push_back({ti,{a,b,d},color,orientation,front});
                         if(result.size()>=maxTriangles)return result;
                     }
                 }

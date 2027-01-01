@@ -57,7 +57,84 @@ inline Mesh skinHair(const Mesh& body,size_t style){
     for(auto& t:body)if(t.bone==10)emit(emit,t.points[0],t.points[1],t.points[2],2);
     return mesh;
 }
+}
+namespace edw::appearance {
+// Centers of the shoulder socket and limb cross-sections measured on the
+// four imported meshes, in unscaled bind coordinates. Mirror X for right limbs.
+// Mesh storage stays relative to the original bone origins (anatomy::rest).
+struct Landmarks {Vec shoulder,elbow,wrist,hip,knee,ankle;};
+inline constexpr Landmarks shapes[]={
+    {{3.59f,28.62f,.42f},{3.71f,23.12f,.12f},{3.76f,17.9f,.05f},{1.71f,18.94f,-.06f},{1.77f,10.35f,-.22f},{1.62f,2.42f,.15f}},
+    {{3.10f,29.03f,.53f},{3.39f,23.32f,.04f},{3.75f,17.9f,-.06f},{1.65f,20.78f,-.24f},{1.59f,11.03f,.06f},{1.24f,2.4f,.17f}},
+    {{3.34f,28.32f,.73f},{3.52f,22.91f,.11f},{3.71f,17.9f,-.04f},{1.79f,19.19f,.32f},{1.68f,10.55f,.44f},{1.44f,2.36f,.44f}},
+    {{3.22f,29.24f,.41f},{3.37f,23.38f,-.08f},{3.76f,17.9f,-.08f},{1.68f,21.38f,-.29f},{1.61f,11.22f,.02f},{1.21f,2.41f,.13f}}
+};
+static_assert(std::size(shapes)==lowpoly::bodyCount);
+}
+namespace edw::lowpoly {
+// Slice the bind mesh along the horizontal guides on the tailor's dummy.
+// Preserve per-corner skinning separately from the section owning a triangle.
+inline Mesh sectionBody(const Mesh& raw,size_t id){
+    const auto& rig=appearance::shapes[id];
+    std::array<float,10> cuts{rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
+    std::sort(cuts.begin(),cuts.end());
+    struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;};
+    Mesh result;
+    result.reserve(raw.size()+3000);
+    for(const auto& t:raw){
+        if(t.bone==10||t.bone==7){result.push_back(t);continue;}
+        std::array<Corner,8> poly{},lower{},upper{};
+        int count=3;
+        for(int k=0;k<3;++k)poly[k]={anatomy::rest(t.bone,t.points[k]),t.normals[k],t.joints[k],t.tint[k]};
+        auto emit=[&](const auto& ring,int n){
+            for(int k=2;k<n;++k){
+                auto f=t;
+                auto a=ring[0].p,b=ring[k-1].p,c=ring[k].p;
+                auto normal=cross(blank::sub(b,a),blank::sub(c,a));
+                if(dot(normal,normal)<1.e-16f)continue;
+                float y=(a.y+b.y+c.y)/3.f;
+                if(t.bone==33||t.bone==36||t.bone==39||t.bone==37||t.bone==40||t.bone==4){
+                    int thigh=a.x+b.x+c.x>=0?36:39;
+                    f.bone=y>=20?4:y>=18?33:y>=rig.knee.y?thigh:thigh+1;
+                }else if(t.bone==15||t.bone==16||t.bone==21||t.bone==22)
+                    f.bone=(t.bone<20?15:21)+(y<rig.elbow.y);
+                int i=0;
+                for(int j:{0,k-1,k}){
+                    auto& v=ring[j];
+                    f.points[i]=anatomy::local(f.bone,v.p);f.normals[i]=v.n;
+                    f.joints[i]=v.joint;f.tint[i++]=v.tint;
+                }
+                result.push_back(f);
+            }
+        };
+        for(float h:cuts){
+            bool lo=false,hi=false;
+            for(int j=0;j<count;++j){lo|=poly[j].p.y<h;hi|=poly[j].p.y>h;}
+            if(!hi)break;
+            if(!lo)continue;
+            int nl=0,nu=0;
+            for(int j=0;j<count;++j){
+                auto a=poly[j],b=poly[(j+1)%count];
+                if(a.p.y<=h)lower[nl++]=a;
+                if(a.p.y>=h)upper[nu++]=a;
+                if(a.p.y>b.p.y)std::swap(a,b);
+                if(a.p.y<h&&b.p.y>h){
+                    float w=(h-a.p.y)/(b.p.y-a.p.y);
+                    Corner cut=w<=.5f?a:b;
+                    cut.p=blank::mix(a.p,b.p,w);cut.p.y=h;
+                    cut.n=unit(blank::mix(a.n,b.n,w));
+                    for(int ch=0;ch<3;++ch)cut.tint[ch]=static_cast<unsigned char>(std::lround(a.tint[ch]+w*(b.tint[ch]-a.tint[ch])));
+                    lower[nl++]=upper[nu++]=cut;
+                }
+            }
+            emit(lower,nl);poly=upper;count=nu;
+        }
+        emit(poly,count);
+    }
+    return result;
+}
 struct Catalog {
+    std::array<Mesh,bodyCount> sections;
     std::array<Mesh,bodyCount> bodies;
     std::array<Mesh,hairCount> hair;
     std::array<Mesh,hairCount-8> fittedFemale;
@@ -67,6 +144,7 @@ struct Catalog {
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
         for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
+        for(size_t i=0;i<bodyCount;++i)sections[i]=sectionBody(bodies[i],i);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
         for(size_t i=8;i<hair.size();++i){
             if(i>=48){

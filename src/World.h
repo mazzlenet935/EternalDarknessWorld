@@ -52,8 +52,8 @@ struct World {
     struct Support {float y;Vec up;bool hit;};
     // Vertical ray from above an ankle. Choose the nearest walkable surface
     // inside one step, including individual stair treads and rotated platforms.
-    static Support footRay(const voxel::Terrain& t,float x,float z,float reference){
-        const float top=reference+.38f,bottom=reference-.46f;
+    static Support footRay(const voxel::Terrain& t,float x,float z,float reference,float above=.38f,float below=.46f){
+        const float top=reference+above,bottom=reference-below;
         Support result{bottom,{0,1,0},false};
         if(t.smooth){
             t.surfaceField.nearby(x,z,.0005f,bottom,top,[&](const surfaceworld::Triangle& face){
@@ -82,6 +82,41 @@ struct World {
                 result={y,{0,1,0},true};
         }
         return result;
+    }
+    Support centerRay()const{
+        // The ball can touch a walkable incline above the point under its axis.
+        return footRay(*terrain,player.x,player.z,player.y,.325f,.26f);
+    }
+    void resolveRim(float dt){
+        if(!grounded||flying||!terrain->smooth||centerRay().hit)return;
+        // Only the rim is touching. Find the free side, including steep faces
+        // rejected by the walkable-normal filter. Never bypass wall collisions.
+        grounded=false;
+        float dx=0,dz=0;
+        for(int i=0;i<12;++i){
+            float a=i*.523598776f,c=std::cos(a),s=std::sin(a);
+            if(!collides(player.x+c*.065f,player.y-.003f,player.z+s*.065f)){
+                dx+=c;dz+=s;
+            }
+        }
+        float length=std::hypot(dx,dz);
+        if(length<.01f){
+            for(int i=0;i<12;++i){
+                float a=i*.523598776f,c=std::cos(a),s=std::sin(a);
+                if(footRay(*terrain,player.x+c*.21f,player.z+s*.21f,player.y,.325f,.26f).hit){
+                    dx-=c;dz-=s;
+                }
+            }
+            length=std::hypot(dx,dz);
+        }
+        if(length<.01f)return;
+        // Carry inertia through the short gaps between rim contacts. The
+        // regular swept movement resolves the displacement on the next tick.
+        dx/=length;dz/=length;
+        float speed=vx*dx+vz*dz;
+        if(speed<-.05f)return;
+        float push=std::max(0.f,std::min(1.65f,std::max(.48f,speed)+32.f*dt)-speed);
+        vx+=dx*push;vz+=dz*push;
     }
     float surface(float x,float z,float reference)const{
         if(!terrain)return ground(x,z);
@@ -347,6 +382,7 @@ struct World {
                     grounded=vy<=0&&collides(player.x,player.y-(terrain->smooth?.003f:.025f),player.z);
                     if(grounded&&terrain->smooth)vy=0;
                 }
+                resolveRim(dt);
                 if(player.y<(terrain->smooth?surfaceworld::Terrain::bottom:float(voxel::Bottom))){player={.5f,5.f,.5f};resetJump();}
             }
         }else{

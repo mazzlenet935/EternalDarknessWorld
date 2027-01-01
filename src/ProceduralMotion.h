@@ -116,13 +116,16 @@ inline void legIK(lowpoly::Matrices& m,const appearance::Appearance& a,int hip,i
 // Add only the support correction to the final animated ankles. The original
 // clips retain their horizontal stride, timing, and toe-off on level ground.
 struct ContactFilter{
+    Vec start[2]{};
+    World::Support support[2]{};
     float time=-1;
     float height[2]{},blend[2]{};
     Vec up[2]{{0,1,0},{0,1,0}};
 };
 inline void placeFeet(lowpoly::Matrices& m,const World& w,const appearance::Appearance& look,
                       const voxel::Terrain& terrain,ContactFilter& cache){
-    if(!w.grounded||w.flying||w.evading()||w.windup>0){cache=ContactFilter{};return;}
+    bool active=w.grounded&&!w.flying&&!w.evading()&&w.windup<=0;
+    if(!active)cache=ContactFilter{};
     float dt=w.motionTime-cache.time;
     float mix=cache.time<0||dt<0||dt>.16f?1.f:1.f-std::exp(-28.f*dt);
     cache.time=w.motionTime;
@@ -134,6 +137,9 @@ inline void placeFeet(lowpoly::Matrices& m,const World& w,const appearance::Appe
         ankle[i]=pivot(m,bone,look);
         float x=-ankle[i].x*scale,z=-ankle[i].z*scale;
         auto hit=World::footRay(terrain,w.player.x+x*c+z*s,w.player.z-x*s+z*c,w.player.y);
+        cache.start[i]={w.player.x+x*c+z*s,w.player.y+.38f,w.player.z-x*s+z*c};
+        cache.support[i]=hit;
+        if(!active)continue;
         float offset=hit.hit?std::clamp(hit.y-w.player.y,-.32f,.32f):0.f;
         float uneven=fluid::smooth(std::clamp((std::abs(offset)-.018f)/.055f,0.f,1.f));
         if(hit.hit)uneven=std::max(uneven,std::clamp((1-hit.up.y)*30.f,0.f,1.f));
@@ -145,6 +151,7 @@ inline void placeFeet(lowpoly::Matrices& m,const World& w,const appearance::Appe
         cache.up[i]=unit(blank::add(cache.up[i],blank::mul(blank::sub(hit.up,cache.up[i]),mix)),{0,1,0});
         pelvis=std::min(pelvis,cache.height[i]*cache.blend[i]);
     }
+    if(!active){cache.time=-1;return;}
     if(std::max(cache.blend[0],cache.blend[1])<.002f)return;
     pelvis=std::max(-.21f,pelvis*.94f);
     for(int j=0;j<int(blank::boneCount);++j)m[j].t.y+=pelvis/scale;

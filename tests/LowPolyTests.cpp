@@ -18,6 +18,27 @@ int main(int argc,char** argv){
         check(parts[1]==3824&&parts[2]+parts[3]==6856,"head and body");
         check((parts[3]>0)==(id==edw::lowpoly::age16),"age variant base outfit");
     }
+    for(size_t i=0;i<c.bodies.size();++i){
+        auto area=[](const edw::lowpoly::Mesh& m){
+            double sum=0;
+            for(auto& t:m){
+                auto a=edw::blank::sub(t.points[1],t.points[0]),b=edw::blank::sub(t.points[2],t.points[0]);
+                auto n=edw::lowpoly::cross(a,b);
+                sum+=std::sqrt(edw::lowpoly::dot(n,n));
+            }
+            return sum;
+        };
+        check(std::abs(area(c.sections[i])-area(c.bodies[i]))<.0001,"section area preserved");
+        const auto& rig=edw::appearance::shapes[i];
+        for(auto& t:c.sections[i])for(float y:{rig.knee.y,15.6f,18.f,20.f,rig.elbow.y,26.f,rig.shoulder.y}){
+            bool lo=false,hi=false;
+            for(auto q:t.points){
+                float h=edw::anatomy::rest(t.bone,q).y;
+                lo|=h<y-.0001f;hi|=h>y+.0001f;
+            }
+            check(!lo||!hi,"continuous guide cut");
+        }
+    }
     for(auto& body:c.bodies){
         check(body.size()<12000,"bounded prepared mesh");
         for(int bone:{17,23}){

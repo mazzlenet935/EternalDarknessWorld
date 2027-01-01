@@ -182,7 +182,7 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         if(editor&&atlasOn){
             static std::array<std::array<std::vector<Guide>,Shapes>,2> cache;
             auto& lines=cache[atlasBody][cloth.shape];
-            if(lines.empty())lines=patternGuides(models->bodies[atlasBody],cloth.shape);
+            if(lines.empty())lines=patternGuides(models->sections[atlasBody],cloth.shape);
             for(auto g:lines){
                 float x=g.u-g.x,y=g.v-g.y,len=std::hypot(x,y);
                 if(len<.0001f)continue;
@@ -200,15 +200,22 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         return;
     }
     if(!editor||tilt>-.2f){block(0,0,0,.65f,.05f,.56f,{.19f,.23f,.28f});block(0,.05f,0,.59f,.018f,.51f,gold);}
-    auto& body=models->bodies[id-1];
+    auto& body=models->sections[id-1];
     float scale=blank::modelScale*(editor?sizes[sizeId]:1.f);
-    auto at=[&](Vec p,int bone){p=posePoint(p,bone,id==1,editor?pose:0);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
+    DressForm form(id-1,editor?pose:0);
+    auto at=[&](Vec p,int bone){p=form.point(p,bone);return pos(p.x*scale,.07f+p.y*scale,p.z*scale);};
     for(auto& t:body){
         Vec p[3];
         for(int i=0;i<3;++i)p[i]=anatomy::rest(t.bone,t.points[i]);
-        auto n=lowpoly::unit(lowpoly::cross(blank::sub(p[1],p[0]),blank::sub(p[2],p[0])));
+        Vec posed[3];
+        for(int i=0;i<3;++i){
+            int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
+            posed[i]=at(p[i],joint);
+            p[i]=form.guide(p[i],joint);
+        }
+        auto n=lowpoly::unit(lowpoly::cross(blank::sub(posed[1],posed[0]),blank::sub(posed[2],posed[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
-        face(at(p[0],t.bone),at(p[1],t.bone),at(p[2],t.bone),shade({.98f,.97f,.94f},light),-1);
+        face(posed[0],posed[1],posed[2],shade({.98f,.97f,.94f},light),-1);
         if(!editor||guides)for(int k=0;k<3;++k){
             auto& vertex=v[v.size()-3+k];
             vertex.material=997;vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
@@ -219,7 +226,7 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         auto code=cloth.cells[f.cell];
         ClothFilter filter(cloth,f.cell,editor?&mark.area:nullptr);
         if(!code&&!filter.key)continue;
-        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,fitting(u,cloth)),f.bone);};
+        auto q=[&](const tailor::Point& u){return at(blank::add(u.p,fitting(u,cloth)),u.joint);};
         auto color=threadColor(code,true);
         color=preview(f.cell,color);
         face(q(f.a),q(f.b),q(f.c),shade(color,.78f+.21f*std::abs(f.a.n.z)),code?f.cell:-1);
@@ -284,7 +291,7 @@ static std::string sector(int shape,int i){
     static bool ready[2][Shapes]{};
     auto& zone=zones[atlasBody][shape];
     if(!ready[atlasBody][shape]){
-        for(auto& f:tailor::surface(models->bodies[atlasBody],shape))zone[f.cell]=static_cast<unsigned char>(f.bone);
+        for(auto& f:tailor::surface(models->sections[atlasBody],shape))zone[f.cell]=static_cast<unsigned char>(f.bone);
         ready[atlasBody][shape]=true;
     }
     int b=zone[i];
@@ -519,7 +526,7 @@ static void action(HWND hwnd,int id){
     else if(id==15){sizeId=(sizeId+1)%3;changeView(viewId);}
     else if(id==14){
         remember();
-        if(!sewing.equip(anatomyOf(models->bodies[look.body]))){notice="FALTA LA REGION CORPORAL";undo.pop_back();}
+        if(!sewing.equip(anatomyOf(models->sections[look.body]))){notice="FALTA LA REGION CORPORAL";undo.pop_back();}
         else notice=sewing.worn[sewing.active().shape]>=0?"PRENDA EQUIPADA":"PRENDA RETIRADA";
     }else if(id>=20&&id<20+Shapes&&sewing.active().shape!=id-20){remember();sewing.reshape(id-20);changeView(viewId);}
 

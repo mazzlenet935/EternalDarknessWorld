@@ -62,17 +62,6 @@ inline Vec deform(Vec q,const Appearance& a,int bone=-1){
     float zscale=1+(build-1)*.65f+(a.morph[Waist]-1)*waist*.5f+(a.morph[Hips]-1)*hips*.6f+(a.morph[Head]-1)*head*.6f+(a.morph[Arms]-1)*arm*.5f+(a.morph[Legs]-1)*leg*.5f;
     return {q.x*xscale,(q.y+.2f)*stature(a)-.2f,q.z*zscale};
 }
-// Centers of the shoulder socket and limb cross-sections measured on the
-// four imported meshes, in unscaled bind coordinates. Mirror X for right limbs.
-// Mesh storage stays relative to the original bone origins (anatomy::rest).
-struct Landmarks {Vec shoulder,elbow,wrist,hip,knee,ankle;};
-inline constexpr Landmarks shapes[]={
-    {{3.59f,28.62f,.42f},{3.71f,23.12f,.12f},{3.76f,17.9f,.05f},{1.71f,18.94f,-.06f},{1.77f,10.35f,-.22f},{1.62f,2.42f,.15f}},
-    {{3.10f,29.03f,.53f},{3.39f,23.32f,.04f},{3.75f,17.9f,-.06f},{1.65f,20.78f,-.24f},{1.59f,11.03f,.06f},{1.24f,2.4f,.17f}},
-    {{3.34f,28.32f,.73f},{3.52f,22.91f,.11f},{3.71f,17.9f,-.04f},{1.79f,19.19f,.32f},{1.68f,10.55f,.44f},{1.44f,2.36f,.44f}},
-    {{3.22f,29.24f,.41f},{3.37f,23.38f,-.08f},{3.76f,17.9f,-.08f},{1.68f,21.38f,-.29f},{1.61f,11.22f,.02f},{1.21f,2.41f,.13f}}
-};
-static_assert(std::size(shapes)==lowpoly::bodyCount);
 inline Vec bindPivot(int id,const Appearance& a){
     const auto& s=shapes[a.body];
     Vec p=blank::bones[id].pivot;

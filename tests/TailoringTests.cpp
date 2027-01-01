@@ -85,7 +85,7 @@ int main(int argc,char** argv){
     for(int i=0;i<480;++i)old<<(i?" 40":" 0");
     if(!copy.read(old)||copy.active().area()!=N-16||copy.active().cells[4]!=40)return 21;
     Vec front{1,24,-2.6f};
-    if(formPoint(front,true).z<=front.z||formPoint(front,false).z!=front.z)return 22;
+    for(int id:{0,1})if(std::abs(DressForm(id,2).point(front,4).z-front.z)>.0001f)return 22;
     inv.reshape(Feet);if(inv.equip({true,true,true,true,false}))return 23;
     if(!inv.equip({true,true,true,true,true}))return 24;
     std::stringstream saved;inv.write(saved);
@@ -106,9 +106,11 @@ int main(int argc,char** argv){
         if(shell.size()!=960||!covered(body,shell,38)||!covered(body,shell,41))return 36;
         for(auto& t:shell)for(auto n:t.normals)if(!std::isfinite(n.x+n.y+n.z))return 37;
         for(int side:{-1,1})for(int pose:{0,1,2}){
-            Vec seam{side*3.27f,26.17f,0};
-            auto arm=posePoint(seam,side>0?15:21,true,pose);
-            auto torso=posePoint(seam,4,true,pose);
+            int id=std::string(sex)=="male"?0:1;
+            DressForm form(id,pose);
+            Vec seam=appearance::shapes[id].shoulder;seam.x*=side;
+            auto arm=form.point(seam,side>0?15:21);
+            auto torso=form.point(seam,4);
             if(std::abs(arm.x-torso.x)+std::abs(arm.y-torso.y)>.0001f)return 38;
         }
         for(int s=0;s<Shapes;++s){
@@ -129,9 +131,15 @@ int main(int argc,char** argv){
             if(used<300)return 11;
         }
         for(int side:{-1,1}){
-            Vec hand{side*3.85f,16,0};int bone=side>0?17:23;
-            auto t=posePoint(hand,bone,true,0),a=posePoint(hand,bone,true,1),rest=posePoint(hand,bone,true,2);
-            if(std::abs(t.y-27.7f)>.01f||t.x*side<14||a.y>=t.y||a.y<=rest.y)return 30;
+            for(int id:{0,1}){
+                int bone=side>0?17:23;
+                Vec hand=appearance::shapes[id].wrist;hand.x*=side;
+                Vec shoulder=appearance::shapes[id].shoulder;shoulder.x*=side;
+                DressForm raised(id,0);
+                auto t=raised.point(hand,bone),a=DressForm(id,1).point(hand,bone),rest=DressForm(id,2).point(hand,bone);
+                auto pivot=raised.point(shoulder,bone-2);
+                if(std::abs(t.y-pivot.y)>.01f||t.x*side<12||a.y>=t.y||a.y<=rest.y)return 30;
+            }
         }
         std::erase_if(body,[](auto& t){return t.bone==10||(t.bone>=15&&t.bone<=17);});
         if(!wrap(body,Cap).empty()||wrap(body,Shirt).empty())return 12;

@@ -536,14 +536,18 @@ inline std::pair<float,float> innerEdges(int style,Vec c){
 }
 struct HemRange {float lo=-100,hi=100;};
 inline HemRange pattern(const Part& p,int b,Vec v){
-    if(!p.fittedSlot&&(b==15||b==21)&&(flower(p)||underwear(p)||p.style==1)){
-        float edge=30.f-std::abs(v.x)*.82f;
-        return {std::max(edge,underwear(p)&&p.style==31?24.f:19.65f),flower(p)?29.14f:underwear(p)&&p.style==31?28.4f:30.f};
+    // Use the same cut at each shared vertex, even across the triangle
+    // ownership boundary between the shoulder and upper arm.
+    if(!p.fittedSlot&&(flower(p)||underwear(p)||p.style==1)){
+        bool arm=b==15||b==21;
+        float hem=flower(p)?23.2f:underwear(p)&&p.style==31?24.f:19.7f;
+        float cuff=flower(p)?27.25f:26.85f;
+        return {arm?cuff:hem,flower(p)?29.14f:underwear(p)&&p.style==31?28.4f:30.f};
     }
     if(underwear(p)){
         if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
-        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+.58f,hi+.72f};}
-        return {p.style==30?15.58f:p.style==31?13.98f:11.08f,20.65f};
+        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+3.5f,hi+2.55f};}
+        return {p.style==30?18.1f:p.style==31?15.95f:12.65f,22.25f};
     }
     if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
     if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:19.65f,30.f};
@@ -554,12 +558,11 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(p.fittedSlot==14)return flower(p)?HemRange{19.18f,21.45f}:HemRange{19.25f,20.6f};
     if(p.fittedSlot==1){
-        if(!flower(p)&&!heraldic(p)&&b!=37&&b!=40)return {-100,20.05f};
+        if(!flower(p)&&!heraldic(p))return {p.style==1?12.85f:2.3f,22.25f};
         if(b==36||b==39){
             if(flower(p))return {-100,11.65f};
             if(heraldic(p))return p.name.ends_with("MUSLERAS")?HemRange{10.9f,100}:HemRange{-100,11.2f};
         }
-        if(!flower(p)&&!heraldic(p)&&(b==37||b==40))return {2.3f,100};
     }
     if(p.fittedSlot==15)return {-100,flower(p)?31.1f:31.2f};
     return {};
@@ -591,8 +594,10 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false){
     default:return false;
     }
     bool above=false,below=false;
-    for(auto pt:t.points){
-        Vec v=anatomy::rest(b,pt);auto limits=pattern(p,b,v);
+    for(size_t i=0;i<3;++i){
+        Vec v=anatomy::rest(b,t.points[i]);
+        int owner=p.fittedSlot==0?lowpoly::vertexBone(b,t.joints[i]):b;
+        auto limits=pattern(p,owner,v);
         if(!partial&&(v.y<limits.lo||v.y>limits.hi))return false;
         above|=v.y>=limits.lo;below|=v.y<=limits.hi;
     }
@@ -1057,7 +1062,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         }
         auto cut=[&](Polygon poly,bool lower,float inset=0.f){
             return clipBy(std::move(poly),[&](const CutVertex& v){
-                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
+                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,p.fittedSlot==0&&v.joint?int(v.joint):b,base);
                 return (lower?base.y-h.lo:h.hi-base.y)-inset;
             });
         };
@@ -1120,7 +1125,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             Polygon middle=surface;
             for(bool lower:{true,false}){
                 auto binding=clipBy(middle,[&](const CutVertex& v){
-                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
+                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,p.fittedSlot==0&&v.joint?int(v.joint):b,base);
                     return .23f-(lower?base.y-h.lo:h.hi-base.y);
                 });
                 emitSurface(binding,ivory,1);
@@ -1128,8 +1133,11 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             }
             emitSurface(middle,p.garmentColor,0);
         }else if(waistTrim){
-            emitSurface(band(surface,-100,19.3f),q.color,q.channel);
-            emitSurface(band(surface,19.3f,100),leather,1);
+            emitSurface(cut(surface,false,.72f),q.color,q.channel);
+            auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-21.53f;});
+            emitSurface(belt,leather,1);
+            for(float side:{-1.f,1.f})
+                relief(raised,b,stripe(belt,0,side*1.65f,.105f),p.garmentColor,.045f,0);
         }else if(topTrim){
             emitSurface(band(surface,-100,21.f),gold,1);
             emitSurface(band(surface,21.f,28.6f),q.color,q.channel);
@@ -1261,13 +1269,6 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
-    if(underwear(p)&&p.fittedSlot==1){
-        // Close only the central slit inside the leg shells. Never overlay
-        // the exterior fabric with a second front/back panel.
-        raised.quad(33,{-.18f,15.2f,0},{.18f,15.2f,0},
-                       {.24f,16.8f,0},{-.24f,16.8f,0},p.garmentColor);
-    }
-    if(p.fittedSlot==1&&!armored&&!underwear(p)){auto shape=skirtShape(body,under);beltLoops(raised,shape.wx-.16f,shape.wz-.16f,19.65f,p.garmentColor);}
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;

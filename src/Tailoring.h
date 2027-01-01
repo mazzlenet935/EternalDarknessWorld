@@ -1,5 +1,6 @@
 #pragma once
 #include "OriginalParts.h"
+#include "ZoraRig.h"
 #include <fstream>
 #include <sstream>
 namespace edw::tailor {
@@ -71,20 +72,6 @@ struct Trace{
         }
     }
 };
-// Change the form and its garment together, keeping player meshes intact.
-inline Vec formPoint(Vec p,bool male){
-    if(!male)return p;
-    float chest=anatomy::ease((p.y-19.f)/4.f)*anatomy::ease((31.f-p.y)/2.f);
-    float hip=anatomy::ease((p.y-10.f)/5.f)*anatomy::ease((22.f-p.y)/4.f);
-    float mid=anatomy::ease((p.y-17.f)/4.f)*anatomy::ease((26.f-p.y)/3.f);
-    if(p.z<0){
-        float weight=chest*anatomy::ease((3.7f-std::abs(p.x))/1.2f)*anatomy::ease(-p.z/1.4f);
-        float plane=-1.71f+.045f*p.x*p.x;
-        p.z+=(plane-p.z)*.82f*weight;
-    }
-    p.x*=1+.17f*chest+.10f*mid-.075f*hip;
-    return p;
-}
 struct Piece{
     int shape=Shirt;
     int easeCm=1;
@@ -253,22 +240,43 @@ inline void tile(Surface& dest,std::array<Point,3> pts,int bone){
         for(int i=2;i<n;++i)dest.push_back({poly[0],poly[i-1],poly[i],y*W+x%W,bone});
     }
 }
-// Position the complete arm around the shoulder. Preserve the axial length
-// after the dress form has been widened at the shoulders.
-inline Vec posePoint(Vec p,int bone,bool male,int pose){
-    Vec q=formPoint(p,male);
-    if(pose==2||!(bone==4||(bone>=15&&bone<=17)||(bone>=21&&bone<=23)))return q;
-    // Both copies of the armhole ring must follow exactly the same transform.
-    float side=p.x>0?1.f:-1.f;
-    float shoulder=anatomy::ease((std::abs(p.x)-2.15f)/2.6f);
-    float shared=anatomy::ease((p.y-23.65f)/2.f);
-    float weight=(bone==4?0.f:1.f)*(1-shared)+shared*shoulder;
-    if(weight<=0)return q;
-    Vec pivot{side*3.85f,27.7f,0},origin=formPoint(pivot,male);
-    float a=side*(pose==0?1.57079633f:.78539816f);
-    float x=p.x-pivot.x,y=p.y-pivot.y;
-    return blank::mix(q,{origin.x+x*std::cos(a)-y*std::sin(a),origin.y+x*std::sin(a)+y*std::cos(a),p.z},weight);
-}
+// Dress the imported male and female bodies directly. Fit the arm axis to
+// each shoulder/wrist pair and cancel the authored eight-degree rest tilt.
+struct DressForm{
+    appearance::Appearance look{};
+    lowpoly::Matrices matrices{};
+    DressForm(size_t body,int pose){
+        look.body=body;
+        const auto& rig=appearance::shapes[body];
+        blank::Pose bind{};
+        float lean=std::atan2(rig.wrist.x-rig.shoulder.x,rig.shoulder.y-rig.wrist.y)*57.2957795f;
+        float angle=pose==2?0.f:(pose==0?90.f:45.f)-lean;
+        for(int b:{15,21})bind[b].rotation.z=(b==15?-angle:angle)-blank::bones[b].rotation.z;
+        matrices=zora::fittedPose(bind,look);
+    }
+    Vec point(Vec p,int joint)const{
+        auto q=appearance::surfacePoint(matrices,joint,anatomy::local(joint,p),look);
+        return {-q.x/blank::modelScale,q.y/blank::modelScale-.2f,-q.z/blank::modelScale};
+    }
+    // Map measured pivots to the shader's guide coordinates in bind space.
+    Vec guide(Vec p,int joint)const{
+        const auto& rig=appearance::shapes[look.body];
+        bool arm=(joint>=15&&joint<=17)||(joint>=21&&joint<=23);
+        auto align=[](float v,float pivot,float mark,float radius){
+            return v+(mark-pivot)*anatomy::ease(1-std::abs(v-pivot)/radius);
+        };
+        if(arm){
+            p.y=align(p.y,rig.wrist.y,18,2);
+            p.y=align(p.y,rig.elbow.y,23,2);
+            p.x+=std::copysign(1.f,p.x)*(4.6f-rig.shoulder.x);
+        }else if(p.y<15){
+            p.y=align(p.y,rig.knee.y,10,3);
+            p.y=align(p.y,rig.ankle.y,2.5f,1.5f);
+        }
+        if(p.y>27)p.y=align(p.y,rig.shoulder.y,29,1.8f);
+        return p;
+    }
+};
 inline bool usesBone(int s,int b){
     if(s==Shirt)return b==4||b==15||b==16||b==21||b==22;
     if(s==Legs)return b==33||b==36||b==37||b==39||b==40;

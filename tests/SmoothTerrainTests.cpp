@@ -50,6 +50,18 @@ int main(){
            !Surface::touches(face,{.25f,.3f,.25f},1,.31f))return 36;
     }
     {
+        World edge(true,true);
+        edge.terrain->dynamicBoxes={{0,6,0,2,1,2,0}};
+        edge.player={.95f,7,0};
+        for(int i=0;i<30;++i)edge.step({},1.f/120);
+        if(!edge.grounded||!edge.centerRay().hit)return 42;
+        edge.player.x=1.025f;
+        edge.step({},1.f/120);
+        if(edge.grounded||edge.centerRay().hit)return 43;
+        for(int i=0;i<240;++i)edge.step({},1.f/120);
+        if(!edge.grounded||edge.player.x<1.30f||std::abs(edge.player.y-5)>.04f)return 44;
+    }
+    {
         World hill(true,true);
         auto& ground=hill.terrain->surfaceField;
         ground.rules.type=worlds::Type::Story;

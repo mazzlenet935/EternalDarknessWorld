@@ -783,6 +783,9 @@ static std::map<size_t,std::pair<std::string,creator::Snapshot>> customNPCs;
 static World* activeWorld=nullptr;
 struct LayerCache{cloth::Patch clothPatch;adaptive::Plan<identity::Triangle> meshPlan;size_t meshRevision=0;bool under=false,hideRear=false,skirt=false;Vec hangDirection{0,-1,0},hangVelocity{},hangAnchor{};float hangTime=-1;blank::Affine edit{};Vec pivot{};size_t irisStart=0;int gap=0,blinkStep=-1;surface::Layout surfaceLayout{};std::vector<surface::Patch> patches;creator::Layer spec;size_t body=size_t(-1);std::vector<identity::Triangle> mesh;};
 struct AvatarCache{
+ Vec eyeOffset{},eyeLocal[2]{};
+ size_t eyeBody=size_t(-1);
+
  procedural::ContactFilter feetContact;
  adaptive::Coverage coverage;
  adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
@@ -886,7 +889,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
     {
         // Ground-contact shadow proxy, not a dynamic shadow map.
         if(!preview&&!w.terrain&&!terrain)for(int i=0;i<24;i++){float a=i*XM_2PI/24,b=(i+1)*XM_2PI/24;Vec c{p.x,ground(p.x,p.z)+.018f,p.z};Vec q{p.x+.48f*cosf(a),0,p.z+.37f*sinf(a)},r{p.x+.48f*cosf(b),0,p.z+.37f*sinf(b)};q.y=ground(q.x,q.z)+.018f;r.y=ground(r.x,r.z)+.018f;tri(v,c,q,r,{.045f,.06f,.07f});}
-        const auto& body=catalog.bodies[bodyChoice];if(cache.footBody!=bodyChoice||cache.footMorph!=look.morph){cache.footBody=bodyChoice;cache.footMorph=look.morph;cache.restFoot=-appearance::footHeight(body,appearance::transforms(blank::Pose{},look),look);}
+        const auto& body=catalog.sections[bodyChoice];if(cache.footBody!=bodyChoice||cache.footMorph!=look.morph){cache.footBody=bodyChoice;cache.footMorph=look.morph;cache.restFoot=-appearance::footHeight(body,appearance::transforms(blank::Pose{},look),look);}
         lowpoly::Matrices matrices;
         std::array<Vec,eas::bones> extendedPoints{};
         float footCorrection=0;
@@ -1003,6 +1006,40 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         auto layered=[&](bool face,size_t slot){return extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[&](const auto& l){return l.face==face&&l.slot==slot;});};
         const float cy=cosf(yaw),sy=sinf(yaw);
         auto worldPoint=[&](Vec q){return Vec{p.x+q.x*cy+q.z*sy,p.y+q.y+footCorrection,p.z-q.x*sy+q.z*cy};};
+        auto headAt=[&](Vec local){return worldPoint(appearance::point(matrices,10,local,look));};
+        if(!preview && &cache==&playerAvatarCache){
+            Vec eyes[2]{};
+            for(int i=0;i<2;++i){
+                int sign=i?1:-1;
+                float u=sign*.0558f,y=surface::facialHeight(0,look.body);
+                if(extra){
+                    u+=sign*extra->eyeGap*.008f;
+                    y+=extra->eyeY*.01f;
+                    for(const auto& l:extra->layers)if(l.face&&l.slot==0&&!l.anchor){
+                        int side=l.mirror?-sign:sign;
+                        if(l.side&&l.side!=side)continue;
+                        float angle=l.angle*XM_PI/180,scale=l.scale*(l.side?1.f:1.f+extra->eyeSize*.08f);
+                        float pivot=l.side*.0558f,r=(side*.0558f-pivot)*scale;
+                        float gap=l.eyeDistance*.004f+(l.side?0.f:extra->eyeGap*.008f);
+                        float radius=.15f;
+                        if(l.rx||l.ry)radius=surface::layout(body,l).radius;
+                        u=(l.mirror?-1.f:1.f)*(l.x+l.z+l.ry*XM_PI/180*radius+pivot+side*gap+r*std::cos(angle));
+                        y=surface::facialHeight(0,look.body)+l.y+(l.side?0.f:extra->eyeY*.01f)+l.rx*XM_PI/180*radius+r*std::sin(angle);
+                        break;
+                    }
+                }
+                float x=u*1.15f;
+                auto& q=cache.eyeLocal[i];
+                if(cache.eyeBody!=bodyChoice||q.x!=x||q.y!=y){
+                    float z;
+                    if(!lowpoly::faceDepth(body,x,y,z))z=-.12f;
+                    q={x,y,z};
+                }
+                eyes[i]=headAt(identity::nose(q,identityLook.nose));
+            }
+            cache.eyeBody=bodyChoice;
+            cache.eyeOffset=blank::sub(blank::mix(eyes[0],eyes[1],.5f),p);
+        }
         if(preview&&eal::editing()){
             for(int j=0;j<int(blank::boneCount);++j){
                 auto pivot=anatomy::local(j,appearance::bindPivot(j,look));
@@ -1627,13 +1664,16 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     direct.ranges.push_back({beginGarment-direct.base,v.size()-direct.base,tailor::Inventory::pickBase+shape,{}});
             }
         }
+        Vec faceForward=lowpoly::unit(blank::sub(headAt({0,0,-.1f}),headAt({})));
         auto drawPatch=[&](const surface::Patch& patch,Vec color,float offset){
             if(patch.skin>=skinAt.size())return;
             size_t index=skinAt[patch.skin];
             if(index==size_t(-1)||index+2>=v.size())return;
             std::array<Vec,3> skinPoints;
             for(size_t j=0;j<3;++j)skinPoints[j]={v[index+j].x,v[index+j].y,v[index+j].z};
-            auto q=surface::posed(patch,skinPoints,offset);
+            auto q=surface::posed(patch,skinPoints,patch.frontal?0.f:offset);
+            // Same lift on both sides of every shared edge, including the iris.
+            if(patch.frontal)for(auto& corner:q)corner=blank::add(corner,blank::mul(faceForward,offset));
             float glow=labSurface(10);
             if(glow>0)color=blank::add(color,{glow*.4f,glow,glow});
             tri(v,q[0],q[1],q[2],material(color));
@@ -1715,7 +1755,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         stored.body=bodyChoice;stored.spec=l;
                         if(l.face){
                             stored.mesh.clear();
-                            stored.surfaceLayout=surface::layout(body,l,spacing,blinkOpen(eyeBlink));
+                            stored.surfaceLayout=surface::layout(body,l,spacing,blinkOpen(eyeBlink),bodyChoice);
                             stored.patches.clear();
                             if(!(l.slot==6&&(l.choice<=120||(l.choice>=135&&l.choice<=160))))stored.patches=surface::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,stored.surfaceLayout);
                             stored.irisStart=stored.patches.size();
@@ -1923,7 +1963,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     cached[i]=selected;decals[i].clear();
                     if(selected){
                         creator::Layer layer{true,i,selected};
-                        auto layout=surface::layout(body,layer,0,i<2?blinkOpen(blinkStep):1.f);
+                        auto layout=surface::layout(body,layer,0,i<2?blinkOpen(blinkStep):1.f,bodyChoice);
                         decals[i]=surface::project(body,identityCatalog->faces[i][selected-1],i,layout);
                     }
                 }
@@ -1951,11 +1991,11 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             // Original face surface with native, optional eye details.
             auto eyeDisc=[&](float center,float y,float rx,float ry,float offset,Color co){
                 auto at=[&](float x,float yy,Vec& out){if(extra){x+=(center<0?-1.f:1.f)*extra->eyeGap*.008f;yy+=extra->eyeY*.01f;}
-                    if(extra&&extra->blink&&std::fmod(clock,4.7f)>4.5f){float mid=.225f+extra->eyeY*.01f;yy=mid+(yy-mid)*std::max(.08f,std::abs(std::fmod(clock,4.7f)-4.6f)*10.f);}float z;if(!lowpoly::faceDepth(body,x,yy,z))return false;out=worldPoint(appearance::point(matrices,10,{x,yy,z-offset},look));return true;};
+                    if(extra&&extra->blink&&std::fmod(clock,4.7f)>4.5f){float mid=surface::facialHeight(0,look.body)+extra->eyeY*.01f;yy=mid+(yy-mid)*std::max(.08f,std::abs(std::fmod(clock,4.7f)-4.6f)*10.f);}float z;if(!lowpoly::faceDepth(body,x,yy,z))return false;out=worldPoint(appearance::point(matrices,10,{x,yy,z-offset},look));return true;};
                 Vec mid;if(!at(center,y,mid))return;
                 for(int i=0;i<16;++i){float a=i*XM_2PI/16,b=(i+1)*XM_2PI/16;Vec q,r;if(at(center+rx*cosf(a),y+ry*sinf(a),q)&&at(center+rx*cosf(b),y+ry*sinf(b),r))tri(v,mid,q,r,co);}
             };
-            for(float side:{-1.f,1.f}){float x=side*.067f*look.morph[appearance::EyeSpacing],k=look.morph[appearance::EyeSize]*(extra?1+extra->eyeSize*.08f:1);eyeDisc(x,.225f,.042f*k,.021f*k,.004f,{.93f,.93f,.95f});eyeDisc(x,.225f,.015f*k,.018f*k,.007f,material(extra&&extra->eyeTint?creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]):appearance::eyePalette[look.eyeColor]));eyeDisc(x,.225f,.007f*k,.011f*k,.009f,{.03f,.02f,.04f});if(extra&&extra->glint)eyeDisc(x+.005f,.232f,.004f,.004f,.011f,{1,1,1});}
+            for(float side:{-1.f,1.f}){float x=side*.067f*look.morph[appearance::EyeSpacing],k=look.morph[appearance::EyeSize]*(extra?1+extra->eyeSize*.08f:1);eyeDisc(x,surface::facialHeight(0,look.body),.042f*k,.021f*k,.004f,{.93f,.93f,.95f});eyeDisc(x,surface::facialHeight(0,look.body),.015f*k,.018f*k,.007f,material(extra&&extra->eyeTint?creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]):appearance::eyePalette[look.eyeColor]));eyeDisc(x,surface::facialHeight(0,look.body),.007f*k,.011f*k,.009f,{.03f,.02f,.04f});if(extra&&extra->glint)eyeDisc(x+.005f,surface::facialHeight(0,look.body)+.007f,.004f,.004f,.011f,{1,1,1});}
         }
 
         if(!preview){
@@ -2199,8 +2239,10 @@ static fluid::CameraRig cameraRig;static fluid::CameraMode cameraMode=fluid::Cam
 static std::vector<fluid::MagicBolt> magicBolts;
 static float ruptureManual=0,ruptureTime=0,ruptureRange=0;static voxel::I ruptureCell{};static voxel::AssistPoint rupturePoint{};
 static Vec aimOrigin(const World& world){
- float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
- return {world.player.x,y,world.player.z};
+ if(!spectator&&playerAvatarCache.eyeBody==look.body)
+     return blank::add(world.player,playerAvatarCache.eyeOffset);
+ float h=(31.2f+16*surface::facialHeight(0,look.body))*blank::modelScale*appearance::stature(look);
+ return {world.player.x,world.player.y+std::min(world.bodyHeight()-.08f,h-.45f*world.crouchBlend-world.lowProfile*.6f),world.player.z};
 }
 static void requestRupture(const World& w,voxel::I cell,float range){
  if(ruptureManual>0)return;auto o=aimOrigin(w);auto a=w.terrain->ruptureAssist(cell,o.x,o.y,o.z,yaw,pitch,range);
@@ -2220,20 +2262,20 @@ static void updateRupture(const World& w,float dt){
 }
 
 static void updateGameCamera(const World& world,float dt){
-    bool first=cameraMode==fluid::CameraMode::First;
-    float target=world.player.y+std::min(world.bodyHeight()-.08f,((first?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
-    cameraRig.update(world,target,fluid::cameraDirection(cameraMode,yaw,pitch),dt,cameraZoom.wanted(cameraMode));
+    cameraRig.update(world,aimOrigin(world).y,fluid::cameraDirection(cameraMode,yaw,pitch),dt,cameraZoom.wanted(cameraMode));
 }
 static float arrowHeight(const World& world){
-    return cameraRig.ready?std::clamp(cameraRig.height-world.player.y,.15f,2.8f):1.38f;
+    return aimOrigin(world).y-world.player.y;
 }
 static GameCamera gameCamera(const World& world){
-    auto c=cameraRig.view(world,cameraMode,yaw,pitch);return {c.eye,c.target};
+    Vec origin=aimOrigin(world),dir=fluid::cameraDirection(cameraMode,yaw,pitch);
+    if(cameraMode==fluid::CameraMode::First)return {origin,blank::add(origin,dir)};
+    float distance=cameraRig.obstruction(world,origin,dir,cameraRig.distance);
+    return {blank::sub(origin,blank::mul(dir,distance)),origin};
 }
 static voxel::Hit aimHit(const World& world,bool includeLiquids=true){
-    // The front view is an observation camera, not a reversal of player aiming.
-    auto d=fluid::lookDirection(yaw,pitch);float y=world.player.y+std::min(world.bodyHeight()-.08f,((cameraMode==fluid::CameraMode::First?1.62f:1.38f)-.45f*world.crouchBlend-world.lowProfile*.6f)*appearance::stature(look));
-    return world.terrain->ray(world.player.x,y,world.player.z,d.x,d.y,d.z,7.f,includeLiquids);
+    Vec o=aimOrigin(world),d=fluid::lookDirection(yaw,pitch);
+    return world.terrain->ray(o.x,o.y,o.z,d.x,d.y,d.z,7.f,includeLiquids);
 }
 static bool canBuild(const World& w,const voxel::Terrain::Placement& p){
  if(!p.valid||adventure::overlaps(p,w.player,.32f,w.bodyHeight()))return false;
@@ -5157,7 +5199,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.23 Ground Contact",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.24 Sightline",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5762,7 +5804,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 {
                     Vec origin=aimOrigin(world),dir=fluid::lookDirection(yaw,pitch);surfaceworld::Point o{origin.x,origin.y,origin.z},dd{dir.x,dir.y,dir.z};
                     if(soilMode&&!spectator&&!rules.debug()){
-                        o.y=world.player.y+arrowHeight(world);
                         soilHit=terrain.surfaceField.ray(o,dd,12.f);
                         if(soilMode==2&&soilHit.hit&&(soilPress||soilHeld)){
                             if(!levelHeight)levelHeight=soilHit.p.y;
@@ -6029,7 +6070,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 if(eal::active)labDraw(renderer,v,catalog);}
             }else if(mode==Mode::Library){v.clear();}else{v.clear();adaptiveFrame={};auto sceneCam=mode==Mode::Build?buildCamera():gameCamera(world);auto sceneForward=procedural::unit(blank::sub(sceneCam.target,sceneCam.eye));float sceneAspect=float(width)/std::max(1u,height);solarSky(v,sceneForward,sceneAspect);
                 backgroundCount=3;
-                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect,terrain);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
+                if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
+                if(mode==Mode::Playing)sceneCam=gameCamera(world);
+                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect,terrain);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);
                 if(renderOptions.effects&&!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
                     for(int i=0;i<20;++i){float a=identityClock*(spiritual.raging()?2.6f:1.2f)+i*XM_2PI/20.f;float r=.75f+.08f*std::sin(identityClock*3+i);float h=.10f+.70f*(.5f+.5f*std::sin(a*2+identityClock));
@@ -6260,9 +6303,54 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 centered(v,(std::string("E USAR / F MOVER / ")+atelier::views[atelier::aimed]).c_str(),-.225f,.008f,aspect,atelier::gold);
             }
             fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
-            if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.009f,aspect,white);
-                char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.925f,.009f,aspect,white);
-                std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.89f,.009f,aspect,white);}
+            if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.0055f,aspect,white);
+                char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.91f,.0055f,aspect,white);
+                std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.86f,.0055f,aspect,white);}
+            if(debug&&mode==Mode::Playing&&!spectator&&!inventoryOpen&&!mapOpen){
+                // Draw over the character so the body cannot hide a probe.
+                auto rayOverlay=[&](Vec a,Vec b,Color color,bool hit){
+                    auto project=[&](Vec p){return XMVector4Transform(XMVectorSet(p.x,p.y,p.z,1),view*projection);};
+                    auto va=project(a),vb=project(b);
+                    float wa=XMVectorGetW(va),wb=XMVectorGetW(vb);
+                    if(wb<=.06f)return;
+                    float bx=XMVectorGetX(vb)/wb,by=XMVectorGetY(vb)/wb;
+                    if(wa>.06f){
+                        float ax=XMVectorGetX(va)/wa,ay=XMVectorGetY(va)/wa;
+                        float dx=(bx-ax)*aspect,dy=by-ay,len=std::hypot(dx,dy);
+                        if(len>.001f){
+                            float x=-dy*.003f/(len*aspect),y=dx*.003f/len;
+                            quad(v,{ax+x,ay+y,0},{bx+x,by+y,0},{bx-x,by-y,0},{ax-x,ay-y,0},color,1);
+                        }
+                    }
+                    rect(v,bx-.008f/aspect,by+.008f,.016f/aspect,.016f,hit?color:Color{1,.15f,.12f});
+                };
+                auto& feet=playerAvatarCache.feetContact;
+                const Color palette[]={{1,.4f,.88f},{.23f,.68f,1},{1,.83f,.15f},{.28f,1,.8f}};
+                auto down=[&](Vec a,World::Support h,int i){
+                    rayOverlay(a,{a.x,h.y,a.z},palette[i],h.hit);
+                };
+                for(int i=0;i<2;++i)down(feet.start[i],feet.support[i],i);
+                auto center=world.centerRay();
+                down(blank::add(world.player,{0,.325f,0}),center,2);
+                Vec origin=aimOrigin(world),d=fluid::lookDirection(yaw,pitch);
+                surfaceworld::Point o{origin.x,origin.y,origin.z},dir{d.x,d.y,d.z};
+                auto surfaceHit=terrain.surfaceField.ray(o,dir,12.f);
+                bool found=surfaceHit.hit;
+                float reach=found?building::distance(o,surfaceHit.p):12.f;
+                for(const auto& b:terrain.dynamicBoxes){
+                    float k=building::rayBox(o,dir,b,reach);
+                    if(k>=0&&k<reach){reach=k;found=true;}
+                }
+                rayOverlay(origin,blank::add(origin,blank::mul(d,reach)),palette[3],found);
+                // Collinear rays collapse to one pixel in first person.
+                char label[64];
+                for(int i=0;i<4;++i){
+                    if(i<2)std::snprintf(label,sizeof label,"PIE %s  %s",i?"DER":"IZQ",feet.support[i].hit?"CONTACTO":"LIBRE");
+                    if(i==2)std::snprintf(label,sizeof label,"CAPSULA  %s",world.grounded?"SUELO":"AIRE");
+                    if(i==3)std::snprintf(label,sizeof label,"MIRA  %.2f M  %s",reach,found?"IMPACTO":"LIBRE");
+                    text(v,label,-.96f,.80f-i*.049f,.0055f,aspect,palette[i]);
+                }
+            }
             renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye,solar);
         }
         if(network&&onlineGame.ready()){
