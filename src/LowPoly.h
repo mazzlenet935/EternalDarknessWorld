@@ -110,14 +110,14 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
     auto h=collars[id];
     std::array<float,13> cuts{25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
     std::sort(cuts.begin(),cuts.end());
-    struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;FaceUV uv;};
+    struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;FaceUV uv;std::array<signed char,3> ear;};
     Mesh result;
     result.reserve(raw.size()+3000);
     for(const auto& t:raw){
         using Ring=std::array<Corner,10>;
         Ring poly{};
         int count=3;
-        for(int k=0;k<3;++k)poly[k]={anatomy::rest(t.bone,t.points[k]),t.normals[k],t.joints[k],t.tint[k],t.uv[k]};
+        for(int k=0;k<3;++k)poly[k]={anatomy::rest(t.bone,t.points[k]),t.normals[k],t.joints[k],t.tint[k],t.uv[k],t.ear[k]};
         auto emit=[&](const auto& ring,int n){
             for(int k=2;k<n;++k){
                 auto f=t;
@@ -137,7 +137,7 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 for(int j:{0,k-1,k}){
                     auto& v=ring[j];
                     f.points[i]=anatomy::local(f.bone,v.p);f.normals[i]=v.n;
-                    f.uv[i]=v.uv;f.joints[i]=v.joint;f.tint[i++]=v.tint;
+                    f.ear[i]=v.ear;f.uv[i]=v.uv;f.joints[i]=v.joint;f.tint[i++]=v.tint;
                 }
                 result.push_back(f);
             }
@@ -160,6 +160,7 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                     cut.p=blank::mix(a.p,b.p,w);
                     (lateral?cut.p.x:cut.p.y)=plane;
                     cut.n=unit(blank::mix(a.n,b.n,w));
+                    for(int axis=0;axis<3;++axis)cut.ear[axis]=static_cast<signed char>(std::lround(a.ear[axis]+w*(b.ear[axis]-a.ear[axis])));
                     cut.uv.u=uint16_t(std::lround(a.uv.u+w*(int(b.uv.u)-a.uv.u)));
                     cut.uv.v=uint16_t(std::lround(a.uv.v+w*(int(b.uv.v)-a.uv.v)));
                     for(int ch=0;ch<3;++ch)cut.tint[ch]=static_cast<unsigned char>(std::lround(a.tint[ch]+w*(b.tint[ch]-a.tint[ch])));
@@ -203,8 +204,14 @@ struct Catalog {
             for(auto& t:bodies[id])if(t.region==1){
                 ++heads;
                 int feature=parts.get();
-                if(feature<0||feature>4)throw std::runtime_error("Invalid portrait part");
-                t.feature=static_cast<unsigned char>(feature);
+                if(feature<0||feature>63)throw std::runtime_error("Invalid portrait part");
+                t.feature=static_cast<unsigned char>(feature&7);
+                // Upper bits identify movable ear corners. The sparse deltas
+                // flatten the pinna to a cap bounded by the fixed attachment.
+                for(int j=0;j<3;++j)if(feature&(8<<j)){
+                    if(!parts.read(reinterpret_cast<char*>(t.ear[j].data()),3))
+                        throw std::runtime_error("Incomplete ear binding");
+                }
                 for(auto& uv:t.uv){
                     auto pair=readU32(atlas);
                     uv={uint16_t(pair>>16),uint16_t(pair)};
@@ -212,6 +219,7 @@ struct Catalog {
             }
             if(heads!=3824)throw std::runtime_error("Incorrect portrait mesh");
         }
+        if(parts.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected ear data");
         if(atlas.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected portrait data");
         for(size_t i=0;i<bodyCount;++i)sections[i]=sectionBody(bodies[i],i);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));

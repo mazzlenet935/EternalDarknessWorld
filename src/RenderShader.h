@@ -13,6 +13,11 @@ if(v.mat>=1300&&v.mat<1430){
     o.irisTint=(v.c-256.0*hi)/255.0;
     o.c=hi/255.0;
 }
+if(v.mat>=1450&&v.mat<=1454){
+    float3 skin=floor(v.c/32768.0);
+    o.irisTint=v.c-32768.0*skin;
+    o.c=skin*packTint.xyz/255.0;
+}
 o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
@@ -235,7 +240,35 @@ R"(float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(codeMat>=1300 && codeMat<1430){
+  if(codeMat>=1450 && codeMat<=1454){
+    float3 upper=floor(p.irisTint/1024.0);
+    float3 rem=p.irisTint-1024.0*upper;
+    float3 lower=floor(rem/32.0);
+    float3 border=rem-32.0*lower;
+    float2 uv=p.fabric;
+    float x=abs(uv.x);
+    float arch=exp(-55.0*(x-.27)*(x-.27));
+    float width=codeMat==1453?.86:codeMat==1454?1.09:1;
+    x/=width;
+    float curve=saturate(1-x*x);
+    float top=curve*(.68+.24*arch);
+    float bottom=curve*.83;
+    if(codeMat==1451){top=curve*(.54+.55*arch);bottom=curve*.91;}
+    if(codeMat==1452){top=pow(curve,.70)*.94;bottom=pow(curve,.68)*1.05;}
+    if(codeMat==1453){top=curve*(.79+.35*arch);bottom=curve*1.10;}
+    if(codeMat==1454){top=curve*(.39+.12*arch);bottom=curve*.47;}
+    float y=uv.y+.04*x*x;
+    float dist=max(max(y-top,-y-bottom),x-1);
+    float aa=clamp(fwidth(dist),.012,.07);
+    float mask=1-smoothstep(-aa,aa,dist);
+    float3 lipstick=lerp(lower,upper,smoothstep(-.025,.025,y));
+    float rim=1-smoothstep(.015,.15,-dist);
+    lipstick=lerp(lipstick,border,rim)*packTint.xyz/31.0;
+    float gloss=exp(-55*(y+.36)*(y+.36)-10*x*x);
+    lipstick*=.76+.22*curve-.29*exp(-95*y*y);
+    lipstick+=.16*gloss*(.78+.22*cos(uv.x*110));
+    color=lerp(p.c,lipstick,mask);
+  }else if(codeMat>=1300 && codeMat<1430){
     int slot=(codeMat-1300)%65;
     float2 pos=p.fabric;
     float r=length(pos);
@@ -268,17 +301,19 @@ R"(float4 PS(P p):SV_TARGET {
     }
     color=lerp(p.c,dye,mask)*packTint.xyz;
 )"
-R"(  }else if(codeMat==1223){
+R"(  }else if(codeMat==1224){
+    color=portraitArt.Sample(rpgSampler,p.fabric).rgb*packTint.xyz;
+  }else if(codeMat==1223){
     // Head_Skin has peach fills on the lids and ears, separate from
     // the brown ink. Resolve the fills to the same lit skin as the face.
     float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
     float3 rgb=art*255.0;
     float2 texel=p.fabric*2048.0;
     bool brow=texel.y>1951 && texel.x>448 && texel.x<1082;
-    bool mouth=texel.x>1740 && texel.y<916;
+
     if(brow){
       color=float3(.49,.285,.18)*packTint.xyz;
-    }else if(!mouth && rgb.r>rgb.g && rgb.g>rgb.b){
+    }else if(rgb.r>rgb.g && rgb.g>rgb.b){
       float warm=smoothstep(8.0,18.0,rgb.r-rgb.b);
       float fill=warm*smoothstep(139.0,198.0,rgb.r);
       color=lerp(art*packTint.xyz,p.c,fill);

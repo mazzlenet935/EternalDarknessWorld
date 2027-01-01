@@ -190,8 +190,10 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     if(e.eyesConfigured||e.chibi||e.portraitMode||styled)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
     if(e.portraitMode||styled)out<<' '<<e.portraitMode;
     if(styled){
-        out<<" F1 "<<e.facial.texture;
+        out<<" F2 "<<e.facial.texture;
         for(int x:e.facial.shape)out<<' '<<x;
+        out<<' '<<e.facial.earLines;
+        for(int x:e.facial.type)out<<' '<<x;
         for(int x:e.facial.color)out<<' '<<x;
     }
     out<<'\n';
@@ -234,9 +236,21 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
             (!(more>>e.portraitMode)||e.portraitMode<0||e.portraitMode>2))return false;
         if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()){
             std::string version;
-            if(!(more>>version>>e.facial.texture)||version!="F1"||e.facial.texture<0||e.facial.texture>64)return false;
-            for(int& x:e.facial.shape)if(!(more>>x)||x< -10||x>10)return false;
-            for(int& x:e.facial.color)if(!(more>>x)||x< -1||x>0xffffff)return false;
+            if(!(more>>version>>e.facial.texture)||(version!="F1"&&version!="F2")||e.facial.texture<0||e.facial.texture>64)return false;
+            bool old=version=="F1";
+            for(int j=0;j<(old?int(portrait::BrowGap):int(portrait::Count));++j){
+                int& x=e.facial.shape[j];if(!(more>>x)||x< -10||x>10)return false;
+            }
+            if(!old){
+                if(!(more>>e.facial.earLines))return false;
+                for(int j=0;j<portrait::Families;++j){
+                    int& x=e.facial.type[j];if(!(more>>x)||x<0||x>=portrait::options[j])return false;
+                }
+            }
+            for(int j=0;j<(old?6:int(portrait::Dyes));++j){
+                int& x=e.facial.color[j];if(!(more>>x)||x< -1||x>0xffffff)return false;
+            }
+            e.facial.color[portrait::LegacyEar]=-1;
         }
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){

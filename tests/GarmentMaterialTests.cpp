@@ -384,6 +384,11 @@ int main(int argc,char** argv){
         sourceFace.extra.facial.shape[portrait::NoseTip]=-4;
         sourceFace.extra.facial.color[portrait::Lips]=0xaa5588;
         sourceFace.extra.facial.texture=52;
+        sourceFace.extra.facial.color[portrait::LowerLip]=0x230056;
+        sourceFace.extra.facial.color[portrait::LipEdge]=0xff00ff;
+        sourceFace.extra.facial.shape[portrait::EyeGap]=-8;
+        sourceFace.extra.facial.type[portrait::EarKind]=4;
+        sourceFace.extra.facial.earLines=false;
         sourceFace.extra.rgb=0x123456;
         std::stringstream faceSave;
         if(!creator::writeModel(faceSave,sourceFace)||!creator::readModel(faceSave,savedFace,bank)||

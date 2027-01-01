@@ -22,7 +22,7 @@ int main(int argc,char** argv){
         check(parts[1]==3824&&parts[2]+parts[3]==6856,"head and body");
         check((parts[3]>0)==(id==edw::lowpoly::age16),"age variant base outfit");
 
-        std::array<int,5> features{};
+        std::array<int,8> features{};
         for(const auto& t:c.bodies[id])if(t.region==1)++features.at(t.feature);
         check(features[1]==156&&features[2]==492&&features[3]==232&&features[4]==48,"portrait islands");
         edw::portrait::Style style;
@@ -31,6 +31,22 @@ int main(int argc,char** argv){
             auto neutral=edw::portrait::deform(point,id,t.feature,style);
             auto delta=edw::blank::sub(point,neutral);
             check(edw::lowpoly::dot(delta,delta)<1.e-10f,"neutral face");
+        }
+        check(features[5]==32&&features[6]==456&&features[7]>0,"ear and mouth bindings");
+        for(int ear=1;ear<=4;++ear){
+            edw::portrait::Style edit;
+            edit.type[edw::portrait::EarKind]=ear;
+            edit.shape[edw::portrait::EarGap]=10;
+            int changed=0;
+            for(auto& t:c.sections[id])if(t.region==1)for(int i=0;i<3;++i){
+                auto p=edw::anatomy::rest(t.bone,t.points[i]);
+                auto d=edw::blank::sub(edw::portrait::deform(p,id,t.feature,edit,t.ear[i]),p);
+                if(edw::lowpoly::dot(d,d)>1.e-10f){
+                    ++changed;
+                    check(t.ear[i][0]||t.ear[i][1]||t.ear[i][2],"ear moved skull");
+                }
+            }
+            check(changed>30,"ear preset inactive");
         }
         for(float side:{-1.f,1.f}){
             auto h=edw::portrait::heads[id];

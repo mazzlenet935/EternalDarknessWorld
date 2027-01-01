@@ -1773,7 +1773,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }
         const portrait::Style defaults{};
         const auto& style=extra?extra->facial:defaults;
-        const bool sculpt=originalFace&&style.shape!=defaults.shape;
+        const bool sculpt=originalFace&&(style.shape!=defaults.shape||style.type!=defaults.type);
         int irisSlot=irisAvailable.at(style.texture)?style.texture:0;
         auto dye=[&](int field,int fallback){
             return style.color[field]<0?fallback:style.color[field];
@@ -1801,7 +1801,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 Vec local=lowpoly::rebase(t.points[i],t.bone,joint);if(joint==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
                 if(sculpt&&skinMesh&&t.region==1){
                     Vec bind=anatomy::rest(joint,local);
-                    local=anatomy::local(joint,portrait::deform(bind,bodyChoice,t.feature,style));
+                    local=anatomy::local(joint,portrait::deform(bind,bodyChoice,t.feature,style,t.ear[i]));
                 }
                 Vec originalPoint=local;
                 local=deformPart(joint,local,hair,!hair);
@@ -1858,20 +1858,26 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     const auto& h=portrait::heads[bodyChoice];
                     int ink=t.feature==portrait::Brow?style.color[portrait::Brows]:
                             t.feature==portrait::Lash?style.color[portrait::Lashes]:-1;
-                    float blend=ink<0?0.f:1.f;
-                    if(!t.feature&&style.color[portrait::Lips]>=0&&bind.z< -1.8f){
-                        float x=(bind.x-h.center)/(.54f*h.scale),y=(bind.y-h.mouth)/(.18f*h.scale);
-                        blend=std::clamp((1-x*x-y*y)*2.2f,0.f,1.f);
-                        ink=style.color[portrait::Lips];
+                    bool paint=style.color[portrait::Lips]>=0||style.color[portrait::LowerLip]>=0||
+                               style.color[portrait::LipEdge]>=0||style.type[portrait::PaintKind]!=0;
+                    if(t.feature==portrait::LipSurface&&paint){
+                        int upper=dye(portrait::Lips,0xad4359),lower=dye(portrait::LowerLip,upper);
+                        int edge=dye(portrait::LipEdge,upper);
+                        // Encode a lit skin channel and three five-bit makeup channels.
+                        auto channel=[&](float base,int shift){
+                            int lit=int(std::clamp(base*light,0.f,1.f)*255+.5f);
+                            return float((lit<<15)|(((upper>>(shift+3))&31)<<10)|
+                                         (((lower>>(shift+3))&31)<<5)|((edge>>(shift+3))&31));
+                        };
+                        v.push_back({q.x,q.y,q.z,channel(skin.x,16),channel(skin.y,8),channel(skin.z,0),0,
+                            1450.f+style.type[portrait::PaintKind],(bind.x-h.center)/(.386f*h.scale),
+                            (bind.y-h.mouth+.007f)/(.139f*h.scale)});
+                        continue;
                     }
-                    if(!t.feature&&style.color[portrait::Ears]>=0&&bind.z>-.58f){
-                        blend=std::clamp((std::abs(bind.x)/h.scale-1.85f)*3.f,0.f,1.f)
-                              *portrait::fall((bind.y-h.y)/h.scale,1.25f);
-                        ink=style.color[portrait::Ears];
-                    }
-                    if(ink>=0)shadeColor=material(blank::mix(skin,creator::rgb(ink),blend));
-                    bool solid=(t.feature==portrait::Brow||t.feature==portrait::Lash)&&ink>=0;
-                    v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0,solid?0.f:1223.f,
+                    if(ink>=0)shadeColor=material(creator::rgb(ink));
+                    bool solid=ink>=0||(t.feature==portrait::Ear&&(!style.earLines||style.type[portrait::EarKind]==4));
+                    float code=solid?0.f:t.feature==portrait::Oral?1224.f:1223.f;
+                    v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0,code,
                                  t.uv[i].u/65535.f,t.uv[i].v/65535.f});
                     continue;
                 }
@@ -2812,7 +2818,7 @@ static constexpr const char* chapterNames[]={"ORIGEN","ANATOMIA","ROSTRO","ROSTR
 static constexpr int chapterRows[]={5,5,6,6,5,5};
 static constexpr const char* portraitPages[]={"CEJAS / PESTANAS","OJOS / IRIS","NARIZ","OREJAS","BOCA","BARBILLA"};
 static int portraitPage=0;
-static bool portraitSecondary=false;
+static int portraitChannel=0;
 static int chapterOf(EC id){
     for(int i=0;i<int(std::size(chapters));++i)for(int j=0;j<chapterRows[i];++j)if(chapters[i][j]==id)return i;
     return 0;
@@ -3500,7 +3506,7 @@ static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog,b
     if(account)scale=std::min(.52f*aspect/std::max(.01f,maxX-minX),.80f/std::max(.01f,maxY-minY));
     for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];
         if(account){p.x=-.37f+(p.x-(minX+maxX)*.5f)*scale/aspect;p.y=-.46f+(p.y-minY)*scale;}
-        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f&&(p.material<1300||p.material>=1430))p.material=0;v.push_back(p);}
+        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1300||p.material>=1430)&&(p.material<1450||p.material>1454))p.material=0;v.push_back(p);}
 }
 static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,float aspect,bool art){
     const size_t firstVertex=v.size();
@@ -4565,7 +4571,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 for(int j=0;j<rows;++j){
                     EC page=chapters[group][j];
                     button(33,y,214,rows==6?23:27,group==3?portraitPages[j]:sections[int(page)],[page,j](HWND){
-                        if(page==EC::Portrait){portraitPage=j;portraitSecondary=false;}
+                        if(page==EC::Portrait){portraitPage=j;portraitChannel=0;}
                         if(page==EC::Base)refreshLibrary();
                         switchECC(page);dock::layout.show(dock::Inspector);
                     },section==page&&(page!=EC::Portrait||portraitPage==j));
@@ -4737,51 +4743,86 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             button(1006,161,340,29,"MODELO BASE",[](HWND){switchECC(EC::Base);});
             return;
         }
-        static constexpr const char* modes[]={"AMBOS","ORIGINAL","CAPAS"};
-        for(int j=0;j<3;++j)button(1006+j*115,107,110,27,modes[j],[j](HWND){
-            remember();modelExtra.portraitMode=j;direct.clear();
-        },modelExtra.portraitMode==j);
         if(modelExtra.portraitMode==2){
-            button(1006,156,340,28,"EDITAR CAPAS",[](HWND){switchECC(EC::Eyes);});
+            label(1006,127,340,24,"ACTIVA EL MODELO ORIGINAL",muted,true);
+            button(1006,156,340,28,"MODELO BASE",[](HWND){refreshLibrary();switchECC(EC::Base);});
             return;
         }
         using namespace portrait;
-        static constexpr int limits[]={0,3,7,10,13,16,Count};
+        static constexpr int controls[6][6]={
+            {BrowHeight,BrowTilt,BrowGap,BrowThickness,LashLength,LashGap},
+            {EyeWidth,EyeHeight,EyeGap,EyeTilt,IrisSize,IrisAspect},
+            {NoseWidth,NoseLength,NoseTip,NoseHeight,NoseBridge,-1},
+            {EarWidth,EarHeight,EarPoint,EarGap,EarTilt,EarLift},
+            {LipWidth,LipHeight,Smile,MouthHeight,LipDepth,-1},
+            {JawWidth,ChinLength,ChinWidth,JawDepth,ChinTip,-1}
+        };
         static constexpr const char* fields[]={"ALTURA CEJA","GIRO CEJA","PESTANAS","ANCHO OJO","ALTO OJO","TAMANO IRIS","FORMA IRIS",
-            "ANCHO","LARGO","PUNTA","ANCHO","ALTURA","PUNTA","ANCHO","GROSOR","SONRISA","MANDIBULA","LARGO","ANCHO"};
-        int firstField=limits[portraitPage],endField=limits[portraitPage+1];
+            "ANCHO","LARGO","PUNTA","ANCHO","ALTURA","PUNTA","ANCHO","GROSOR","SONRISA","MANDIBULA","LARGO","ANCHO",
+            "SEP. CEJAS","GROSOR","SEP. PEST.","SEPARACION","INCLINAR","ALTURA","PUENTE","SEPARACION","INCLINAR","SUBIR",
+            "SUBIR","VOLUMEN","PERFIL","MENTON"};
+        static constexpr int kinds[6][2]={{BrowKind,LashKind},{EyeKind,-1},{NoseKind,-1},{EarKind,-1},{MouthKind,PaintKind},{JawKind,-1}};
+        static constexpr const char* titles[]={"CEJA","PESTANA","OJO","NARIZ","OREJA","BOCA","LABIAL","MANDIBULA"};
+        static constexpr const char* names[][5]={
+            {"NATURAL","RECTA","ARCO","ANGULAR"},
+            {"NATURAL","CORTA","LARGA","FELINA"},
+            {"NATURAL","ALMENDRA","REDONDO","FELINO"},
+            {"NATURAL","RESPINGADA","REDONDA","RECTA"},
+            {"NATURAL","ELFO","ELFO LARGO","REDONDA","SIN OREJAS"},
+            {"NATURAL","ANCHA","PEQUENA","SONRIENTE"},
+            {"CLASICO","CUPIDO","REDONDO","CORAZON","FINO"},
+            {"NATURAL","CUADRADA","EN V","REDONDA"}
+        };
         auto& style=modelExtra.facial;
-        for(int j=firstField;j<endField;++j)
-            step(146+31*(j-firstField),fields[j],std::to_string(style.shape[j]),[j](int d){
+        int row=106;
+        for(int family:kinds[portraitPage])if(family>=0){
+            step(row,titles[family],names[family][style.type[family]],[family](int d){
+                auto& n=modelExtra.facial.type[family];
+                int count=portrait::options[family];n=(n+(d<0?count-1:1))%count;
+            });
+            row+=29;
+        }
+        for(int j:controls[portraitPage])if(j>=0){
+            step(row,fields[j],std::to_string(style.shape[j]),[j](int d){
                 auto& value=modelExtra.facial.shape[j];value=std::clamp(value+d,-10,10);
             });
+            row+=29;
+        }
         if(portraitPage==1){
             int slot=style.texture;
             std::string name=slot==0?"ORIGINAL":slot>48?"PNG "+std::to_string(slot-48):"IRIS "+std::to_string(slot);
-            step(270,"TEXTURA",irisAvailable[slot]?name:"NO LOCAL",[](int d){
+            step(row,"TEXTURA",irisAvailable[slot]?name:"NO LOCAL",[](int d){
                 auto& n=modelExtra.facial.texture;
                 do{n=(n+(d<0?64:1))%65;}while(!irisAvailable[n]);
             });
-            label(1006,300,340,24,"ARRASTRA UN PNG AQUI",cyan,true);
+            label(1006,478,179,22,"ARRASTRA PNG",cyan,true);
         }
-        static constexpr int dyes[]={Brows,Whites,-1,Ears,Lips,-1};
-        static constexpr const char* colors[]={"CEJAS","PESTANAS","ESCLEROTICA","IRIS","LABIOS","OREJAS"};
-        int base=dyes[portraitPage];
-        if(base>=0){
-            bool dual=portraitPage<=1;
-            int dye=base+int(dual&&portraitSecondary);
-            for(int j=0;j<(dual?2:1);++j)
-                button(1006+j*172,331,dual?168:340,26,colors[base+j],[j](HWND){portraitSecondary=j==1;},dye==base+j);
-            button(1006,366,176,28,"COLOR ORIGINAL",[dye](HWND){remember();modelExtra.facial.color[dye]=-1;});
-            if(style.color[dye]>=0)fill(1006,402,176,23,material(creator::rgb(style.color[dye])));
-            wheel(1265,440,72,[dye](int color){modelExtra.facial.color[dye]=color;});
+        if(portraitPage==3){
+            button(1006,327,340,29,style.earLines?"LINEAS DE SOMBRA / SI":"LINEAS DE SOMBRA / NO",[](HWND){
+                remember();auto& lines=modelExtra.facial.earLines;lines=!lines;
+            },style.earLines);
         }
-        button(1006,526,340,29,"RESTABLECER ZONA",[firstField,endField,base](HWND){
+        static constexpr int channels[][3]={{Brows,Lashes,-1},{Whites,Irises,-1},{-1,-1,-1},{-1,-1,-1},
+                                              {Lips,LowerLip,LipEdge},{-1,-1,-1}};
+        static constexpr const char* colors[]={"CEJAS","PESTANAS","ESCLEROTICA","IRIS","SUPERIOR","","INFERIOR","BORDE"};
+        int page=portraitPage;
+        if(channels[page][0]>=0){
+            int count=page==4?3:2;
+            portraitChannel=std::clamp(portraitChannel,0,count-1);
+            int dye=channels[page][portraitChannel];
+            for(int j=0;j<count;++j)
+                button(1006+j*(342/count),343,342/count-3,26,colors[channels[page][j]],[j](HWND){portraitChannel=j;},j==portraitChannel);
+            button(1006,379,176,28,"COLOR ORIGINAL",[dye](HWND){remember();modelExtra.facial.color[dye]=-1;});
+            if(style.color[dye]>=0)fill(1006,414,176,23,material(creator::rgb(style.color[dye])));
+            wheel(1265,446,68,[dye](int color){modelExtra.facial.color[dye]=color;});
+        }
+        button(1006,526,340,29,"RESTABLECER ZONA",[page](HWND){
             remember();auto& face=modelExtra.facial;
-            std::fill(face.shape.begin()+firstField,face.shape.begin()+endField,0);
-            if(base>=0)face.color[base]=-1;
-            if(base==portrait::Brows||base==portrait::Whites)face.color[base+1]=-1;
-            if(base==portrait::Whites)face.texture=0;
+            for(int i:controls[page])if(i>=0)face.shape[i]=0;
+            for(int i:kinds[page])if(i>=0)face.type[i]=0;
+            for(int i:channels[page])if(i>=0)face.color[i]=-1;
+            if(page==1)face.texture=0;
+            if(page==3)face.earLines=true;
         });
         button(1006,563,340,29,"TONO DE PIEL",[](HWND){switchECC(EC::Skin);});
         return;
@@ -4885,6 +4926,13 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         if(!child)importPrimary();
     };
     if(section==EC::Base){
+        if(lowpoly::femaleBody(look.body)&&!modelExtra.chibi){
+            label(1006,264,340,23,"ROSTRO",gold,true);
+        static constexpr const char* modes[]={"AMBOS","ORIGINAL","CAPAS"};
+        for(int j=0;j<3;++j)button(1006+j*115,294,110,27,modes[j],[j](HWND){
+            remember();modelExtra.portraitMode=j;direct.clear();
+        },modelExtra.portraitMode==j);
+        }
         std::vector<std::filesystem::path> models;
         for(const auto& e:assetLibrary.entries)if(e.path.extension()==".edmodel"&&std::find(models.begin(),models.end(),e.path)==models.end())models.push_back(e.path);
         const size_t count=lowpoly::familyCount+3+models.size();
@@ -5549,7 +5597,7 @@ static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lo
  float scale=std::min(.47f*aspect/std::max(.01f,hiX-loX),.59f/std::max(.01f,hiY-loY));
  static std::vector<size_t> order;order.clear();for(size_t i=0;i+2<mesh.size();i+=3){if(face&&(mesh[i].y<loY||mesh[i+1].y<loY||mesh[i+2].y<loY))continue;order.push_back(i);}
  std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
- for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f&&(p.material<1300||p.material>=1430))p.material=0;v.push_back(p);}
+ for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1300||p.material>=1430)&&(p.material<1450||p.material>1454))p.material=0;v.push_back(p);}
 }
 #include "DebugGallery.inl"
 static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,const lowpoly::Catalog& catalog){
@@ -5664,7 +5712,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.33 Expression",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.34 Contour",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
