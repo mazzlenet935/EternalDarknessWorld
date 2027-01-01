@@ -2820,19 +2820,19 @@ static std::vector<Hit> hits;
 static bool wheelDragging=false;
 static int scrubRow=-1,scrubX=0;
 enum class EC{Race,Sex,Eyes,Hair,Iris,Head,Legs,Face,Tattoo,Marks,Skin,Shape,Clothes,Motion,Ears,Horns,Tail,Wings,Back,Items,Body,Voice,Base,Rig,Armor,Lashes,Portrait,Makeup};
-static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","IRIS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR","ARMADURA","PESTANAS","ROSTRO 2","MAQUILLAJE"};
+static const char* sections[]={"RAZA","SEXO","OJOS","CABELLO","IRIS","CRANEO","PIERNAS","ROSTRO","TATUAJES","MARCAS","TONO DE PIEL","FORMA","ROPA","ANIMACIONES","OREJAS","CUERNOS","COLA","ALAS","MOCHILAS","ACCESORIOS","CUERPO","VOZ","MODELO BASE","TRANSFORMAR","ARMADURA","PESTANAS","ROSTRO","MAQUILLAJE"};
 static bool legAdjust=false,showLayers=true,secondaryColor=false;
 static size_t layerPage=0;
-static constexpr EC chapters[][7]={
+static constexpr EC chapters[][8]={
     {EC::Race,EC::Base,EC::Sex,EC::Skin,EC::Voice},
     {EC::Shape,EC::Body,EC::Head,EC::Legs,EC::Rig},
-    {EC::Eyes,EC::Iris,EC::Lashes,EC::Face,EC::Hair,EC::Ears,EC::Makeup},
-    {EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait},
+    {EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Hair,EC::Makeup},
+    {EC::Eyes,EC::Iris,EC::Lashes,EC::Face,EC::Ears},
     {EC::Tattoo,EC::Marks,EC::Horns,EC::Wings,EC::Tail},
     {EC::Clothes,EC::Armor,EC::Items,EC::Back,EC::Motion}
 };
 static constexpr const char* chapterNames[]={"ORIGEN","ANATOMIA","ROSTRO","ROSTRO 2","RASGOS","EQUIPO Y ACCION"};
-static constexpr int chapterRows[]={5,5,7,6,5,5};
+static constexpr int chapterRows[]={5,5,8,5,5,5};
 static constexpr const char* portraitPages[]={"CEJAS / PESTANAS","OJOS / IRIS","NARIZ","OREJAS","BOCA","BARBILLA"};
 static int portraitPage=0;
 static int portraitChannel=0;
@@ -3200,7 +3200,7 @@ static void libraryClick(HWND hwnd,int mx,int my){
 }
 static void resetCamera(){previewYaw=panX=panY=0;previewPitch=.03f;previewZoom=2.85f;faceFocus=false;}
 static void focusSection(EC id){
-    bool close=chapterOf(id)==2||id==EC::Portrait||id==EC::Head;
+    bool close=chapterOf(id)==2||chapterOf(id)==3||id==EC::Head;
     if(close!=faceFocus){resetCamera();faceFocus=close;}
     if(id==EC::Rig||id==EC::Head||id==EC::Body||id==EC::Legs)showLayers=false;
     else if(chapterOf(id)>=2)showLayers=true;
@@ -4587,7 +4587,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 fill(24,y,2,144,gold);
                 for(int j=0;j<rows;++j){
                     EC page=chapters[group][j];
-                    button(33,y,214,rows==7?19:rows==6?23:27,group==3?portraitPages[j]:sections[int(page)],[page,j](HWND){
+                    button(33,y,214,rows==8?17:27,page==EC::Portrait?portraitPages[j]:sections[int(page)],[page,j](HWND){
                         if(page==EC::Portrait){portraitPage=j;portraitChannel=0;}
                         if(page==EC::Base)refreshLibrary();
                         switchECC(page);dock::layout.show(dock::Inspector);
@@ -5742,7 +5742,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.35 Liner",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.36 Liner",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
