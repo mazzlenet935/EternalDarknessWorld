@@ -50,6 +50,7 @@
 #include "NpcMotion.h"
 #include "BaseBlank.h"
 #include "LowPoly.h"
+#include "Chibi.h"
 #include "Appearance.h"
 #include "CorrectiveRig.h"
 #include "SecondaryMotion.h"
@@ -999,6 +1000,75 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }
         if(!preview&&w.terrain&&w.terrain->smooth&&(&cache==&playerAvatarCache))
             procedural::placeFeet(matrices,w,look,*w.terrain,cache.feetContact);
+        auto drawHeld=[&](auto handPoint){
+            int rightItem=heldItem;
+            for(int hand:{17,23}){int heldItem=hand==17?leftItem:rightItem;
+            if(heldItem==items::Bow){
+                bool aiming=&cache==&playerAvatarCache&&bowDraw.hand==(hand==17?-1:1);
+                drawBow(v,handPoint(hand,{0,-.15f,0}),yaw,aiming?bowDraw.tension():0.f,aiming);
+            }else if(heldItem==items::Arrow){
+                drawArrow(v,handPoint(hand,{0,.24f,0}),{0,1,0});
+            }else if(adventure::block(heldItem)){
+                box(v,handPoint(hand,{0,-.18f,0}),{.23f,.23f,.23f},voxelColor(voxel::Block(heldItem)),yaw);
+            }else if(heldItem==adventure::Berries){
+                box(v,handPoint(hand,{0,-.20f,0}),{.15f,.14f,.14f},{.68f,.14f,.25f},yaw);
+            }else if(adventure::toolFor(heldItem)){
+                auto h=[&](float x,float y,float z){return handPoint(hand,{x,y,z});};
+                quad(v,h(-.025f,-.03f,0),h(.025f,-.03f,0),h(.025f,-.67f,0),h(-.025f,-.67f,0),{.51f,.33f,.18f});
+                Vec q=h(0,-.69f,0);box(v,q,heldItem==adventure::Pick?Vec{.27f,.07f,.09f}:Vec{.15f,.16f,.07f},{.54f,.59f,.66f},yaw);
+            }
+            if(heldItem==adventure::Sword){
+                auto h=[&](float x,float y,float z){return handPoint(hand,{x,y,z});};
+                quad(v,h(-.046f,-.13f,0),h(.046f,-.13f,0),h(.038f,-.92f,0),h(-.038f,-.92f,0),{.73f,.80f,.90f});
+                tri(v,h(-.038f,-.92f,0),h(.038f,-.92f,0),h(0,-1.08f,0),{.89f,.93f,1});
+                quad(v,h(-.046f,-.13f,.015f),h(-.038f,-.92f,.015f),h(.038f,-.92f,.015f),h(.046f,-.13f,.015f),{.44f,.57f,.70f});
+                box(v,h(0,-.13f,0),{.23f,.055f,.055f},{.50f,.37f,.18f},yaw);
+            }
+            if(adventure::gear(heldItem)){auto c=appearance::clothPalette[adventure::gearColor(heldItem)%8];box(v,handPoint(hand,{0,-.2f,0}),{.18f,.10f,.18f},{c.x,c.y,c.z},yaw);}
+            if(heldItem!=items::Bow&&heldItem!=items::Arrow&&items::get(heldItem))box(v,handPoint(hand,{0,-.17f,0}),{.13f,.21f,.13f},rarityColor(heldItem),yaw);
+            if(heldItem==adventure::Campfire)box(v,handPoint(hand,{0,-.2f,0}),{.24f,.12f,.24f},{.64f,.35f,.15f},yaw);
+            if(heldItem==adventure::Magic){
+                    const auto& a=hand==17?w.leftAttack:w.rightAttack;
+                    float r=.11f+.10f*a.charge;
+                    box(v,handPoint(hand,{0,-.23f,0}),{r,r,r},{.78f,.29f,.99f},yaw);
+            }
+            }
+        };
+        if(extra&&extra->chibi){
+            const auto rig=chibi::rig(matrices);
+            const Vec baseSkin=creator::skinColor(*extra,look);
+            const float c=cosf(yaw),sn=sinf(yaw);
+            float floorY=1000.f;
+            for(const auto& t:catalog.chibi)for(int i=0;i<3;++i){
+                int bone=t.joints[i];
+                if(bone==38||bone==41)floorY=std::min(floorY,blank::point(rig[bone],chibi::rest(t,i)).y);
+            }
+            auto placed=[&](Vec q){
+                return Vec{p.x-(q.x*c+q.z*sn)*blank::modelScale,
+                           p.y+(q.y-floorY)*blank::modelScale,
+                           p.z+(q.x*sn-q.z*c)*blank::modelScale};
+            };
+            if(!preview&& &cache==&playerAvatarCache){
+                cache.eyeBody=lowpoly::bodyCount;
+                cache.eyeOffset=blank::sub(placed(blank::point(rig[10],{0,25.22f,-2.13f})),p);
+            }
+            for(const auto& t:catalog.chibi){
+                if(first&&!procedural::armBone(t.bone))continue;
+                for(int i=0;i<3;++i){
+                    const auto& bone=rig[t.joints[i]];
+                    Vec q=placed(blank::point(bone,chibi::rest(t,i)));
+                    Vec n=blank::vector(bone,t.normals[i]);
+                    float light=.65f+.35f*std::max(0.f,n.y*.72f-n.z*.64f-n.x*.22f);
+                    Vec color=blank::mul(chibi::tint(t.tint[i],baseSkin),light);
+                    v.push_back({q.x,q.y,q.z,color.x,color.y,color.z,0});
+                }
+            }
+            if(!preview)drawHeld([&](int hand,Vec offset){
+                Vec wrist=blank::point(rig[hand],{hand==17?9.5f:-9.5f,20.4f,0});
+                return placed(blank::add(wrist,blank::vector(matrices[hand],blank::mul(offset,16.f))));
+            });
+            return;
+        }
         if(extra){
             creator::applyRig(matrices,*extra,look);
             if(preview)footCorrection=-appearance::footHeight(body,matrices,look);
@@ -2116,38 +2186,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         }
         if(!preview){
             auto handPoint=[&](int bone,Vec q){q=blank::add(q,deformPart(bone,Vec{},false,false));return worldPoint(appearance::point(matrices,bone,q,look));};
-            int rightItem=heldItem;
-            for(int hand:{17,23}){int heldItem=hand==17?leftItem:rightItem;
-            if(heldItem==items::Bow){
-                bool aiming=&cache==&playerAvatarCache&&bowDraw.hand==(hand==17?-1:1);
-                drawBow(v,handPoint(hand,{0,-.15f,0}),yaw,aiming?bowDraw.tension():0.f,aiming);
-            }else if(heldItem==items::Arrow){
-                drawArrow(v,handPoint(hand,{0,.24f,0}),{0,1,0});
-            }else if(adventure::block(heldItem)){
-                box(v,handPoint(hand,{0,-.18f,0}),{.23f,.23f,.23f},voxelColor(voxel::Block(heldItem)),yaw);
-            }else if(heldItem==adventure::Berries){
-                box(v,handPoint(hand,{0,-.20f,0}),{.15f,.14f,.14f},{.68f,.14f,.25f},yaw);
-            }else if(adventure::toolFor(heldItem)){
-                auto h=[&](float x,float y,float z){return handPoint(hand,{x,y,z});};
-                quad(v,h(-.025f,-.03f,0),h(.025f,-.03f,0),h(.025f,-.67f,0),h(-.025f,-.67f,0),{.51f,.33f,.18f});
-                Vec q=h(0,-.69f,0);box(v,q,heldItem==adventure::Pick?Vec{.27f,.07f,.09f}:Vec{.15f,.16f,.07f},{.54f,.59f,.66f},yaw);
-            }
-            if(heldItem==adventure::Sword){
-                auto h=[&](float x,float y,float z){return handPoint(hand,{x,y,z});};
-                quad(v,h(-.046f,-.13f,0),h(.046f,-.13f,0),h(.038f,-.92f,0),h(-.038f,-.92f,0),{.73f,.80f,.90f});
-                tri(v,h(-.038f,-.92f,0),h(.038f,-.92f,0),h(0,-1.08f,0),{.89f,.93f,1});
-                quad(v,h(-.046f,-.13f,.015f),h(-.038f,-.92f,.015f),h(.038f,-.92f,.015f),h(.046f,-.13f,.015f),{.44f,.57f,.70f});
-                box(v,h(0,-.13f,0),{.23f,.055f,.055f},{.50f,.37f,.18f},yaw);
-            }
-            if(adventure::gear(heldItem)){auto c=appearance::clothPalette[adventure::gearColor(heldItem)%8];box(v,handPoint(hand,{0,-.2f,0}),{.18f,.10f,.18f},{c.x,c.y,c.z},yaw);}
-            if(heldItem!=items::Bow&&heldItem!=items::Arrow&&items::get(heldItem))box(v,handPoint(hand,{0,-.17f,0}),{.13f,.21f,.13f},rarityColor(heldItem),yaw);
-            if(heldItem==adventure::Campfire)box(v,handPoint(hand,{0,-.2f,0}),{.24f,.12f,.24f},{.64f,.35f,.15f},yaw);
-            if(heldItem==adventure::Magic){
-                    const auto& a=hand==17?w.leftAttack:w.rightAttack;
-                    float r=.11f+.10f*a.charge;
-                    box(v,handPoint(hand,{0,-.23f,0}),{r,r,r},{.78f,.29f,.99f},yaw);
-            }
-            }
+            drawHeld(handPoint);
         }
     }
 }
@@ -2355,9 +2394,9 @@ static fluid::CameraRig cameraRig;static fluid::CameraMode cameraMode=fluid::Cam
 static std::vector<fluid::MagicBolt> magicBolts;
 static float ruptureManual=0,ruptureTime=0,ruptureRange=0;static voxel::I ruptureCell{};static voxel::AssistPoint rupturePoint{};
 static Vec aimOrigin(const World& world){
- if(!spectator&&playerAvatarCache.eyeBody==look.body)
+ if(!spectator&&playerAvatarCache.eyeBody==(playerExtra.chibi?lowpoly::bodyCount:look.body))
      return blank::add(world.player,playerAvatarCache.eyeOffset);
- float h=(31.2f+16*surface::facialHeight(0,look.body))*blank::modelScale*appearance::stature(look);
+ float h=playerExtra.chibi?1.19f:(31.2f+16*surface::facialHeight(0,look.body))*blank::modelScale*appearance::stature(look);
  return {world.player.x,world.player.y+std::min(world.bodyHeight()-.08f,h-.45f*world.crouchBlend-world.lowProfile*.6f),world.player.z};
 }
 static void requestRupture(const World& w,voxel::I cell,float range){
@@ -4596,6 +4635,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             button(1236,y,110,25,"SIGUIENTE >",[](HWND){pageECC(1);});
         }
     };
+    if(modelExtra.chibi&&section!=EC::Skin&&section!=EC::Base&&section!=EC::Sex&&
+       section!=EC::Race&&section!=EC::Motion&&section!=EC::Voice){
+        label(1006,90,340,24,"CHIBI / 9 ANOS",gold,true);
+        label(1006,123,340,24,"VESTUARIO BASE INTEGRADO",muted,true);
+        button(1006,165,340,26,"TONO DE PIEL",[](HWND){switchECC(EC::Skin);});
+        button(1006,199,340,26,"MODELO BASE",[](HWND){switchECC(EC::Base);});
+        return;
+    }
     if(section==EC::Skin){
         auto skin=creator::skinColor(modelExtra,look);
         int rgb=(int(skin.x*255+.5f)<<16)|(int(skin.y*255+.5f)<<8)|int(skin.z*255+.5f);
@@ -4673,25 +4720,42 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         }
         return;
     }
+    auto chooseBody=[](size_t id,bool child){
+        remember();
+        if(child!=modelExtra.chibi){
+            int rgb=modelExtra.rgb,skin=modelExtra.skin;
+            size_t tone=look.skin;
+            modelExtra={};identityLook={};look={};modelPath.clear();
+            modelExtra.rgb=rgb;modelExtra.skin=skin;look.skin=tone;
+            modelExtra.chibi=child;modelExtra.eyesConfigured=child;
+            animalPreview=-1;direct.clear();layerIndex=0;layerPanel=false;resetCamera();
+        }
+        look.body=id;
+        if(!child)importPrimary();
+    };
     if(section==EC::Base){
         std::vector<std::filesystem::path> models;
         for(const auto& e:assetLibrary.entries)if(e.path.extension()==".edmodel"&&std::find(models.begin(),models.end(),e.path)==models.end())models.push_back(e.path);
-        const size_t count=lowpoly::familyCount+2+models.size();
+        const size_t count=lowpoly::familyCount+3+models.size();
         pages(count,219);
         for(size_t i=eccPage*8;i<std::min(count,eccPage*8+8);++i){
             if(i<lowpoly::familyCount){
                 pick(89,i%8,lowpoly::bodyLabels[i],[i](HWND hwnd){
                     if(gameNotice(hwnd,L"Cambiar a un modelo base nuevo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
                     animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;importPrimary();history.clear();saveError.clear();resetCamera();
-                },animalPreview<0&&modelPath.empty()&&size_t(lowpoly::femaleBody(look.body))==i);
+                },!modelExtra.chibi&&animalPreview<0&&modelPath.empty()&&size_t(lowpoly::femaleBody(look.body))==i);
             }else if(i<lowpoly::familyCount+2){
                 int animal=int(i-lowpoly::familyCount);
                 pick(89,i%8,animal==0?"LOBO":"CERDO",[animal](HWND hwnd){
                     if(gameNotice(hwnd,L"Ver modelo animal y descartar el borrador?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
                     animalPreview=animal;modelPath.clear();history.clear();saveError.clear();resetCamera();
                 },animalPreview==animal);
+            }else if(i==lowpoly::familyCount+2){
+                pick(89,i%8,"CHIBI 9 ANOS",[chooseBody](HWND){
+                    chooseBody(lowpoly::age25,true);modelExtra.rgb=0xffffff;
+                },animalPreview<0&&modelExtra.chibi);
             }else{
-                auto path=models[i-lowpoly::familyCount-2];
+                auto path=models[i-lowpoly::familyCount-3];
                 pick(89,i%8,library::nameOf(path.stem()),[path](HWND hwnd){
                     creator::Snapshot m;if(!readTemplate(path,m)){saveError="MODELO INVALIDO";return;}
                     if(gameNotice(hwnd,L"Cargar este modelo y descartar los cambios actuales?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
@@ -4703,17 +4767,17 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     }
     if(section==EC::Sex){
         bool female=lowpoly::femaleBody(look.body);
-        pick(80,0,"HOMBRE",[](HWND){remember();look.body=0;},!female);
-        pick(80,1,"MUJER",[](HWND){if(!look.body){remember();look.body=lowpoly::age25;}},female);
+        pick(80,0,"HOMBRE",[chooseBody](HWND){chooseBody(0,false);},!female);
+        pick(80,1,"MUJER",[chooseBody](HWND){if(!look.body)chooseBody(lowpoly::age25,false);},female);
         if(female){
-            constexpr size_t ages[]={lowpoly::age16,lowpoly::age25,lowpoly::age35};
-            for(int i=0;i<3;++i){
+            constexpr size_t ages[]={lowpoly::age25,lowpoly::age16,lowpoly::age25,lowpoly::age35};
+            for(int i=0;i<4;++i){
                 size_t id=ages[i];
-                button(1006+i*115,111,110,25,i==0?"16 ANOS":i==1?"25 ANOS":"35 ANOS",
-                    [id](HWND){remember();look.body=id;},look.body==id);
+                button(1006+i*86,111,83,25,i==0?"9 ANOS":i==1?"16 ANOS":i==2?"25 ANOS":"35 ANOS",
+                    [chooseBody,id,i](HWND){chooseBody(id,i==0);},i==0?modelExtra.chibi:!modelExtra.chibi&&look.body==id);
             }
         }
-        if(look.body==lowpoly::age16)return;
+        if(modelExtra.chibi||look.body==lowpoly::age16)return;
         label(1006,140,340,24,"FORMA DEL PECHO",gold);
         for(int i=0;i<morphology::count;++i){
             pick(171,i,morphology::profiles[i].name,[i](HWND){remember();modelExtra.chestType=i;},modelExtra.chestType==i);
@@ -5449,7 +5513,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.29 Gaze",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.30 Chibi",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -6405,7 +6469,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(creating&&eal::studio()){
                 eye=eas::camera.eye;target=blank::add(eye,eas::camera.forward());
             }else if(creating){
-                target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):(faceFocus?1.59f:.92f)*appearance::stature(look),0};
+                target={0,animalPreview>=0?(animalPreview==0?.75f:.5f):modelExtra.chibi?(faceFocus?1.19f:.68f):(faceFocus?1.59f:.92f)*appearance::stature(look),0};
                 auto frame=dock::layout.get(dock::Viewport);
                 float fit=std::min((frame.h-58)/484.f,frame.w/785.f*float(width)/std::max(1u,height)/(16.f/9.f));
                 float distance=(faceFocus?previewZoom*.38f:previewZoom)/std::max(.18f,fit);

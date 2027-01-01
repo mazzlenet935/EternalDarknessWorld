@@ -37,7 +37,7 @@ inline float readF32(std::istream& f){
 // faces on both sides of a joint use identical skinning and normals.
 inline Mesh loadHumanoid(std::istream& in){
     auto count=readU32(in),faces=readU32(in);
-    if((count!=6421||faces!=10680)&&(count!=5781||faces!=11500))throw std::runtime_error("Invalid humanoid header");
+    if((count!=6421||faces!=10680)&&(count!=5781||faces!=11500)&&(count!=8648||faces!=16942))throw std::runtime_error("Invalid humanoid header");
     struct Vertex{Vec p{},normal{};unsigned char joint{};std::array<unsigned char,3> tint{};};
     std::vector<Vertex> vertices(count);
     auto byte=[&](){int n=in.get();if(n<0)throw std::runtime_error("Truncated humanoid");return n;};

@@ -89,6 +89,7 @@ struct Extras {
     int hairTone=-1,legs=0;
     bool eyeTint=false;
     bool eyesConfigured=false;
+    bool chibi=false;
     int hairRGB=-1,eyeRGB=-1,clothRGB=-1,clothSecondaryRGB=-1;
     bool operator==(const Extras&)const=default;
 };
@@ -97,7 +98,7 @@ inline constexpr int hairColors[]={0x171311,0x3a2418,0x6a4328,0xa56a38,0xd6b56d,
 inline constexpr int eyeColors[]={0x3c9dff,0x44cc66,0xa442ff,0xff4545,0xe8c547,0x6be8e8,0xf0f0f0,0x262626};
 // A blank preset needs visible eyes. An edited character may deliberately have none.
 inline bool needsEyes(const Extras& e){
-    return !e.eyesConfigured&&std::none_of(e.layers.begin(),e.layers.end(),[](const Layer& p){return p.face&&p.slot<2;});
+    return !e.chibi&&!e.eyesConfigured&&std::none_of(e.layers.begin(),e.layers.end(),[](const Layer& p){return p.face&&p.slot<2;});
 }
 inline Layer defaultEye(const appearance::Appearance& look,const Extras& e){
     Layer eye{true,0,1};eye.iris=1;
@@ -182,7 +183,7 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<' '<<e.glutes;
     for(auto id:e.actions)out<<' '<<id;
     out<<' '<<e.muscle<<' '<<e.fat<<' '<<e.chestType<<' '<<e.chestGap<<' '<<e.clothSecondaryRGB;
-    if(e.eyesConfigured)out<<" 1";
+    if(e.eyesConfigured||e.chibi)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
     for(auto& l:e.layers){out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<' '<<l.side<<' '<<l.iris<<' '<<l.irisRGB<<' '<<l.mirror<<' '<<l.blink<<' '<<l.glint<<' '<<l.eyeDistance<<' '<<l.secondaryRGB<<' '<<l.primaryMaterial<<' '<<l.secondaryMaterial;
@@ -218,6 +219,7 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
             e.chestType>=morphology::count||e.chestGap< -8||e.chestGap>8))return false;
         if((tag=="EDW_MODEL_7"||tag=="EDW_MODEL_8")&&(!(more>>e.clothSecondaryRGB)||e.clothSecondaryRGB< -1||e.clothSecondaryRGB>0xffffff))return false;
         if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()&&!(more>>e.eyesConfigured))return false;
+        if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()&&(!(more>>e.chibi)||(e.chibi&&m.look.body!=lowpoly::age25)))return false;
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
             float& v=b.values[j];

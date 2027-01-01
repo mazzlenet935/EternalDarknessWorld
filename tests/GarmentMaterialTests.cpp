@@ -368,6 +368,15 @@ int main(int argc,char** argv){
     for(int i=0;i<100;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);reached|=hood.handWeight()>.5f;}
     if(!reached||hood.down||hood.restoring||hood.angle>.02f)return 48;
     if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
+    creator::Snapshot child,loadedChild;
+    child.look.body=lowpoly::age25;
+    child.extra.chibi=true;
+    auto whiteSkin=creator::skinColor(child.extra,child.look);
+    if(whiteSkin.x!=1||whiteSkin.y!=1||whiteSkin.z!=1||creator::needsEyes(child.extra))return 97;
+    child.extra.rgb=0xabcdef;
+    std::stringstream childSave;
+    if(!creator::writeModel(childSave,child)||!creator::readModel(childSave,loadedChild,bank)||
+       loadedChild.extra!=child.extra)return 98;
     creator::Snapshot blankFace,reloadedFace;
     blankFace.look.body=1;
     creator::initializeEyes(blankFace.extra,blankFace.look);
@@ -394,7 +403,6 @@ int main(int argc,char** argv){
        !creator::writeModel(parts,portrait)||!creator::readModel(parts,copy,bank)||copy.extra.layers!=portrait.extra.layers)return 90;
     for(size_t id=0;id<lowpoly::bodyCount;++id){
         auto raw=lowpoly::load(root/"assets/lowpoly"/(std::string(lowpoly::bodyFiles[id])+".bin"));
-        lowpoly::smoothEyeSockets(raw,id);
         auto body=lowpoly::sectionBody(raw,id);
         for(int side:{-1,1}){
             creator::Layer test{true,0,1};test.side=side;

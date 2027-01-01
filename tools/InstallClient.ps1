@@ -15,7 +15,7 @@ foreach ($dir in @('assets\lowpoly','assets\identity','assets\rpg','assets\libra
     if (!$items.Count) { throw "Missing client data: $dir" }
     foreach ($item in $items) {
         if ($dir -eq 'assets\rpg' -and $item.Extension -ne '.jpg') { continue }
-        if ($dir -eq 'assets\lowpoly' -and $item.Name -notmatch '^(male|female|female16|female35|hair.*|cloth_.*)\.bin$') { continue }
+        if ($dir -eq 'assets\lowpoly' -and $item.Name -notmatch '^(male|female|female16|female35|chibi|hair.*|cloth_.*)\.bin$') { continue }
         $files += $item.FullName.Substring($Source.Length + 1)
     }
 }
