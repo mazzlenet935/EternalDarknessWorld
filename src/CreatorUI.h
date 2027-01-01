@@ -1,5 +1,6 @@
 #pragma once
 #include "Identity.h"
+#include "Portrait.h"
 #include "GarmentMaterials.h"
 #include "Morphology.h"
 #include <map>
@@ -90,6 +91,7 @@ struct Extras {
     bool eyeTint=false;
     bool eyesConfigured=false;
     bool chibi=false;
+    portrait::Style facial{};
     int portraitMode=0; // 0 original + layers, 1 original alone, 2 layers alone
     int hairRGB=-1,eyeRGB=-1,clothRGB=-1,clothSecondaryRGB=-1;
     bool operator==(const Extras&)const=default;
@@ -184,8 +186,14 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<' '<<e.glutes;
     for(auto id:e.actions)out<<' '<<id;
     out<<' '<<e.muscle<<' '<<e.fat<<' '<<e.chestType<<' '<<e.chestGap<<' '<<e.clothSecondaryRGB;
-    if(e.eyesConfigured||e.chibi||e.portraitMode)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
-    if(e.portraitMode)out<<' '<<e.portraitMode;
+    bool styled=e.facial!=portrait::Style{};
+    if(e.eyesConfigured||e.chibi||e.portraitMode||styled)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
+    if(e.portraitMode||styled)out<<' '<<e.portraitMode;
+    if(styled){
+        out<<" F1 "<<e.facial.texture;
+        for(int x:e.facial.shape)out<<' '<<x;
+        for(int x:e.facial.color)out<<' '<<x;
+    }
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
     for(auto& l:e.layers){out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<' '<<l.side<<' '<<l.iris<<' '<<l.irisRGB<<' '<<l.mirror<<' '<<l.blink<<' '<<l.glint<<' '<<l.eyeDistance<<' '<<l.secondaryRGB<<' '<<l.primaryMaterial<<' '<<l.secondaryMaterial;
@@ -224,6 +232,12 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()&&(!(more>>e.chibi)||(e.chibi&&m.look.body!=lowpoly::age25)))return false;
         if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()&&
             (!(more>>e.portraitMode)||e.portraitMode<0||e.portraitMode>2))return false;
+        if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()){
+            std::string version;
+            if(!(more>>version>>e.facial.texture)||version!="F1"||e.facial.texture<0||e.facial.texture>64)return false;
+            for(int& x:e.facial.shape)if(!(more>>x)||x< -10||x>10)return false;
+            for(int& x:e.facial.color)if(!(more>>x)||x< -1||x>0xffffff)return false;
+        }
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
             float& v=b.values[j];

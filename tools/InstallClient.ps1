@@ -7,7 +7,7 @@ $Source = [IO.Path]::GetFullPath($Source)
 $Destination = [IO.Path]::GetFullPath($Destination)
 $exe = 'EternalDarknessWorld.exe'
 $client = Join-Path $Destination $exe
-$files = @('assets\lowpoly\portrait.png','assets\lowpoly\portrait.uv','assets\surfaces.edw','assets\detail.edw','assets\rpg\status-icons.png')
+$files = @('assets\lowpoly\portrait.parts','assets\lowpoly\portrait.png','assets\lowpoly\portrait.uv','assets\surfaces.edw','assets\detail.edw','assets\rpg\status-icons.png')
 # Publish only packaged resources. User models, worlds and personal FX are separate.
 foreach ($dir in @('assets\lowpoly','assets\identity','assets\rpg','assets\library\sonidos\Nuevos')) {
     $root = Join-Path $Source $dir
@@ -88,6 +88,9 @@ try {
     $active = @(Get-Process -Name EternalDarknessWorld -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $client })
     Write-Host "EDW clients at installation path: $($active.Count)"
+    if ($active.Count -eq 0) {
+        Write-Host 'EDW is closed. Installing without a shutdown or restart.'
+    }
     foreach ($game in $active) {
         for ($wait=0; $wait -lt 40 -and !$game.HasExited -and $game.MainWindowHandle -eq [IntPtr]::Zero; ++$wait) {
             Start-Sleep -Milliseconds 500
@@ -102,10 +105,18 @@ try {
         if ($game.HasExited) { continue }
         # Get-Process attaches to an existing process. Keep its native handle
         # open before WM_CLOSE so .NET can query the exit status after teardown.
-        $handle = $game.get_Handle()
+        try { $handle = $game.get_Handle() }
+        catch {
+            if ($game.HasExited) { continue }
+            throw
+        }
         if ($handle -eq [IntPtr]::Zero) { throw 'Cannot monitor EDW shutdown.' }
         Write-Host "Waiting for EDW process $($game.Id) to save and exit normally."
-        if (!$game.CloseMainWindow() -or !$game.WaitForExit(120000)) {
+        if (!$game.CloseMainWindow()) {
+            if ($game.WaitForExit(1500)) { continue }
+            throw 'EDW could not receive the close request.'
+        }
+        if (!$game.WaitForExit(120000)) {
             throw 'EDW did not finish saving and closing. Update cancelled without forcing exit.'
         }
         $closed += $game.Id

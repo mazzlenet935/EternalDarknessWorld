@@ -1,4 +1,5 @@
 #include "Chibi.h"
+#include "Portrait.h"
 #include "SecondaryMotion.h"
 #include "ZoraRig.h"
 #include <iostream>
@@ -21,6 +22,22 @@ int main(int argc,char** argv){
         check(parts[1]==3824&&parts[2]+parts[3]==6856,"head and body");
         check((parts[3]>0)==(id==edw::lowpoly::age16),"age variant base outfit");
 
+        std::array<int,5> features{};
+        for(const auto& t:c.bodies[id])if(t.region==1)++features.at(t.feature);
+        check(features[1]==156&&features[2]==492&&features[3]==232&&features[4]==48,"portrait islands");
+        edw::portrait::Style style;
+        for(const auto& t:c.sections[id])if(t.region==1){
+            auto point=edw::anatomy::rest(t.bone,t.points[0]);
+            auto neutral=edw::portrait::deform(point,id,t.feature,style);
+            auto delta=edw::blank::sub(point,neutral);
+            check(edw::lowpoly::dot(delta,delta)<1.e-10f,"neutral face");
+        }
+        for(float side:{-1.f,1.f}){
+            auto h=edw::portrait::heads[id];
+            edw::Vec center{h.center+side*h.x,h.y,0};
+            auto shifted=edw::portrait::eyeUV(center,id,style,{.02f,.016f,0});
+            check(shifted.x*side<0&&shifted.y<0,"native gaze axis");
+        }
         const auto& prepared=c.bodies[id];
         check(prepared.size()==mesh.size(),"source topology");
         for(const auto& t:c.sections[id])if(t.region==1)

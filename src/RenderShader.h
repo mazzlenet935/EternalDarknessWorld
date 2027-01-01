@@ -4,9 +4,16 @@ inline constexpr const char* shader=R"(
 cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; float4 reliefParams; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
-struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
+o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.irisTint=1;
+if(v.mat>=1300&&v.mat<1430){
+    // Each channel carries two exact 8-bit values on the sclera only.
+    float3 hi=floor(v.c/256.0);
+    o.irisTint=(v.c-256.0*hi)/255.0;
+    o.c=hi/255.0;
+}
+o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.
@@ -31,6 +38,7 @@ float3 swatch(uint code){
 Texture2DArray surfaces : register(t2);
 Texture2DArray detailMap : register(t3);
 Texture2D portraitArt : register(t4);
+Texture2D irisArt : register(t5);
 SamplerState repeatUV : register(s1);
 static const int clothMap[134] = {-1,41,44,27,129,130,69,39,42,40,30,131,31,15,46,38,70,71,72,73,74,45,75,76,77,78,28,132,33,32,79,50,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,34,35,36,47,48,49,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,43,37,29};
 static const int stockMap[16] = {16,134,133,15,137,138,1,11,18,23,21,25,22,136,135,20};
@@ -226,7 +234,39 @@ float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(codeMat==1223){
+  if(codeMat>=1300 && codeMat<1430){
+    int slot=(codeMat-1300)%65;
+    float2 pos=p.fabric;
+    float r=length(pos);
+    float edge=max(.006,fwidth(r));
+    float mask=1-smoothstep(1-edge,1+edge,r);
+    float3 dye;
+    if(slot==0){
+      // Imported iris island, with the pupil and the two catchlights
+      // following the same moving center as the coloured disc.
+      float2 uv=float2(161,184)+float2(-132*pos.x+20*pos.y,-16*pos.x-157*pos.y);
+      dye=portraitArt.SampleLevel(rpgSampler,uv/2048.0,0).rgb;
+      dye=lerp(dye,float3(.10,.18,.27),smoothstep(.83,.98,r));
+      float pupil=length(pos*float2(1.12,1));
+      dye=lerp(dye,float3(.07,.105,.18),1-smoothstep(.17,.23,pupil));
+    }else{
+      int cell=slot-1;
+      float2 tile=float2(cell%8,cell/8);
+      float4 png=irisArt.SampleLevel(rpgSampler,(tile+clamp(pos*float2(.5,-.5)+.5,.005,.995))/8,0);
+      mask*=png.a;
+      dye=png.rgb;
+    }
+    if(codeMat>=1365){
+      float value=dot(dye,float3(.3,.55,.15));
+      dye=p.irisTint*saturate(value*2.25);
+    }
+    if(slot==0){
+      float shine=min(length((pos-float2(.38,.45))*float2(.85,1))-.21,
+                      length(pos-float2(-.57,-.28))-.065);
+      dye=lerp(dye,float3(.88,.94,1),1-smoothstep(-.012,.012,shine));
+    }
+    color=lerp(p.c,dye,mask)*packTint.xyz;
+  }else if(codeMat==1223){
     // Head_Skin has peach fills on the lids and ears, separate from
     // the brown ink. Resolve the fills to the same lit skin as the face.
     float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;

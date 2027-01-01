@@ -197,10 +197,14 @@ struct Catalog {
         // Head_Skin UVs follow the indexed triangle corners of each imported GLB.
         // Read before slicing so new edges retain their interpolated texture coordinates.
         std::ifstream atlas(base/"portrait.uv",std::ios::binary);
+        std::ifstream parts(base/"portrait.parts",std::ios::binary);
         for(size_t id:{age25,age16,age35}){
             size_t heads=0;
             for(auto& t:bodies[id])if(t.region==1){
                 ++heads;
+                int feature=parts.get();
+                if(feature<0||feature>4)throw std::runtime_error("Invalid portrait part");
+                t.feature=static_cast<unsigned char>(feature);
                 for(auto& uv:t.uv){
                     auto pair=readU32(atlas);
                     uv={uint16_t(pair>>16),uint16_t(pair)};

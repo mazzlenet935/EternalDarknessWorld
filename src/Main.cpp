@@ -110,12 +110,14 @@ static D3D12_RESOURCE_DESC buffer(UINT64 bytes){D3D12_RESOURCE_DESC d{};d.Dimens
 static D3D12_RESOURCE_BARRIER barrier(ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b){D3D12_RESOURCE_BARRIER t{};t.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;t.Transition={r,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,a,b};return t;}
 using edw::render::shader;
 static bool itemArtReady=false,statusArtReady=false;
+static std::array<bool,65> irisAvailable{};
+static std::filesystem::path pendingIris;
 class Renderer {
     static constexpr UINT N=2;
     size_t capacity=800000;
     ComPtr<ID3D12Device> device;ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swap;ComPtr<ID3D12DescriptorHeap> rtHeap,dsHeap,rpgHeap;
-    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture,portraitTexture,surfaceTexture,detailTexture;
+    ComPtr<ID3D12Resource> targets[N], depth, vertices,rpgTexture,libraryTexture,portraitTexture,irisTexture,surfaceTexture,detailTexture;
     float normalStrength=1.5f,depthScale=.022f;
     ComPtr<ID3D12CommandAllocator> allocator;ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso,uiPso,transparentPso;
@@ -141,7 +143,7 @@ public:
         ComPtr<IDXGISwapChain1> sc;ck(factory->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&sc));ck(sc.As(&swap));factory->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);
         D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.NumDescriptors=N;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtHeap)));
         hd.NumDescriptors=1;hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;ck(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsHeap)));stride=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);surfaces();
-        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=5;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
+        D3D12_DESCRIPTOR_HEAP_DESC sh{};sh.NumDescriptors=6;sh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;sh.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;ck(device->CreateDescriptorHeap(&sh,IID_PPV_ARGS(&rpgHeap)));
         D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};nullView.Format=DXGI_FORMAT_R8G8B8A8_UNORM;nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;nullView.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;nullView.Texture2DArray.MipLevels=1;nullView.Texture2DArray.ArraySize=9;device->CreateShaderResourceView(nullptr,&nullView,rpgHeap->GetCPUDescriptorHandleForHeapStart());
         auto previewHandle=rpgHeap->GetCPUDescriptorHandleForHeapStart();previewHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         auto surfaceHandle=previewHandle;surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -151,8 +153,10 @@ public:
         nullView.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;nullView.Texture2D.MipLevels=1;device->CreateShaderResourceView(nullptr,&nullView,previewHandle);
         surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
+        surfaceHandle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        device->CreateShaderResourceView(nullptr,&nullView,surfaceHandle);
         D3D12_ROOT_PARAMETER param[2]{};param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;param[0].Constants.Num32BitValues=40;param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
-        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=5;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;range.NumDescriptors=6;range.OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         param[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;param[1].DescriptorTable={1,&range};param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC sampler{};sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR;sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;sampler.MaxAnisotropy=1;sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;sampler.MaxLOD=D3D12_FLOAT32_MAX;sampler.ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC rs{};rs.NumParameters=2;rs.pParameters=param;D3D12_STATIC_SAMPLER_DESC samplers[2]={sampler,sampler};
@@ -269,7 +273,7 @@ public:
         }catch(...){return false;}
     }
     // Decode selected image only; preserve aspect/alpha, cap GPU allocation to 768 pixels per axis.
-    bool loadLibraryImage(const std::filesystem::path& path,UINT& iw,UINT& ih,bool portrait=false){
+    bool loadLibraryImage(const std::filesystem::path& path,UINT& iw,UINT& ih,bool portrait=false,std::vector<BYTE>* iris=nullptr){
       iw=ih=0;HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);struct Scope{HRESULT h;~Scope(){if(SUCCEEDED(h))CoUninitialize();}} scope{com};
       try{
         ComPtr<IWICImagingFactory> factory;ck(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
@@ -277,14 +281,15 @@ public:
         ComPtr<IWICBitmapFrameDecode> frame;ck(decoder->GetFrame(0,&frame));UINT w0=0,h0=0;ck(frame->GetSize(&w0,&h0));
         if(!w0||!h0||w0>32768||h0>32768)return false;
         double f=std::min(1.,(portrait?2048.:768.)/std::max(w0,h0));UINT tw=std::max(1u,UINT(w0*f)),th=std::max(1u,UINT(h0*f));
+        if(iris)tw=th=128;
         ComPtr<IWICBitmapScaler> scaler;ck(factory->CreateBitmapScaler(&scaler));ck(scaler->Initialize(frame.Get(),tw,th,WICBitmapInterpolationModeFant));
         ComPtr<IWICFormatConverter> convert;ck(factory->CreateFormatConverter(&convert));ck(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
         std::vector<BYTE> pixels(size_t(tw)*th*4);ck(convert->CopyPixels(nullptr,tw*4,UINT(pixels.size()),pixels.data()));
-        uploadImage(pixels,tw,th,portrait);iw=w0;ih=h0;return true;
+        if(iris)*iris=std::move(pixels);else uploadImage(pixels,tw,th,portrait);iw=w0;ih=h0;return true;
       }catch(...){return false;}
     }
     size_t imageSerial=0;
-    void uploadImage(const std::vector<BYTE>& pixels,UINT tw,UINT th,bool portrait=false){
+    void uploadImage(const std::vector<BYTE>& pixels,UINT tw,UINT th,bool portrait=false,bool iris=false){
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=tw;d.Height=th;d.DepthOrArraySize=1;d.MipLevels=1;d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};UINT rows=0;UINT64 rowBytes=0,total=0;device->GetCopyableFootprints(&d,0,1,0,&footprint,&rows,&rowBytes,&total);
         auto upload=heap(D3D12_HEAP_TYPE_UPLOAD);auto bd=buffer(total);ComPtr<ID3D12Resource> staging;ck(device->CreateCommittedResource(&upload,D3D12_HEAP_FLAG_NONE,&bd,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&staging)));
@@ -292,8 +297,35 @@ public:
         auto def=heap(D3D12_HEAP_TYPE_DEFAULT);ComPtr<ID3D12Resource> tex;ck(device->CreateCommittedResource(&def,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&tex)));
         ck(allocator->Reset());ck(list->Reset(allocator.Get(),nullptr));D3D12_TEXTURE_COPY_LOCATION dst{},src{};dst.pResource=tex.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;src.pResource=staging.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=footprint;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
         auto b=barrier(tex.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
-        auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();handle.ptr+=(portrait?4:1)*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);if(portrait)portraitTexture=tex;else{libraryTexture=tex;++imageSerial;}
+        auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();handle.ptr+=(iris?5:portrait?4:1)*device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);if(iris)irisTexture=tex;else if(portrait)portraitTexture=tex;else{libraryTexture=tex;++imageSerial;}
+    }
+    // First 48 cells are the built-in iris library. User PNGs stay local
+    // and use stable numbered slots, independent of directory ordering.
+    void loadIrises(const identity::Catalog& bank,const std::filesystem::path& dir){
+        std::vector<BYTE> sheet(1024*1024*4);
+        irisAvailable.fill(false);irisAvailable[0]=true;
+        for(int slot=0;slot<64;++slot){
+            std::vector<BYTE> pixels;
+            int w=128,h=128;
+            if(slot<48){
+                if(size_t(slot)>=bank.faces[1].size()||bank.faces[1][slot].layers.empty())continue;
+                const auto& l=bank.faces[1][slot].layers.front();
+                w=int(l.cols);h=int(l.rows);pixels=l.rgba;
+                if(!w||!h||pixels.size()!=size_t(w*h*4))continue;
+            }else{
+                auto path=dir/(std::to_string(slot-47)+".png");
+                UINT iw,ih;
+                if(!std::filesystem::exists(path)||!loadLibraryImage(path,iw,ih,false,&pixels))continue;
+            }
+            irisAvailable[slot+1]=true;
+            for(int y=0;y<128;++y)for(int x=0;x<128;++x){
+                int dst=((slot/8*128+y)*1024+slot%8*128+x)*4;
+                int src=((y*h/128)*w+x*w/128)*4;
+                std::copy_n(pixels.data()+src,4,sheet.data()+dst);
+            }
+        }
+        uploadImage(sheet,1024,1024,false,true);
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
     void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
@@ -967,7 +999,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
     if(&cache==&playerAvatarCache)worn=&sewing;
     if(preview||first)lod=0;
     ++adaptiveFrame.actors;
-    size_t bodyChoice=look.body,hairChoice=look.hair,clothChoice=look.cloth;bool eyesEnabled=extra?creator::needsEyes(*extra):look.eyes||lowpoly::femaleBody(bodyChoice);
+    size_t bodyChoice=look.body,hairChoice=look.hair,clothChoice=look.cloth;bool eyesEnabled=look.eyes;
     float clock=identityClock+clockOffset;
     auto p=w.player;float yaw=w.facing;auto part=[&](float x,float y,float z,Vec s,Color c){box(v,{p.x+x*cosf(yaw)+z*sinf(yaw),p.y+y,p.z-x*sinf(yaw)+z*cosf(yaw)},s,c,yaw);};
     {
@@ -1725,6 +1757,27 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             std::any_of(identityLook.face.begin(),identityLook.face.end(),[](size_t n){return n!=0;})||
             (extra&&std::any_of(extra->layers.begin(),extra->layers.end(),[](const auto& l){return l.face;})));
         std::vector<size_t> skinAt(needSurface?body.size():0,size_t(-1));
+        // Retain a small lead before the head catches up. Never offset the aim ray.
+        Vec gaze{};
+        if(!preview&&!first&&detail){
+            Vec aim=fluid::lookDirection(w.aimYaw,w.aimPitch);
+            Vec localX=lowpoly::unit(blank::sub(headAt({.1f,0,0}),headAt({})));
+            Vec localY=lowpoly::unit(blank::sub(headAt({0,.1f,0}),headAt({})));
+            float dx=lowpoly::dot(aim,localX)-.32f*std::sin(procedural::angleDiff(w.aimYaw,w.facing));
+            float dy=lowpoly::dot(aim,localY)-.4f*std::sin(w.aimPitch);
+            Vec target{.023f*std::clamp(dx*1.55f,-1.f,1.f),.017f*std::clamp(dy*2,-1.f,1.f),0};
+            float dt=clock-cache.gazeTime;
+            cache.gaze=dt<0||dt>.25f?target:blank::mix(cache.gaze,target,1-std::exp(-20.f*dt));
+            cache.gazeTime=clock;
+            gaze={std::round(cache.gaze.x*1000)*.001f,std::round(cache.gaze.y*1000)*.001f,0};
+        }
+        const portrait::Style defaults{};
+        const auto& style=extra?extra->facial:defaults;
+        const bool sculpt=originalFace&&style.shape!=defaults.shape;
+        int irisSlot=irisAvailable.at(style.texture)?style.texture:0;
+        auto dye=[&](int field,int fallback){
+            return style.color[field]<0?fallback:style.color[field];
+        };
         auto drawMesh=[&](const lowpoly::Mesh& mesh,Color color,bool hair=false,int trim=-1){
             auto& plan=&mesh==&body?cache.skinPlan:hair?cache.hairPlan:cache.clothPlan;
             bool skinMesh=&mesh==&body;
@@ -1735,6 +1788,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             auto& posedCache=plan.beginPose();
             for(size_t face=0;face<plan.active.size();++face){auto entry=plan.active[face];const auto& t=plan.triangle(entry);
             bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
+            if(originalFace&&skinMesh&&t.feature==portrait::Iris)continue;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
             if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
             float layerGlow=skinMesh?0.f:labSurface(hair?10:t.bone);
@@ -1745,6 +1799,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 if(!storedPoint.ready){
                 int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
                 Vec local=lowpoly::rebase(t.points[i],t.bone,joint);if(joint==10 && &mesh==&body)local=identity::nose(local,identityLook.nose);
+                if(sculpt&&skinMesh&&t.region==1){
+                    Vec bind=anatomy::rest(joint,local);
+                    local=anatomy::local(joint,portrait::deform(bind,bodyChoice,t.feature,style));
+                }
                 Vec originalPoint=local;
                 local=deformPart(joint,local,hair,!hair);
                 Vec posed=appearance::surfacePoint(matrices,joint,local,look);
@@ -1788,7 +1846,32 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 }
                 bool wire=showWire&&eas::wireMesh==&mesh&&(eas::wireGroup<0||eas::wireGroup==eas::partOf(t.bone));
                 if(originalFace&&skinMesh&&t.region==1&&!wire){
-                    v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0,1223.f,
+                    auto bind=anatomy::rest(t.bone,t.points[i]);
+                    if(t.feature==portrait::Sclera){
+                        auto uv=portrait::eyeUV(bind,bodyChoice,style,gaze);
+                        int white=dye(portrait::Whites,0xffffff),iris=dye(portrait::Irises,0xffffff);
+                        auto pair=[&](int shift){return float(((white>>shift)&255)*256+((iris>>shift)&255));};
+                        float code=1300.f+irisSlot+(style.color[portrait::Irises]>=0?65.f:0.f);
+                        v.push_back({q.x,q.y,q.z,pair(16),pair(8),pair(0),0,code,uv.x,uv.y});
+                        continue;
+                    }
+                    const auto& h=portrait::heads[bodyChoice];
+                    int ink=t.feature==portrait::Brow?style.color[portrait::Brows]:
+                            t.feature==portrait::Lash?style.color[portrait::Lashes]:-1;
+                    float blend=ink<0?0.f:1.f;
+                    if(!t.feature&&style.color[portrait::Lips]>=0&&bind.z< -1.8f){
+                        float x=(bind.x-h.center)/(.54f*h.scale),y=(bind.y-h.mouth)/(.18f*h.scale);
+                        blend=std::clamp((1-x*x-y*y)*2.2f,0.f,1.f);
+                        ink=style.color[portrait::Lips];
+                    }
+                    if(!t.feature&&style.color[portrait::Ears]>=0&&bind.z>-.58f){
+                        blend=std::clamp((std::abs(bind.x)/h.scale-1.85f)*3.f,0.f,1.f)
+                              *portrait::fall((bind.y-h.y)/h.scale,1.25f);
+                        ink=style.color[portrait::Ears];
+                    }
+                    if(ink>=0)shadeColor=material(blank::mix(skin,creator::rgb(ink),blend));
+                    bool solid=(t.feature==portrait::Brow||t.feature==portrait::Lash)&&ink>=0;
+                    v.push_back({q.x,q.y,q.z,shadeColor.r*light,shadeColor.g*light,shadeColor.b*light,0,solid?0.f:1223.f,
                                  t.uv[i].u/65535.f,t.uv[i].v/65535.f});
                     continue;
                 }
@@ -1827,20 +1910,6 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
         }
         Vec faceForward=lowpoly::unit(blank::sub(headAt({0,0,-.1f}),headAt({})));
-        // Retain a small lead before the head catches up. Never offset the aim ray.
-        Vec gaze{};
-        if(!preview&&!first&&detail){
-            Vec aim=fluid::lookDirection(w.aimYaw,w.aimPitch);
-            Vec localX=lowpoly::unit(blank::sub(headAt({.1f,0,0}),headAt({})));
-            Vec localY=lowpoly::unit(blank::sub(headAt({0,.1f,0}),headAt({})));
-            float dx=lowpoly::dot(aim,localX)-.32f*std::sin(procedural::angleDiff(w.aimYaw,w.facing));
-            float dy=lowpoly::dot(aim,localY)-.4f*std::sin(w.aimPitch);
-            Vec target{.023f*std::clamp(dx*1.55f,-1.f,1.f),.017f*std::clamp(dy*2,-1.f,1.f),0};
-            float dt=clock-cache.gazeTime;
-            cache.gaze=dt<0||dt>.25f?target:blank::mix(cache.gaze,target,1-std::exp(-20.f*dt));
-            cache.gazeTime=clock;
-            gaze={std::round(cache.gaze.x*1000)*.001f,std::round(cache.gaze.y*1000)*.001f,0};
-        }
         auto drawPatch=[&](const surface::Patch& patch,Vec color,float offset){
             if(patch.skin>=skinAt.size())return;
             size_t index=skinAt[patch.skin];
@@ -2735,12 +2804,15 @@ static constexpr EC chapters[][6]={
     {EC::Race,EC::Base,EC::Sex,EC::Skin,EC::Voice},
     {EC::Shape,EC::Body,EC::Head,EC::Legs,EC::Rig},
     {EC::Eyes,EC::Iris,EC::Lashes,EC::Face,EC::Hair,EC::Ears},
-    {EC::Portrait},
+    {EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait,EC::Portrait},
     {EC::Tattoo,EC::Marks,EC::Horns,EC::Wings,EC::Tail},
     {EC::Clothes,EC::Armor,EC::Items,EC::Back,EC::Motion}
 };
 static constexpr const char* chapterNames[]={"ORIGEN","ANATOMIA","ROSTRO","ROSTRO 2","RASGOS","EQUIPO Y ACCION"};
-static constexpr int chapterRows[]={5,5,6,1,5,5};
+static constexpr int chapterRows[]={5,5,6,6,5,5};
+static constexpr const char* portraitPages[]={"CEJAS / PESTANAS","OJOS / IRIS","NARIZ","OREJAS","BOCA","BARBILLA"};
+static int portraitPage=0;
+static bool portraitSecondary=false;
 static int chapterOf(EC id){
     for(int i=0;i<int(std::size(chapters));++i)for(int j=0;j<chapterRows[i];++j)if(chapters[i][j]==id)return i;
     return 0;
@@ -2780,8 +2852,6 @@ static void importPrimary(){
             m.erase(m.begin()+i);break;
         }
     }
-    if(!lowpoly::femaleBody(look.body)&&identityCatalog&&!identityCatalog->faces[0].empty()&&!identityCatalog->faces[1].empty())
-        creator::initializeEyes(modelExtra,look);
     look.eyes=false;
     for(size_t i=0,n=m.size();i<n&&m.size()<256;++i)
         if(m[i].face&&m[i].slot<2&&!m[i].side)splitEyes(i);
@@ -3430,7 +3500,7 @@ static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog,b
     if(account)scale=std::min(.52f*aspect/std::max(.01f,maxX-minX),.80f/std::max(.01f,maxY-minY));
     for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];
         if(account){p.x=-.37f+(p.x-(minX+maxX)*.5f)*scale/aspect;p.y=-.46f+(p.y-minY)*scale;}
-        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f)p.material=0;v.push_back(p);}
+        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f&&(p.material<1300||p.material>=1430))p.material=0;v.push_back(p);}
 }
 static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,float aspect,bool art){
     const size_t firstVertex=v.size();
@@ -3787,7 +3857,18 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     }
     if(mode==Mode::Tailor&&atelier::input(hwnd,msg,wp,lp))return 0;
     switch(msg){
-    case WM_DROPFILES:if(mode==Mode::Creator)easFiles(reinterpret_cast<HDROP>(wp));else DragFinish(reinterpret_cast<HDROP>(wp));return 0;
+    case WM_DROPFILES:{
+        auto files=reinterpret_cast<HDROP>(wp);
+        if(mode==Mode::Creator&&!eas::state.active&&!eal::active&&section==EC::Portrait&&portraitPage==1&&
+           !modelExtra.chibi&&lowpoly::femaleBody(look.body)){
+            wchar_t path[32768]{};
+            if(DragQueryFileW(files,0,path,32768)&&_wcsicmp(std::filesystem::path(path).extension().c_str(),L".png")==0)
+                pendingIris=path;
+            else saveError="SELECCIONA UN PNG";
+            DragFinish(files);
+        }else if(mode==Mode::Creator)easFiles(files);else DragFinish(files);
+        return 0;
+    }
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize.x=900;info->ptMinTrackSize.y=600;return 0;}
     case WM_SIZE:minimized=wp==SIZE_MINIMIZED;if(!minimized){width=LOWORD(lp);height=HIWORD(lp);if(captured){capture(hwnd,false);capture(hwnd,true);}}return 0;
     case WM_SETFOCUS:focused=true;if(mode==Mode::Playing&&!inventoryOpen&&!mapOpen&&!commandOpen&&!onlinePanel&&!radialPage&&!campMenu)capture(hwnd,true);return 0;
@@ -4430,7 +4511,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     auto step=[&](float y,std::string title,std::string value,std::function<void(int)> change){
         label(1008,y,135,25,title,white);
         button(1146,y,34,25,"-",[change](HWND){remember();change(-1);});
-        if(workshop::modern&&(section==EC::Shape||section==EC::Sex||section==EC::Eyes||section==EC::Rig||section==EC::Head||section==EC::Body||section==EC::Legs||layerPanel)
+        if(workshop::modern&&(section==EC::Portrait||section==EC::Shape||section==EC::Sex||section==EC::Eyes||section==EC::Rig||section==EC::Head||section==EC::Body||section==EC::Legs||layerPanel)
            &&value.find_first_not_of("0123456789.-")==std::string::npos&&title!="COLOR"){
             fill(1184,y,122,25,black);fill(1184,y+24,122,1,cyan);
             label(1188,y,12,25,"<",muted,true);label(1290,y,12,25,">",muted,true);
@@ -4483,10 +4564,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 fill(24,y,2,144,gold);
                 for(int j=0;j<rows;++j){
                     EC page=chapters[group][j];
-                    button(33,y,214,rows==6?23:27,sections[int(page)],[page](HWND){
+                    button(33,y,214,rows==6?23:27,group==3?portraitPages[j]:sections[int(page)],[page,j](HWND){
+                        if(page==EC::Portrait){portraitPage=j;portraitSecondary=false;}
                         if(page==EC::Base)refreshLibrary();
                         switchECC(page);dock::layout.show(dock::Inspector);
-                    },section==page);
+                    },section==page&&(page!=EC::Portrait||portraitPage==j));
                     y+=145/rows;
                 }
                 y+=4;
@@ -4649,29 +4731,59 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         }
     };
     if(section==EC::Portrait){
-        if(modelExtra.chibi){
-            label(1006,98,340,25,"CHIBI / COLORES INTEGRADOS",cyan,true);
-            label(1006,131,340,25,"EL TONO SOLO CAMBIA LA PIEL",muted,true);
-        }else if(lowpoly::femaleBody(look.body)){
-            label(1006,86,340,24,"TEXTURA FACIAL",gold,true);
-            auto modeButton=[&](int y,int value,const char* text){
-                button(1006,y,340,29,text,[value](HWND){
-                    remember();modelExtra.portraitMode=value;direct.clear();
-                },modelExtra.portraitMode==value);
-            };
-            modeButton(119,1,"SOLO ORIGINAL");
-            modeButton(155,0,"ORIGINAL + CAPAS");
-            modeButton(191,2,"SOLO CAPAS");
-            label(1006,231,340,25,"LAS CAPAS SE CONSERVAN",muted,true);
-        }else{
-            label(1006,100,340,25,"ESTE MODELO USA CAPAS",muted,true);
+        label(1006,78,340,24,portraitPages[portraitPage],gold,true);
+        if(modelExtra.chibi||!lowpoly::femaleBody(look.body)){
+            label(1006,123,340,25,"REQUIERE CABEZA PORTRAIT",muted,true);
+            button(1006,161,340,29,"MODELO BASE",[](HWND){switchECC(EC::Base);});
+            return;
         }
-        button(1006,275,340,29,"TONO DE PIEL",[](HWND){switchECC(EC::Skin);});
-        button(1006,311,340,29,"PIEL BLANCA",[](HWND){remember();modelExtra.rgb=0xffffff;});
-        if(!modelExtra.chibi)button(1006,363,340,29,"EDITAR CAPAS",[](HWND){
-            if(modelExtra.portraitMode==1){remember();modelExtra.portraitMode=0;}
-            switchECC(EC::Eyes);
+        static constexpr const char* modes[]={"AMBOS","ORIGINAL","CAPAS"};
+        for(int j=0;j<3;++j)button(1006+j*115,107,110,27,modes[j],[j](HWND){
+            remember();modelExtra.portraitMode=j;direct.clear();
+        },modelExtra.portraitMode==j);
+        if(modelExtra.portraitMode==2){
+            button(1006,156,340,28,"EDITAR CAPAS",[](HWND){switchECC(EC::Eyes);});
+            return;
+        }
+        using namespace portrait;
+        static constexpr int limits[]={0,3,7,10,13,16,Count};
+        static constexpr const char* fields[]={"ALTURA CEJA","GIRO CEJA","PESTANAS","ANCHO OJO","ALTO OJO","TAMANO IRIS","FORMA IRIS",
+            "ANCHO","LARGO","PUNTA","ANCHO","ALTURA","PUNTA","ANCHO","GROSOR","SONRISA","MANDIBULA","LARGO","ANCHO"};
+        int firstField=limits[portraitPage],endField=limits[portraitPage+1];
+        auto& style=modelExtra.facial;
+        for(int j=firstField;j<endField;++j)
+            step(146+31*(j-firstField),fields[j],std::to_string(style.shape[j]),[j](int d){
+                auto& value=modelExtra.facial.shape[j];value=std::clamp(value+d,-10,10);
+            });
+        if(portraitPage==1){
+            int slot=style.texture;
+            std::string name=slot==0?"ORIGINAL":slot>48?"PNG "+std::to_string(slot-48):"IRIS "+std::to_string(slot);
+            step(270,"TEXTURA",irisAvailable[slot]?name:"NO LOCAL",[](int d){
+                auto& n=modelExtra.facial.texture;
+                do{n=(n+(d<0?64:1))%65;}while(!irisAvailable[n]);
+            });
+            label(1006,300,340,24,"ARRASTRA UN PNG AQUI",cyan,true);
+        }
+        static constexpr int dyes[]={Brows,Whites,-1,Ears,Lips,-1};
+        static constexpr const char* colors[]={"CEJAS","PESTANAS","ESCLEROTICA","IRIS","LABIOS","OREJAS"};
+        int base=dyes[portraitPage];
+        if(base>=0){
+            bool dual=portraitPage<=1;
+            int dye=base+int(dual&&portraitSecondary);
+            for(int j=0;j<(dual?2:1);++j)
+                button(1006+j*172,331,dual?168:340,26,colors[base+j],[j](HWND){portraitSecondary=j==1;},dye==base+j);
+            button(1006,366,176,28,"COLOR ORIGINAL",[dye](HWND){remember();modelExtra.facial.color[dye]=-1;});
+            if(style.color[dye]>=0)fill(1006,402,176,23,material(creator::rgb(style.color[dye])));
+            wheel(1265,440,72,[dye](int color){modelExtra.facial.color[dye]=color;});
+        }
+        button(1006,526,340,29,"RESTABLECER ZONA",[firstField,endField,base](HWND){
+            remember();auto& face=modelExtra.facial;
+            std::fill(face.shape.begin()+firstField,face.shape.begin()+endField,0);
+            if(base>=0)face.color[base]=-1;
+            if(base==portrait::Brows||base==portrait::Whites)face.color[base+1]=-1;
+            if(base==portrait::Whites)face.texture=0;
         });
+        button(1006,563,340,29,"TONO DE PIEL",[](HWND){switchECC(EC::Skin);});
         return;
     }
     if(modelExtra.chibi&&section!=EC::Skin&&section!=EC::Base&&section!=EC::Sex&&
@@ -5437,7 +5549,7 @@ static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lo
  float scale=std::min(.47f*aspect/std::max(.01f,hiX-loX),.59f/std::max(.01f,hiY-loY));
  static std::vector<size_t> order;order.clear();for(size_t i=0;i+2<mesh.size();i+=3){if(face&&(mesh[i].y<loY||mesh[i+1].y<loY||mesh[i+2].y<loY))continue;order.push_back(i);}
  std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
- for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f)p.material=0;v.push_back(p);}
+ for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f&&(p.material<1300||p.material>=1430))p.material=0;v.push_back(p);}
 }
 #include "DebugGallery.inl"
 static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,const lowpoly::Catalog& catalog){
@@ -5552,7 +5664,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.32 Portrait",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.33 Expression",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5583,6 +5695,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         UINT faceWidth=0,faceHeight=0;
         if(!renderer.loadLibraryImage(gameDirectory/L"assets"/L"lowpoly"/L"portrait.png",faceWidth,faceHeight,true))
             throw std::runtime_error("Cannot load portrait.png");
+        auto irisDir=gameDirectory/L"assets"/L"iris";
+        renderer.loadIrises(*identityCatalog,irisDir);
         bool rpgArtReady=renderer.loadRpg(gameDirectory/L"assets"/L"rpg");
         titleScreen::root=gameDirectory;titleScreen::load(gameDirectory);titleScreen::resumeLast();
         std::vector<Vertex> v;v.reserve(200000);
@@ -5865,6 +5979,26 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         };
         while(running){
             pump();if(!running||mode==Mode::Menu)break;
+            if(!pendingIris.empty()){
+                auto path=pendingIris;pendingIris.clear();
+                try{
+                    std::vector<BYTE> decoded;UINT iw,ih;
+                    if(!renderer.loadLibraryImage(path,iw,ih,false,&decoded))saveError="PNG INVALIDO";
+                    else{
+                        std::filesystem::create_directories(irisDir);
+                        saveError="SIN ESPACIO / 16 PNG";
+                        for(int n=1;n<=16;++n){
+                            auto dest=irisDir/(std::to_string(n)+".png");
+                            if(std::filesystem::exists(dest))continue;
+                            std::filesystem::copy_file(path,dest);
+                            renderer.loadIrises(*identityCatalog,irisDir);
+                            remember();modelExtra.facial.texture=48+n;modelExtra.facial.color[portrait::Irises]=-1;
+                            if(modelExtra.portraitMode==2)modelExtra.portraitMode=0;
+                            saveError="IRIS IMPORTADO";break;
+                        }
+                    }
+                }catch(const std::exception&){saveError="ERROR AL IMPORTAR IRIS";}
+            }
             auto now=Clock::now();float elapsed=std::chrono::duration<float>(now-last).count();last=now;chatHistory.tick(elapsed);
             const auto& netLook=(mode==Mode::Creator||(mode==Mode::Library&&libraryReturn==Mode::Creator))?previousLook:look;
             world.combatMode=combatMode;

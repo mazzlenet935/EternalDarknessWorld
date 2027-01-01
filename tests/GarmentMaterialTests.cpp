@@ -381,6 +381,9 @@ int main(int argc,char** argv){
         creator::Snapshot sourceFace,savedFace;
         sourceFace.look.body=lowpoly::age16;
         sourceFace.extra.portraitMode=mode;
+        sourceFace.extra.facial.shape[portrait::NoseTip]=-4;
+        sourceFace.extra.facial.color[portrait::Lips]=0xaa5588;
+        sourceFace.extra.facial.texture=52;
         sourceFace.extra.rgb=0x123456;
         std::stringstream faceSave;
         if(!creator::writeModel(faceSave,sourceFace)||!creator::readModel(faceSave,savedFace,bank)||
