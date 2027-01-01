@@ -227,12 +227,22 @@ float4 PS(P p):SV_TARGET {
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
   if(codeMat==1223){
-    // Match only the neutral skin ground of Head_Skin. Lashes, iris,
-    // eye whites, ear lines, lips and eyebrows keep their source RGB.
+    // Head_Skin has peach fills on the lids and ears, separate from
+    // the brown ink. Resolve the fills to the same lit skin as the face.
     float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
-    float3 delta=abs(art*255.0-float3(235,218,198));
-    float detail=smoothstep(2.0,24.0,max(delta.r,max(delta.g,delta.b)));
-    color=lerp(p.c,art*packTint.xyz,detail);
+    float3 rgb=art*255.0;
+    float2 texel=p.fabric*2048.0;
+    bool brow=texel.y>1951 && texel.x>448 && texel.x<1082;
+    bool mouth=texel.x>1740 && texel.y<916;
+    if(brow){
+      color=float3(.49,.285,.18)*packTint.xyz;
+    }else if(!mouth && rgb.r>rgb.g && rgb.g>rgb.b){
+      float warm=smoothstep(8.0,18.0,rgb.r-rgb.b);
+      float fill=warm*smoothstep(139.0,198.0,rgb.r);
+      color=lerp(art*packTint.xyz,p.c,fill);
+    }else{
+      color=art*packTint.xyz;
+    }
   }else if(codeMat==1222){
     float grain=pixelNoise(floor(p.world.xz*80+p.world.y*80))-.5;
     color*=1+.085*grain;
