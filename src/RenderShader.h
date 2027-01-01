@@ -7,8 +7,8 @@ struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.irisTint=1;
-if(v.mat>=1300&&v.mat<1430){
-    // Each channel carries two exact 8-bit values on the sclera only.
+if((v.mat>=1300&&v.mat<1430)||(v.mat>=1230&&v.mat<=1240)){
+    // Each channel carries two exact 8-bit values for iris or liner.
     float3 hi=floor(v.c/256.0);
     o.irisTint=(v.c-256.0*hi)/255.0;
     o.c=hi/255.0;
@@ -303,6 +303,10 @@ R"(float4 PS(P p):SV_TARGET {
 )"
 R"(  }else if(codeMat==1224){
     color=portraitArt.Sample(rpgSampler,p.fabric).rgb*packTint.xyz;
+  }else if(codeMat>=1230&&codeMat<=1240){
+    float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
+    float ink=(1-smoothstep(139.0,198.0,art.r*255.0))*saturate((art.r-art.b)*5);
+    color=lerp(p.c,p.irisTint,ink*(codeMat-1230)*.1)*packTint.xyz;
   }else if(codeMat==1223){
     // Head_Skin has peach fills on the lids and ears, separate from
     // the brown ink. Resolve the fills to the same lit skin as the face.

@@ -33,7 +33,21 @@ int main(int argc,char** argv){
             check(edw::lowpoly::dot(delta,delta)<1.e-10f,"neutral face");
         }
         check(features[5]==32&&features[6]==456&&features[7]>0,"ear and mouth bindings");
-        for(int ear=1;ear<=4;++ear){
+        for(int side:{-10,10}){
+            edw::portrait::Style brows;
+            brows.shape[edw::portrait::BrowGap]=side;
+            brows.shape[edw::portrait::BrowHeight]=side;
+            brows.shape[edw::portrait::BrowTilt]=10;
+            brows.shape[edw::portrait::BrowThickness]=10;
+            edw::portrait::Forehead forehead;
+            forehead.build(c.sections[id],id,brows);
+            for(auto& t:c.sections[id])if(t.feature==edw::portrait::Brow)for(auto point:t.points){
+                auto pos=edw::portrait::deform(edw::anatomy::rest(t.bone,point),id,t.feature,brows);
+                pos.z=0;
+                check(forehead.fit(pos,edw::portrait::heads[id].scale).z<0,"brow misses forehead");
+            }
+        }
+        for(int ear=1;ear<edw::portrait::options[edw::portrait::EarKind];++ear){
             edw::portrait::Style edit;
             edit.type[edw::portrait::EarKind]=ear;
             edit.shape[edw::portrait::EarGap]=10;

@@ -8,13 +8,14 @@ enum Shape {BrowHeight,BrowTilt,LashLength,EyeWidth,EyeHeight,IrisSize,IrisAspec
             MouthHeight,LipDepth,JawDepth,ChinTip,Count};
 enum Dye {Brows,Lashes,Whites,Irises,Lips,LegacyEar,LowerLip,LipEdge,Dyes};
 enum Family {BrowKind,LashKind,EyeKind,NoseKind,EarKind,MouthKind,PaintKind,JawKind,Families};
-inline constexpr int options[]={4,4,4,4,5,4,5,4};
+inline constexpr int options[]={4,4,4,4,9,4,5,4};
 struct Style {
     std::array<int,Families> type{};
     bool earLines=true;
     std::array<int,Count> shape{};
     std::array<int,Dyes> color{-1,-1,-1,-1,-1,-1,-1,-1};
     int texture=0;
+    int liner=-1,linerStrength=10;
     bool operator==(const Style&)const=default;
     float amount(int field)const{return shape[field]*.1f;}
 };
@@ -43,6 +44,15 @@ inline Vec deform(Vec p,size_t id,int part,const Style& s,std::array<signed char
         float rim=std::clamp(std::sqrt(lowpoly::dot(cap,cap))*1.85f/k,0.f,1.f);
         float peak=std::clamp((a/k-1.92f)*1.7f,0.f,1.f)*std::clamp((dy+.48f)*1.27f,0.f,1.f);
         float reach=preset(EarKind,.76f,1.33f,-.18f)+v(EarPoint)*.43f;
+        // Concentrate the extension at the outer helix, keeping the root fixed.
+        if(s.type[EarKind]>=5){
+            constexpr Vec tips[]={{.81f,.18f,.38f},{.51f,.91f,.18f},{1.04f,-.18f,.42f},{.33f,.48f,.07f}};
+            Vec tip=tips[s.type[EarKind]-5];
+            float w=k*rim*peak*peak;
+            p.x+=sign*w*tip.x;
+            p.y+=w*tip.y;
+            p.z+=w*tip.z;
+        }
         p.x+=sign*k*rim*(.29f*v(EarWidth)+.29f*v(EarGap)+reach*peak);
         p.y+=k*rim*(dy*.46f*v(EarHeight)+.24f*v(EarLift)+peak*(.65f*reach+.35f*v(EarTilt)));
         p.z+=k*rim*(.25f*v(EarTilt)-.18f*v(EarGap)+peak*reach*.26f);
@@ -51,9 +61,9 @@ inline Vec deform(Vec p,size_t id,int part,const Style& s,std::array<signed char
     if(p.z>-.6f)return p;
     if(part==Brow){
         float arch=preset(BrowKind,-.05f,.14f,.07f)*fall(dx-.18f,.53f);
-        p.x+=sign*k*.19f*v(BrowGap);
-        p.y+=k*(.22f*v(BrowHeight)+dx*(.27f*v(BrowTilt)+preset(BrowKind,0,.03f,.19f))
-                +arch+(dy-.83f)*.55f*v(BrowThickness));
+        p.x+=sign*k*(.14f*v(BrowGap)+.075f*v(EyeGap));
+        p.y+=k*(.17f*v(BrowHeight)+dx*(.21f*v(BrowTilt)+preset(BrowKind,0,.03f,.19f))
+                +arch+(dy-.83f)*.38f*v(BrowThickness));
         return p;
     }
     if(part==Lash){
@@ -82,6 +92,34 @@ inline Vec deform(Vec p,size_t id,int part,const Style& s,std::array<signed char
     p.z-=k*front*(jaw*.13f*v(JawDepth)+chin*.23f*v(ChinTip));
     return p;
 }
+// Project moved brows along the face depth axis onto deformed forehead triangles.
+struct Forehead {
+    std::vector<std::array<Vec,3>> faces;
+    void build(const lowpoly::Mesh& mesh,size_t id,const Style& style){
+        const auto& h=heads[id];
+        for(const auto& t:mesh){
+            if(t.region!=1||t.feature!=Skin)continue;
+            auto rest=[&](int i){return blank::add(blank::bones[t.bone].pivot,blank::mul(t.points[i],16));};
+            Vec p=rest(0);
+            if(p.z>-.55f||p.y<h.y-.25f*h.scale||p.y>h.y+2.2f*h.scale)continue;
+            // Detached lid lines occupy a separate UV island.
+            if(t.uv[0].v>1810*32&&t.uv[0].u>1260*32)continue;
+            faces.push_back({deform(p,id,Skin,style),deform(rest(1),id,Skin,style),deform(rest(2),id,Skin,style)});
+        }
+    }
+    Vec fit(Vec p,float scale)const{
+        float z=0;
+        for(const auto& tri:faces){
+            Vec a=tri[0],b=blank::sub(tri[1],a),c=blank::sub(tri[2],a),d=blank::sub(p,a);
+            float det=b.x*c.y-b.y*c.x;
+            if(std::abs(det)<1e-8f)continue;
+            float u=(d.x*c.y-d.y*c.x)/det,w=(b.x*d.y-b.y*d.x)/det;
+            if(u>=-.0001f&&w>=-.0001f&&u+w<=1.0001f)z=std::min(z,a.z+b.z*u+c.z*w);
+        }
+        if(z<0)p.z=z-.024f*scale;
+        return p;
+    }
+};
 // Interpolate these coordinates only on the original eye whites. Depth testing
 // and the eye aperture occlude the moving iris without a second raised shell.
 inline Vec eyeUV(Vec p,size_t id,const Style& s,Vec gaze){

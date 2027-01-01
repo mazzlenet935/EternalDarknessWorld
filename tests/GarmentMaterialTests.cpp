@@ -389,6 +389,8 @@ int main(int argc,char** argv){
         sourceFace.extra.facial.shape[portrait::EyeGap]=-8;
         sourceFace.extra.facial.type[portrait::EarKind]=4;
         sourceFace.extra.facial.earLines=false;
+        sourceFace.extra.facial.liner=0x145390;
+        sourceFace.extra.facial.linerStrength=6;
         sourceFace.extra.rgb=0x123456;
         std::stringstream faceSave;
         if(!creator::writeModel(faceSave,sourceFace)||!creator::readModel(faceSave,savedFace,bank)||

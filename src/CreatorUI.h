@@ -190,11 +190,12 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     if(e.eyesConfigured||e.chibi||e.portraitMode||styled)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
     if(e.portraitMode||styled)out<<' '<<e.portraitMode;
     if(styled){
-        out<<" F2 "<<e.facial.texture;
+        out<<" F3 "<<e.facial.texture;
         for(int x:e.facial.shape)out<<' '<<x;
         out<<' '<<e.facial.earLines;
         for(int x:e.facial.type)out<<' '<<x;
         for(int x:e.facial.color)out<<' '<<x;
+        out<<' '<<e.facial.liner<<' '<<e.facial.linerStrength;
     }
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
@@ -236,7 +237,7 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
             (!(more>>e.portraitMode)||e.portraitMode<0||e.portraitMode>2))return false;
         if(tag=="EDW_MODEL_8"&&(more>>std::ws)&&!more.eof()){
             std::string version;
-            if(!(more>>version>>e.facial.texture)||(version!="F1"&&version!="F2")||e.facial.texture<0||e.facial.texture>64)return false;
+            if(!(more>>version>>e.facial.texture)||(version!="F1"&&version!="F2"&&version!="F3")||e.facial.texture<0||e.facial.texture>64)return false;
             bool old=version=="F1";
             for(int j=0;j<(old?int(portrait::BrowGap):int(portrait::Count));++j){
                 int& x=e.facial.shape[j];if(!(more>>x)||x< -10||x>10)return false;
@@ -251,6 +252,8 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
                 int& x=e.facial.color[j];if(!(more>>x)||x< -1||x>0xffffff)return false;
             }
             e.facial.color[portrait::LegacyEar]=-1;
+            if(version=="F3"&&(!(more>>e.facial.liner>>e.facial.linerStrength)||e.facial.liner< -1||
+                e.facial.liner>0xffffff||e.facial.linerStrength<0||e.facial.linerStrength>10))return false;
         }
         for(int v:{e.eyeY,e.eyeGap,e.eyeSize})if(v< -3||v>3)return false;
         for(auto& b:e.body)for(int j=0;j<9;++j){
