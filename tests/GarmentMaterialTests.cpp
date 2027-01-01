@@ -377,6 +377,15 @@ int main(int argc,char** argv){
     std::stringstream childSave;
     if(!creator::writeModel(childSave,child)||!creator::readModel(childSave,loadedChild,bank)||
        loadedChild.extra!=child.extra)return 98;
+    for(int mode:{1,2}){
+        creator::Snapshot sourceFace,savedFace;
+        sourceFace.look.body=lowpoly::age16;
+        sourceFace.extra.portraitMode=mode;
+        sourceFace.extra.rgb=0x123456;
+        std::stringstream faceSave;
+        if(!creator::writeModel(faceSave,sourceFace)||!creator::readModel(faceSave,savedFace,bank)||
+           savedFace.extra!=sourceFace.extra)return 99;
+    }
     creator::Snapshot blankFace,reloadedFace;
     blankFace.look.body=1;
     creator::initializeEyes(blankFace.extra,blankFace.look);

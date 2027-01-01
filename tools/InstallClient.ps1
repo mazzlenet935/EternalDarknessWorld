@@ -7,7 +7,7 @@ $Source = [IO.Path]::GetFullPath($Source)
 $Destination = [IO.Path]::GetFullPath($Destination)
 $exe = 'EternalDarknessWorld.exe'
 $client = Join-Path $Destination $exe
-$files = @('assets\surfaces.edw','assets\detail.edw','assets\rpg\status-icons.png')
+$files = @('assets\lowpoly\portrait.png','assets\lowpoly\portrait.uv','assets\surfaces.edw','assets\detail.edw','assets\rpg\status-icons.png')
 # Publish only packaged resources. User models, worlds and personal FX are separate.
 foreach ($dir in @('assets\lowpoly','assets\identity','assets\rpg','assets\library\sonidos\Nuevos')) {
     $root = Join-Path $Source $dir

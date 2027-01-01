@@ -30,6 +30,7 @@ float3 swatch(uint code){
 // RGB/roughness, DirectX normal XY/AO/metal, emission/transmission.
 Texture2DArray surfaces : register(t2);
 Texture2DArray detailMap : register(t3);
+Texture2D portraitArt : register(t4);
 SamplerState repeatUV : register(s1);
 static const int clothMap[134] = {-1,41,44,27,129,130,69,39,42,40,30,131,31,15,46,38,70,71,72,73,74,45,75,76,77,78,28,132,33,32,79,50,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,34,35,36,47,48,49,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,43,37,29};
 static const int stockMap[16] = {16,134,133,15,137,138,1,11,18,23,21,25,22,136,135,20};
@@ -225,7 +226,14 @@ float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(codeMat==1222){
+  if(codeMat==1223){
+    // Match only the neutral skin ground of Head_Skin. Lashes, iris,
+    // eye whites, ear lines, lips and eyebrows keep their source RGB.
+    float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
+    float3 delta=abs(art*255.0-float3(235,218,198));
+    float detail=smoothstep(2.0,24.0,max(delta.r,max(delta.g,delta.b)));
+    color=lerp(p.c,art*packTint.xyz,detail);
+  }else if(codeMat==1222){
     float grain=pixelNoise(floor(p.world.xz*80+p.world.y*80))-.5;
     color*=1+.085*grain;
   }else if(codeMat==1221){

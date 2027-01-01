@@ -23,6 +23,8 @@ int main(int argc,char** argv){
 
         const auto& prepared=c.bodies[id];
         check(prepared.size()==mesh.size(),"source topology");
+        for(const auto& t:c.sections[id])if(t.region==1)
+            for(auto uv:t.uv)check(uv.u>0&&uv.v>0,"missing facial UV after sectioning");
         for(size_t k=0;k<mesh.size();++k)for(int j=0;j<3;++j){
             auto v=edw::blank::sub(mesh[k].points[j],prepared[k].points[j]);
             check(edw::lowpoly::dot(v,v)==0,"source vertex moved");

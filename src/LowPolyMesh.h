@@ -16,7 +16,8 @@ inline constexpr const char* bodyLabels[]={"MASCULINO BASE","FEMENINO BASE"};
 inline constexpr size_t bodyCount=std::size(bodyFiles),familyCount=std::size(bodyLabels);
 inline constexpr size_t age25=1,age16=2,age35=3;
 inline bool femaleBody(size_t index){return index>=age25&&index<bodyCount;}
-struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f; std::array<unsigned char,3> joints{}; std::array<std::array<unsigned char,3>,3> tint{};};
+struct FaceUV {uint16_t u{},v{};};
+struct Triangle {int bone; uint32_t region; std::array<Vec,3> points; std::array<Vec,3> normals; float shade=1.f; std::array<unsigned char,3> joints{}; std::array<std::array<unsigned char,3>,3> tint{}; std::array<FaceUV,3> uv{};};
 inline int vertexBone(int owner,unsigned char joint){return joint?int(joint):owner;}
 inline Vec rebase(Vec p,int from,int to){
     if(from==to)return p;

@@ -110,14 +110,14 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
     auto h=collars[id];
     std::array<float,13> cuts{25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
     std::sort(cuts.begin(),cuts.end());
-    struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;};
+    struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;FaceUV uv;};
     Mesh result;
     result.reserve(raw.size()+3000);
     for(const auto& t:raw){
         using Ring=std::array<Corner,10>;
         Ring poly{};
         int count=3;
-        for(int k=0;k<3;++k)poly[k]={anatomy::rest(t.bone,t.points[k]),t.normals[k],t.joints[k],t.tint[k]};
+        for(int k=0;k<3;++k)poly[k]={anatomy::rest(t.bone,t.points[k]),t.normals[k],t.joints[k],t.tint[k],t.uv[k]};
         auto emit=[&](const auto& ring,int n){
             for(int k=2;k<n;++k){
                 auto f=t;
@@ -137,7 +137,7 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 for(int j:{0,k-1,k}){
                     auto& v=ring[j];
                     f.points[i]=anatomy::local(f.bone,v.p);f.normals[i]=v.n;
-                    f.joints[i]=v.joint;f.tint[i++]=v.tint;
+                    f.uv[i]=v.uv;f.joints[i]=v.joint;f.tint[i++]=v.tint;
                 }
                 result.push_back(f);
             }
@@ -160,6 +160,8 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                     cut.p=blank::mix(a.p,b.p,w);
                     (lateral?cut.p.x:cut.p.y)=plane;
                     cut.n=unit(blank::mix(a.n,b.n,w));
+                    cut.uv.u=uint16_t(std::lround(a.uv.u+w*(int(b.uv.u)-a.uv.u)));
+                    cut.uv.v=uint16_t(std::lround(a.uv.v+w*(int(b.uv.v)-a.uv.v)));
                     for(int ch=0;ch<3;++ch)cut.tint[ch]=static_cast<unsigned char>(std::lround(a.tint[ch]+w*(b.tint[ch]-a.tint[ch])));
                     lower[nl++]=upper[nu++]=cut;
                 }
@@ -192,6 +194,21 @@ struct Catalog {
         for(size_t i=0;i<bodyCount;++i){
             bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
         }
+        // Head_Skin UVs follow the indexed triangle corners of each imported GLB.
+        // Read before slicing so new edges retain their interpolated texture coordinates.
+        std::ifstream atlas(base/"portrait.uv",std::ios::binary);
+        for(size_t id:{age25,age16,age35}){
+            size_t heads=0;
+            for(auto& t:bodies[id])if(t.region==1){
+                ++heads;
+                for(auto& uv:t.uv){
+                    auto pair=readU32(atlas);
+                    uv={uint16_t(pair>>16),uint16_t(pair)};
+                }
+            }
+            if(heads!=3824)throw std::runtime_error("Incorrect portrait mesh");
+        }
+        if(atlas.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Unexpected portrait data");
         for(size_t i=0;i<bodyCount;++i)sections[i]=sectionBody(bodies[i],i);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
         for(size_t i=8;i<hair.size();++i){
