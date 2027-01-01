@@ -19,7 +19,8 @@ static constexpr const char* views[]={"MESA","HOMBRE","MUJER"};
 static constexpr Color gold{.96f,.76f,.4f},cyan{.45f,.92f,.84f},white{.87f,.91f,.94f},panel{.043f,.067f,.10f};
 struct Hit {float x,y,w,h;int id;};
 static std::vector<Hit> buttons;
-struct Pick{Vec a,b,c;int id;};
+struct Pick{Vec a,b,c;int id;int bone=0;Vec panel[3]{};};
+static std::string hotPanel;
 static std::vector<Pick> picks;
 static XMFLOAT4X4 matrix;
 static bool save(){
@@ -100,7 +101,7 @@ template<class Stroke> static void glyph(int t,Stroke line){
         line(-.22f,.68f,-.94f,.83f,.16f,gold);
     }
 }
-static void changeView(int id){viewId=id;sleeves=0;if(id)atlasBody=id-1;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;picks.clear();}
+static void changeView(int id){viewId=id;sleeves=0;if(id)atlasBody=id-1;angle=tilt=0;pan=panX=0;zoom=1;hover=down=-1;drag=spin=false;hotPanel.clear();picks.clear();}
 static void enter(HWND hwnd){
     mark.clear();inside=false;changeView(aimed);mode=Mode::Tailor;capture(hwnd,false);
     std::fill(std::begin(keys),std::end(keys),false);interactRequest=false;buildHoldTarget=-1;
@@ -211,14 +212,17 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         for(int i=0;i<3;++i){
             int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
             posed[i]=at(p[i],joint);
-            p[i]=form.guide(p[i],joint);
+            p[i]=lowpoly::panelCoords(p[i],t.bone,id-1);
         }
         auto n=lowpoly::unit(lowpoly::cross(blank::sub(posed[1],posed[0]),blank::sub(posed[2],posed[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
         face(posed[0],posed[1],posed[2],shade({.98f,.97f,.94f},light),-1);
         if(!editor||guides)for(int k=0;k<3;++k){
             auto& vertex=v[v.size()-3+k];
-            vertex.material=997;vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
+            if(editor){picks.back().bone=t.bone;picks.back().panel[k]=p[k];}
+            auto bind=anatomy::rest(t.bone,t.points[k]);
+            vertex.g=bind.y>=24.99f?std::abs(bind.x)-lowpoly::collars[id-1].socket:(t.bone==4?-1.f:1.f);
+            vertex.material=960.f+lowpoly::panelIndex(t.bone);vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
         }
     }
     if(!editor)return;
@@ -237,9 +241,17 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         }
     }
 }
-static void fixtures(std::vector<Vertex>& v,Vec eye){
+static void fixtures(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect){
+    // The two display forms share their neutral pose across all instances.
+    static std::array<std::vector<Vertex>,2> forms;
     auto draw=[&](const edw::fixtures::Unit& u){
-        if(std::hypot(eye.x-u.x,eye.z-u.z)<22.f&&v.size()<620000)station(v,u.kind,{u.x,u.y,u.z},false);
+        if(v.size()>=620000||!visibleSphere({u.x,u.y+1,u.z},eye,forward,2.f,aspect,22.f))return;
+        if(!u.kind){station(v,0,{u.x,u.y,u.z},false);return;}
+        auto& mesh=forms.at(u.kind-1);
+        if(mesh.empty())station(mesh,u.kind,{},false);
+        size_t start=v.size();
+        v.insert(v.end(),mesh.begin(),mesh.end());
+        for(size_t i=start;i<v.size();++i){v[i].x+=u.x;v[i].y+=u.y;v[i].z+=u.z;}
     };
     if(previewOn){
         draw(ghost);auto b=ghost.box();
@@ -264,14 +276,20 @@ static int pick(float x,float y){
         auto q=XMVector3TransformCoord(XMVectorSet(p.x,p.y,p.z,1),vp);
         return Vec{XMVectorGetX(q),XMVectorGetY(q),XMVectorGetZ(q)};
     };
-    int answer=-1;float best=1;
+    int answer=-1;float best=1;hotPanel.clear();
     for(auto& f:picks){
         auto a=project(f.a),b=project(f.b),c=project(f.c);
         float den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);
         if(std::abs(den)<1.e-10f)continue;
         float u=((b.y-c.y)*(x-c.x)+(c.x-b.x)*(y-c.y))/den,w=((c.y-a.y)*(x-c.x)+(a.x-c.x)*(y-c.y))/den;
         if(u<0||w<0||u+w>1)continue;
-        float z=u*a.z+w*b.z+(1-u-w)*c.z;if(z>=0&&z<best){answer=f.id;best=z;}
+        float z=u*a.z+w*b.z+(1-u-w)*c.z;if(z>=0&&z<best){
+            answer=f.id;best=z;
+            if(f.bone){
+                auto q=blank::add(blank::mul(f.panel[0],u),blank::add(blank::mul(f.panel[1],w),blank::mul(f.panel[2],1-u-w)));
+                hotPanel=lowpoly::panelId(f.bone,q)+" / "+lowpoly::panelNames[lowpoly::panelIndex(f.bone)];
+            }
+        }
     }
     return answer;
 }
@@ -287,25 +305,23 @@ static int matCell(float x,float y){
     return u>=0&&w>=0&&u<W&&w<H?int(w)*W+int(u):-1;
 }
 static std::string sector(int shape,int i){
-    static std::array<std::array<Mask,Shapes>,2> zones{};
+    static std::array<std::array<Mask,Shapes>,2> zones{},quadrants{};
     static bool ready[2][Shapes]{};
     auto& zone=zones[atlasBody][shape];
     if(!ready[atlasBody][shape]){
-        for(auto& f:tailor::surface(models->sections[atlasBody],shape))zone[f.cell]=static_cast<unsigned char>(f.bone);
+        for(auto& f:tailor::surface(models->sections[atlasBody],shape)){
+            zone[f.cell]=static_cast<unsigned char>(f.bone);
+            Vec mid=blank::mul(blank::add(f.a.p,blank::add(f.b.p,f.c.p)),1.f/3);
+            auto code=lowpoly::panelId(f.bone,lowpoly::panelCoords(mid,f.bone,atlasBody));
+            if(!code.empty())quadrants[atlasBody][shape][f.cell]=code[1];
+        }
         ready[atlasBody][shape]=true;
     }
     int b=zone[i];
     if(!b)return "MARGEN DE TELA";
-    bool back=i%W>=W/2;
-    std::string side=back?"ESPALDA":"FRENTE";
-    if(shape==Cap)return back?"NUCA":"FRENTE";
-    if(shape==Skirt)return i%W<W/4||i%W>=3*W/4?"FALDA / ATRAS":"FALDA / FRENTE";
-    if(shape==Hands)return std::string(b==17?"MANO IZQ":"MANO DER")+(back?" / DORSO":" / PALMA");
-    if(shape==Feet)return std::string(b==38?"PIE IZQ":"PIE DER")+(back?" / EXTERIOR":" / INTERIOR");
-    if(b==4)return side+(i/W<16?" / HOMBROS":i/W<35?" / PECHO":" / CINTURA");
-    if(b==33)return side+" / CADERA";
-    if(shape==Shirt)return side+(b<20?" / MANGA IZQ":" / MANGA DER");
-    return side+(b<39?" / PIERNA IZQ":" / PIERNA DER");
+    int index=lowpoly::panelIndex(b);
+    if(shape==Skirt||index<0)return i%W<W/4||i%W>=3*W/4?"FALDA / ATRAS":"FALDA / FRENTE";
+    return std::string(1,char('A'+index))+char(quadrants[atlasBody][shape][i])+" / "+lowpoly::panelNames[index];
 }
 static void ui(std::vector<Vertex>& v,float aspect){
     buttons.clear();auto& p=sewing.active();
@@ -402,6 +418,7 @@ static void ui(std::vector<Vertex>& v,float aspect){
             label(cell>=0?sector(p.shape,cell):std::string(legend[p.shape]),-.255f,-.755f,.59f,cyan,.007f);
         }
     }else{
+        if(guides&&inside&&!spin)label(hotPanel,-.255f,-.755f,.59f,cyan,.008f);
         btn(83,"CARA",.384f,.756f,.165f);
         btn(84,"CUERPO",.384f,.656f,.165f);
         btn(85,"PIES",.384f,.556f,.165f);

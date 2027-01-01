@@ -8,8 +8,8 @@ using voxel::DynamicBox;using surfaceworld::Point;
 enum Type {Foundation,Floor,Wall,DoorFrame,WindowFrame,Frame,Roof,Stairs,Trim,Count,Table=Count,ManA,ManB,PlanCount};
 struct Recipe{const char* name;int wood,stone,fiber;};
 inline constexpr Recipe legacyRecipes[]={{"BASE",4,6,2},{"PISO",5,0,1},{"PARED",5,0,2},{"MARCO PUERTA",4,0,2},{"MARCO VENTANA",4,0,2},{"MARCO",3,0,1},{"TECHO",6,0,2},{"ESCALERA",6,0,2}};
-inline constexpr float module=3.f,wallHeight=2.7f,wallDepth=.26f;
-inline constexpr Recipe recipes[]={{"BASE",10,9,4},{"PISO",12,0,2},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2},{"TABLA DE REMATE",1,0,0},{"MESA DE SASTRERIA",6,0,3},{"MANIQUI HOMBRE",4,0,2},{"MANIQUI MUJER",4,0,2}};
+inline constexpr float deckHeight=.16f,module=3.f,wallHeight=2.7f,wallDepth=.26f;
+inline constexpr Recipe recipes[]={{"BASE CONCRETO",0,9,0},{"PISO TABLAS",12,0,0},{"PARED",12,0,2},{"MARCO PUERTA",21,0,2},{"MARCO VENTANA",16,0,2},{"MARCO",3,0,2},{"TECHO",12,0,2},{"ESCALERA",14,0,2},{"TABLA DE REMATE",1,0,0},{"MESA DE SASTRERIA",6,0,3},{"MANIQUI HOMBRE",4,0,2},{"MANIQUI MUJER",4,0,2}};
 enum Shape{Log,Rock,Plank,Lashing};
 struct Part{int material;Shape shape;Point a,b;float radius,depth;};
 inline constexpr int surfaceId(Shape s){return craft::first+(s==Log?0:s==Plank?1:s==Rock?6:11);}
@@ -23,12 +23,14 @@ inline const std::vector<Part>& templateParts(int type){
             auto plank=[&](Point a,Point b,float r,float d){add(0,Plank,a,b,r,d);};
             auto tie=[&](Point a,Point b){add(2,Lashing,a,b,.035f,.035f);};
             if(t==Foundation){
-                for(int z=-1;z<=1;++z)for(int x=-1;x<=1;++x){Point c{x*1.f,.105f,z*1.f};add(1,Rock,c,c,.46f,.105f);}
-                for(int i=0;i<10;++i)plank({-1.5f,.28f,-1.35f+i*.30f},{1.5f,.28f,-1.35f+i*.30f},.15f,.07f);
-                for(float x:{-1.25f,1.25f})for(float z:{-1.25f,1.25f})tie({x,.21f,z},{x,.35f,z});
+                // Nine pours, joined into one slab when complete.
+                for(int i=0;i<9;++i){
+                    float z=(i-4)/3.f;
+                    add(1,Plank,{-1.5f,deckHeight/2,z},{1.5f,deckHeight/2,z},1.f/6,deckHeight/2);
+                }
             }else if(t==Floor||t==Roof){
                 for(int i=0;i<12;++i)plank({-1.5f,.08f,-1.375f+i*.25f},{1.5f,.08f,-1.375f+i*.25f},.125f,.08f);
-                for(float x:{-1.25f,1.25f})tie({x,.02f,-1.48f},{x,.02f,1.48f});
+                if(t==Roof)for(float x:{-1.25f,1.25f})tie({x,.02f,-1.48f},{x,.02f,1.48f});
             }else if(vertical(t)){
                 if(t==Frame){for(float x:{-1.37f,1.37f})log({x,0,0},{x,wallHeight,0});log({-1.5f,2.57f,0},{1.5f,2.57f,0});}
                 else for(int i=0;i<12;++i){
@@ -67,8 +69,8 @@ struct Plan{
                 case Trim:add(0,0,0,.08f,wallHeight,.26f);break;
                 case Table:add(0,0,0,2,.94f,1.18f);break;
                 case ManA:case ManB:add(0,0,0,.65f,1.9f,.56f);break;
-                case Foundation:add(0,0,0,3,.35f,3);break;
-                case Floor:case Roof:add(0,0,0,3,.16f,3);break;
+                case Foundation:
+                case Floor:case Roof:add(0,0,0,3,deckHeight,3);break;
                 case Wall:add(0,0,0,3,wallHeight,wallDepth);break;
                 case DoorFrame:add(-1.035f,0,0,.93f,wallHeight,wallDepth);add(1.035f,0,0,.93f,wallHeight,wallDepth);add(0,2.025f,0,1.14f,.675f,wallDepth);break;
                 case WindowFrame:add(0,0,0,3,.9f,wallDepth);add(0,1.8f,0,3,.9f,wallDepth);add(-1.035f,.9f,0,.93f,.9f,wallDepth);add(1.035f,.9f,0,.93f,.9f,wallDepth);break;
@@ -77,8 +79,8 @@ struct Plan{
             }return out;
         }
         switch(type){
-            case Foundation:add(0,0,0,2,.35f,2);break;
-            case Floor:case Roof:add(0,0,0,2,.16f,2);break;
+            case Foundation:
+            case Floor:case Roof:add(0,0,0,2,deckHeight,2);break;
             case Wall:add(0,0,0,2,2,.16f);break;
             case DoorFrame:beam(-.81f,0,2);beam(.81f,0,2);add(0,1.78f,0,1.46f,.22f,.18f);break;
             case WindowFrame:add(0,0,0,2,.8f,.16f);add(0,1.65f,0,2,.35f,.16f);add(-.83f,.8f,0,.34f,.85f,.16f);add(.83f,.8f,0,.34f,.85f,.16f);break;
@@ -271,7 +273,7 @@ struct Site{
                 continue;
             }
             bool flat=a.type==Foundation||a.type==Floor||a.type==Roof;
-            float top=a.p.y+(a.type==Foundation?.35f:.16f);
+            float top=a.p.y+deckHeight;
             if(flat){
                 if(vertical(type))for(int r=0;r<2;++r)for(float sign:{-1.f,1.f}){
                     Point pos=a.p;pos.y=top;if(r==0)pos.z+=sign*1.5f;else pos.x+=sign*1.5f;
@@ -296,7 +298,7 @@ struct Site{
                     }
                 }else if(type==Roof||type==Floor){
                     for(float side:{-1.f,1.f}){Point pos=a.p+normal*(side*1.5f);pos.y+=wallHeight;
-                        float bias=0;for(auto& f:plans)if(!f.legacy&&(f.type==Foundation||f.type==Floor)&&std::abs(f.p.x-pos.x)<.03f&&std::abs(f.p.z-pos.z)<.03f&&std::abs(f.p.y+(f.type==Foundation?.35f:.16f)+wallHeight-pos.y)<.03f){bias=-.28f;break;}
+                        float bias=0;for(auto& f:plans)if(!f.legacy&&(f.type==Foundation||f.type==Floor)&&std::abs(f.p.x-pos.x)<.03f&&std::abs(f.p.z-pos.z)<.03f&&std::abs(f.p.y+deckHeight+wallHeight-pos.y)<.03f){bias=-.28f;break;}
                         candidate(pos,rotation,bias);
                     }
                 }
@@ -314,10 +316,35 @@ struct Site{
             }
         }return best;
     }
-    bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_3 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
-    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2"&&tag!="EDW_BLUEPRINTS_3")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag!="EDW_BLUEPRINTS_1"&&!(in>>p.legacy))return false;
-        if(tag!="EDW_BLUEPRINTS_3"&&p.type>=Trim)++p.type;
+    bool save(std::ostream& o)const{o<<"EDW_BLUEPRINTS_4 "<<starter<<' '<<plans.size()<<'\n';for(auto& p:plans)o<<p.type<<' '<<p.rotation<<' '<<p.p.x<<' '<<p.p.y<<' '<<p.p.z<<' '<<p.paid[0]<<' '<<p.paid[1]<<' '<<p.paid[2]<<' '<<p.legacy<<'\n';return bool(o);}
+    bool load(std::istream& in){Site s;std::string tag;size_t n;if(!(in>>tag>>s.starter>>n)||(tag!="EDW_BLUEPRINTS_1"&&tag!="EDW_BLUEPRINTS_2"&&tag!="EDW_BLUEPRINTS_3"&&tag!="EDW_BLUEPRINTS_4")||n>maxPlans)return false;for(size_t i=0;i<n;++i){Plan p;if(!(in>>p.type>>p.rotation>>p.p.x>>p.p.y>>p.p.z>>p.paid[0]>>p.paid[1]>>p.paid[2])||p.type<0||p.type>=PlanCount||p.rotation<0||p.rotation>3||!std::isfinite(p.p.x)||!std::isfinite(p.p.y)||!std::isfinite(p.p.z)||std::max(std::abs(p.p.x),std::abs(p.p.z))>=surfaceworld::Terrain::radius||p.p.y<surfaceworld::Terrain::bottom||p.p.y>340)return false;p.legacy=tag=="EDW_BLUEPRINTS_1";if(tag!="EDW_BLUEPRINTS_1"&&!(in>>p.legacy))return false;
+        if((tag=="EDW_BLUEPRINTS_1"||tag=="EDW_BLUEPRINTS_2")&&p.type>=Trim)++p.type;
         if(p.type>=PlanCount||(p.legacy&&p.type>=Trim))return false;
-        if(p.type>=Table&&(p.legacy||p.complete()))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}*this=std::move(s);return true;}
+        if(tag!="EDW_BLUEPRINTS_4"&&!p.legacy){
+            if(p.type==Foundation)p.paid[0]=0;
+            if(deck(p))p.paid[2]=0;
+        }
+        if(p.type>=Table&&(p.legacy||p.complete()))return false;auto req=p.required();for(int j=0;j<3;++j)if(p.paid[j]<0||p.paid[j]>req[j])return false;s.plans.push_back(p);}
+        if(tag!="EDW_BLUEPRINTS_4"){
+            // Follow only supported pieces in the original coordinates, once per save.
+            std::vector<size_t> queue;std::vector<bool> moved(n);
+            for(size_t i=0;i<n;++i)if(s.plans[i].type==Foundation)queue.push_back(i);
+            for(size_t k=0;k<queue.size();++k){
+                const auto& parent=s.plans[queue[k]];
+                for(auto a:parent.boxes()){
+                    if(parent.type==Foundation)a.h=.35f;
+                    for(size_t i=0;i<n;++i){
+                        auto& child=s.plans[i];
+                        if(moved[i]||child.type==Foundation||std::abs(child.p.y-a.y-a.h)>.04f)continue;
+                        for(auto b:child.boxes())if(std::abs(b.x-a.x)<(a.w+b.w)*.5f+.01f&&
+                            std::abs(b.z-a.z)<(a.d+b.d)*.5f+.01f){
+                            moved[i]=true;queue.push_back(i);break;
+                        }
+                    }
+                }
+            }
+            for(size_t i=0;i<n;++i)if(moved[i])s.plans[i].p.y-=.35f-deckHeight;
+        }
+        *this=std::move(s);return true;}
 };
 }

@@ -238,12 +238,12 @@ inline float rayFace(Vec origin,Vec dir,Vec a,Vec b,Vec c){
     return t>=0&&s+t<=1?lowpoly::dot(w,q)/det:-1;
 }
 inline int partOf(int b){
-    if(b>=15&&b<=20)return b<17?15:17;
-    if(b>=21&&b<=25)return b<23?21:23;
-    if(b>=36&&b<=41)return b;
-    if(b>=7&&b<=13)return 10;
+    if(lowpoly::panelIndex(b)>=0)return b;
+    if(b>=18&&b<=20)return 17;
+    if(b>=24&&b<=25)return 23;
+    if(b>=8&&b<=13)return 10;
     return 4;
 }
-inline constexpr int parts[]={10,4,15,17,21,23,36,37,38,39,40,41};
-inline constexpr const char* partNames[]={"CABEZA","TORSO","BRAZO IZQ","MANO IZQ","BRAZO DER","MANO DER","MUSLO IZQ","PANTORRILLA IZQ","PIE IZQ","MUSLO DER","PANTORRILLA DER","PIE DER"};
+inline constexpr auto& parts=lowpoly::panelBones;
+inline constexpr auto& partNames=lowpoly::panelNames;
 }

@@ -500,14 +500,60 @@ static void terrainScene(std::vector<Vertex>& v,World& world,Vec camera,Vec forw
         return;
     }
     using S=surfaceworld::Terrain;using P=surfaceworld::Point;
-    auto emit=[&](const surfaceworld::Triangle& t){
+    auto packTerrain=[](std::vector<Vertex>& output,const surfaceworld::Triangle& t){
         for(size_t i=0;i<3;++i){auto p=t.p[i];auto n=t.normals[i];
             float depth=t.depth[i];
             float grass=std::clamp((n.y-.42f)*2.2f,0.f,1.f)*std::clamp(1-depth*2,0.f,1.f);
             float rock=std::clamp((depth-1.8f)*.45f+(.6f-n.y),0.f,1.f);
             // Carry the smooth density normal through the terrain vertex color channel.
-            v.push_back({p.x,p.y,p.z,n.x,n.y,n.z,0,990.f,grass,rock});
+            output.push_back({p.x,p.y,p.z,n.x,n.y,n.z,0,990.f,grass,rock});
         }
+    };
+    auto emit=[&](const surfaceworld::Triangle& t){packTerrain(v,t);};
+    // Keep packed vertices only for nearby edited tiles. Collision queries may
+    // rebuild a tile before the renderer sees it, so key by the edit journal.
+    struct PackedTile{
+        size_t edits=0;
+        std::vector<Vertex> vertices;
+        struct Batch{Vec center;float radius;size_t begin,end;};
+        std::vector<Batch> batches;
+    };
+    static std::map<S::Key,PackedTile> tiles;
+    static unsigned epoch=0;
+    static size_t journalSize=0,packedCount=0;
+    if(epoch!=worldEpoch||journalSize>field.brushes.size()){
+        tiles.clear();epoch=worldEpoch;packedCount=0;
+    }
+    journalSize=field.brushes.size();
+    auto drawTile=[&](int x,int z,const S::Tile& tile){
+        auto& cache=tiles[{x,z}];
+        if(cache.edits!=tile.edits.size()||tile.dirty){
+            const auto& mesh=field.mesh(x,z);
+            if(packedCount-cache.vertices.size()+mesh.size()*3>600000){
+                packedCount-=cache.vertices.size();tiles.erase({x,z});
+                for(auto& face:mesh)emit(face);
+                return;
+            }
+            packedCount-=cache.vertices.size();
+            cache={};cache.edits=tile.edits.size();
+            auto& data=cache.vertices;data.reserve(mesh.size()*3);
+            for(auto& face:mesh)packTerrain(data,face);
+            packedCount+=data.size();
+            for(size_t i=0;i<data.size();i+=192){
+                size_t end=std::min(i+192,data.size());
+                Vec lo{data[i].x,data[i].y,data[i].z},hi=lo;
+                for(size_t j=i+1;j<end;++j){
+                    auto& a=data[j];
+                    lo={std::min(lo.x,a.x),std::min(lo.y,a.y),std::min(lo.z,a.z)};
+                    hi={std::max(hi.x,a.x),std::max(hi.y,a.y),std::max(hi.z,a.z)};
+                }
+                auto d=blank::sub(hi,lo);
+                cache.batches.push_back({blank::mix(lo,hi,.5f),.5f*std::sqrt(lowpoly::dot(d,d)),i,end});
+            }
+        }
+        for(auto& batch:cache.batches)
+            if(visibleSphere(batch.center,camera,forward,batch.radius,aspect,10000.f))
+                v.insert(v.end(),cache.vertices.begin()+batch.begin,cache.vertices.begin()+batch.end);
     };
 #include "PlanetView.inl"
     if(soilMode&&soilHit.hit){
@@ -537,6 +583,20 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
     using surfaceworld::Point;
     auto toVec=[&](Point a){auto b=p.transform(a);return Vec{b.x,b.y,b.z};};
     auto shade=[](Color c,float f){return Color{c.r*f,c.g*f,c.b*f};};
+    if(p.type==building::Foundation||p.type==building::Floor){
+        bool slab=p.type==building::Foundation;
+        size_t begin=v.size();
+        Vec center=toVec({0,0,q.a.z});
+        float width=2*q.radius-(slab?0.f:.002f);
+        Color tint=slab?Color{.62f,.625f,.61f}:shade({.76f,.52f,.29f},1.f+.065f*std::sin(q.a.z*47));
+        box(v,center,{3.f,building::deckHeight,width},solid?tint:ghost,p.rotation*1.57079633f);
+        for(size_t i=begin;i<v.size();++i){
+            auto& a=v[i];a.material=solid?(slab?1222.f:1201.f):991.f;
+            a.fabricU=(p.rotation%2?a.z:a.x)+q.a.z;
+            a.fabricV=(p.rotation%2?a.x:a.z)+a.y;
+        }
+        return;
+    }
     int finish=building::surfaceId(q.shape);
     Vec base=craft::tint(craft::get(finish));
     Color bark{base.x,base.y,base.z};
@@ -557,7 +617,7 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
         Point w{axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
         bool timber=q.shape==building::Plank;
         bool cabin=timber&&building::vertical(p.type);
-        bool deckLog=timber&&(p.type==building::Floor||p.type==building::Roof||p.type==building::Foundation);
+        bool deckLog=timber&&p.type==building::Roof;
         bool round=cabin||deckLog||q.shape==building::Log;
         float ru=q.radius,rv=q.depth;
         if(timber&&!building::vertical(p.type))std::swap(ru,rv);
@@ -632,20 +692,12 @@ static void drawBuildPart(std::vector<Vertex>& v,const building::Plan& p,const b
     }
 }
 namespace atelier {static void station(std::vector<Vertex>&,int,Vec,bool);}
-static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect,const voxel::Terrain& terrain){
+static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect){
     auto extras=[&](const building::Plan& p,Color tint){
         size_t start=v.size();
         if(p.type>=building::Table){
             if(std::hypot(p.p.x-eye.x,p.p.z-eye.z)<22&&v.size()<620000)
                 atelier::station(v,p.type-building::Table,{p.p.x,p.p.y,p.p.z},false);
-        }else if(building::Site::deck(p)&&!p.legacy){
-            if(p.type==building::Floor)for(auto& wall:buildingSite.plans)
-                if(building::vertical(wall.type)&&std::abs(wall.p.y+building::wallHeight-p.p.y)<.03f&&
-                    std::hypot(wall.p.x-p.p.x,wall.p.z-p.p.z)<1.55f)return false;
-            for(float dx:{-1.32f,1.32f})for(float dz:{-1.32f,1.32f}){
-                float x=p.p.x+dx,z=p.p.z+dz,y=terrain.surfaceField.floorBelow(x,p.p.y+.2f,z);
-                if(p.p.y-y>.035f&&p.p.y-y<3.6f)box(v,{x,y,z},{.16f,p.p.y-y,.16f},{.4f,.23f,.12f});
-            }
         }
         if(!p.complete())for(size_t i=start;i<v.size();++i){
             auto& q=v[i];q.material=991.f;q.r=tint.r;q.g=tint.g;q.b=tint.b;
@@ -673,6 +725,10 @@ static void drawBuilding(std::vector<Vertex>& v,Vec eye,Vec forward,float aspect
             drawBuildPart(v,p,course,!preview&&p.complete(),tint,left.joined,right.joined);
         }
         std::array<int,3> seen{};
+        if(p.type==Foundation&&(preview||p.complete()||p.paid[1]==0)){
+            auto slab=templateParts(Foundation).at(4);slab.radius=1.5f;
+            drawBuildPart(v,p,slab,!preview&&p.complete(),tint);return;
+        }
         for(auto q:templateParts(p.type)){
             bool solid=!preview&&p.installed(q,seen);
             bool hideA=false,hideB=false;
@@ -4059,7 +4115,7 @@ static void easHoverSkin(std::vector<Vertex>& v){
         if(r.folded)return;
         float row=(y-r.y-26)*666/(r.h-26);
         if(e.left==1&&eal::active){int b=labBodyRow(x,y);if(b>=0)e.hoverPart=b;}
-        else if(e.left==1&&row>=44&&row<44+38*std::size(eas::parts))e.hoverPart=eas::parts[int((row-44)/38)];
+        else if(e.left==1&&row>=44&&row<44+29*std::size(eas::parts))e.hoverPart=eas::parts[int((row-44)/29)];
         if(e.left==0&&row>=40&&row<572){
             auto& a=eas::state;int index=int((row-40)/28)+a.scroll;
             if(index>=0&&index<a.count)e.hoverBone=a.order[index];
@@ -5199,7 +5255,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.24 Sightline",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.25 Body Atlas",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5920,7 +5976,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                             }else ok=next.add(u)&&atelier::commit(terrain,std::move(next));
                         }
                         if(ok){
-                            if(stepUp)world.player.y=p.p.y+(p.type==building::Floor?.16f:.35f)+.02f;
+                            if(stepUp)world.player.y=p.p.y+building::deckHeight+.02f;
                             if(station&&!network){buildingSite.plans.erase(buildingSite.plans.begin()+aimedPlan);aimedPlan=buildHoldTarget=-1;}
                             else if(!station)p=trial;
                             bag.rpgItems=std::move(stock);atelier::rebuild(terrain);bag.syncStorage(terrain);rpgDirty=true;
@@ -6072,7 +6128,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 backgroundCount=3;
                 if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
                 if(mode==Mode::Playing)sceneCam=gameCamera(world);
-                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect,terrain);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);
+                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);
                 if(renderOptions.effects&&!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
                     for(int i=0;i<20;++i){float a=identityClock*(spiritual.raging()?2.6f:1.2f)+i*XM_2PI/20.f;float r=.75f+.08f*std::sin(identityClock*3+i);float h=.10f+.70f*(.5f+.5f*std::sin(a*2+identityClock));
@@ -6081,7 +6137,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 for(auto& p:previewParticles)if(renderOptions.effects&&entityVisible(world,p.p.x,p.p.y,p.p.z)&&visibleSphere(p.p,sceneCam.eye,sceneForward,.2f,sceneAspect,48)){float sz=.025f+.045f*std::clamp(p.life/p.maxLife,0.f,1.f);box(v,p.p,{sz,sz*(p.type==0||p.type==2?1.6f:1.f),sz},particleColors[p.type],identityClock*2);}
                 auto statusFx=[&](Vec pos,const status::State& st){if(!visibleSphere(pos,sceneCam.eye,sceneForward,2,sceneAspect,25))return;int n=0;for(int k=0;k<status::Count;++k)if(st.has(status::Id(k))){static constexpr Color colors[status::Count]={{1,.85f,.18f},{.23f,.78f,.31f},{.74f,.35f,1},{1,.24f,.28f},{.20f,.78f,1},{.72f,.25f,1},{.90f,.08f,.20f},{.35f,.94f,.15f},{1,.32f,.045f},{.85f,.24f,.28f},{.67f,.33f,.89f},{.18f,.85f,.95f},{1,.7f,.12f},{1,.10f,.24f},{.98f,.26f,.72f},{.18f,.56f,1},{.28f,1,.49f},{.98f,.15f,.58f},{.53f,.27f,.9f}};Color c=colors[k];for(int j=0;j<3;++j){float a=identityClock*2+j*XM_2PI/3+n*.8f;float h=k==status::Stun?2.f:.18f+.20f*(n%7)+.17f*std::sin(a*2);box(v,{pos.x+.52f*std::cos(a),pos.y+h,pos.z+.52f*std::sin(a)},{.035f,.055f,.035f},c,a);}++n;}};
                 if(renderOptions.effects&&!spectator)statusFx(world.player,playerStatus);for(auto& m:terrain.mobs)if(renderOptions.effects&&m.hp>0&&entityVisible(world,m.x,m.y,m.z))statusFx({m.x,m.y,m.z},m.statuses);
-                atelier::fixtures(v,sceneCam.eye);
+                atelier::fixtures(v,sceneCam.eye,sceneForward,sceneAspect);
                 remoteAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect);
                 npcAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect,mode==Mode::Playing&&focused&&!inventoryOpen?std::min(elapsed,.1f):0.f);
 
@@ -6089,7 +6145,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(rules.debug()&&mode==Mode::Playing)gallery::draw(v,world,catalog);
             if(debug&&mode==Mode::Playing){
                 auto wire=[&](voxel::DynamicBox b,Color c){
-                    if(std::hypot(b.x-world.player.x,b.z-world.player.z)<16)planWire(v,b,c);
+                    if(visibleSphere({b.x,b.y+b.h*.5f,b.z},sceneCam.eye,sceneForward,
+                        .5f*std::sqrt(b.w*b.w+b.h*b.h+b.d*b.d),sceneAspect,16.f))planWire(v,b,c);
                 };
                 for(auto b:terrain.dynamicBoxes)wire(b,{1,.67f,.14f});
                 for(auto& m:terrain.mobs)if(m.hp>0)wire({m.x,m.y,m.z,.6f,1.8f,.6f,0},{1,.29f,.25f});

@@ -369,7 +369,7 @@ static bool easContext(HWND hwnd,int mx,int my){
             easSelect(a.order[row+a.scroll]);
         }else if(e.left==1){
             if(eal::active)return false;
-            int j=int((local-44)/38);
+            int j=int((local-44)/29);
             if(local<44||j>=int(std::size(eas::parts))||rig.deleted[eas::parts[j]])return false;
             easSelect(eas::parts[j],true);
         }else return false;

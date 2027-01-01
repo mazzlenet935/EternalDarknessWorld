@@ -30,7 +30,24 @@ int main(int argc,char** argv){
         };
         check(std::abs(area(c.sections[i])-area(c.bodies[i]))<.0001,"section area preserved");
         const auto& rig=edw::appearance::shapes[i];
-        for(auto& t:c.sections[i])for(float y:{rig.knee.y,15.6f,18.f,20.f,rig.elbow.y,26.f,rig.shoulder.y}){
+        auto collar=edw::lowpoly::collars[i];
+        std::array<bool,16> found{};
+        for(auto& t:c.sections[i]){
+            int part=edw::lowpoly::panelIndex(t.bone);
+            check(part>=0,"unmapped section");found[part]=true;
+            for(auto q:t.points){
+                auto v=edw::anatomy::rest(t.bone,q);
+                auto uv=edw::lowpoly::panelCoords(v,t.bone,i);
+                auto id=edw::lowpoly::panelId(t.bone,uv);
+                check(id.size()==2&&id[0]=='A'+part&&id[1]>='1'&&id[1]<='4',"panel address");
+                if(v.y>25.0001f&&v.y<collar.neck-.0001f){
+                    if(t.bone==4)check(std::abs(v.x)<=collar.socket+.0001f,"torso crosses armhole");
+                    else check((t.bone==15||t.bone==21)&&std::abs(v.x)>=collar.socket-.0001f,"arm crosses torso");
+                }
+            }
+        }
+        for(bool present:found)check(present,"missing panel");
+        for(auto& t:c.sections[i])for(float y:{collar.neck,collar.skull,25.f,rig.wrist.y,rig.ankle.y,rig.knee.y,15.6f,18.f,20.f,rig.elbow.y,26.f,rig.shoulder.y}){
             bool lo=false,hi=false;
             for(auto q:t.points){
                 float h=edw::anatomy::rest(t.bone,q).y;

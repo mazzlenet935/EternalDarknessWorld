@@ -199,7 +199,7 @@ static Vec labPanelPoint(float x,float y){
 static int labBodyRow(float x,float y){
     auto p=labPanelPoint(x,y);
     if(!eal::rigged||p.y<42||p.y>=282||p.x<6||p.x>=260)return -1;
-    return eas::parts[2*int((p.y-42)/40)+(p.x>=133)];
+    return eas::parts[2*int((p.y-42)/30)+(p.x>=133)];
 }
 static int labObjectRow(float x,float y){
     auto p=labPanelPoint(x,y);

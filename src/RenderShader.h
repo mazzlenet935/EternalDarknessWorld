@@ -6,7 +6,7 @@ Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); Sampl
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=(v.ui>0.5||v.mat==990)?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
+o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.
@@ -140,6 +140,7 @@ float3 skyColor(float3 ray){
     sky+=star*smoothstep(.04,.37,ray.y)*(1-daylight())*smoothstep(.035,.05,moonDistance);
     return sky;
 }
+static const uint panelFont[20]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,29874u,31118u,25230u,5101u};
 float4 PS(P p):SV_TARGET {
   if(p.mat==-20000)return float4(skyColor(normalize(p.c)),1);
   // Metric editor grid. Filter each spacing in screen pixels at grazing angles.
@@ -179,17 +180,24 @@ float4 PS(P p):SV_TARGET {
   }
 
   // Body-space guide lines are part of the white surface, with pixel-width antialiasing.
-  if(p.mat==997){
+  if(p.mat>=960 && p.mat<976){
+    int zone=(int)p.mat-960;
     float3 q=float3(p.fabric,p.c.b);
     float3 fw=max(fwidth(q),.0001);
-    float x=abs(q.x),y=q.y;
-    float dx=min(x,min(abs(x-1.8),abs(x-4.6)));
-    float dy=min(min(abs(y-2.5),abs(y-6)),min(abs(y-10),abs(y-15.6)));
-    dy=min(dy,min(min(abs(y-18),abs(y-20)),min(abs(y-23),abs(y-26))));
-    dy=min(dy,min(abs(y-29),min(abs(y-31.5),abs(y-34.5))));
-    float dist=min(dx/fw.x,min(dy/fw.y,abs(q.z)/fw.z));
+    float dy=min(abs(q.y),abs(q.y-1));
+    float dist=min(abs(q.x)/fw.x,min(dy/fw.y,abs(q.z)/fw.z));
+    float armhole=abs(p.c.g)/max(.0001,fwidth(p.c.g));
+    if(zone==2||zone==4||zone==7)dist=min(dist,armhole);
     float coverage=1-smoothstep(.35,1.12,dist);
-    return float4(lerp(p.c.r*float3(.98,.97,.94),float3(.16,.27,.30),coverage),1);
+    // Same quadrant order as panelId. Hide labels before they overlap at distance.
+    float2 delta=float2((q.x-sign(q.x)*.46)*(q.z>=0?1:-1),.5-q.y);
+    int2 cell=(int2)floor(delta/(fw.xy*2)+float2(3.5,2.5));
+    if(fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<7 && cell.y<5 && cell.x!=3){
+        int digit=16+(q.x>=0?1:0)+(q.z>=0?2:0);
+        uint bits=panelFont[cell.x<3?zone:digit];
+        if(((bits>>(cell.y*3+2-cell.x%4))&1u)!=0u)coverage=1;
+    }
+    return float4(lerp(p.c.r*float3(.98,.97,.94),float3(.11,.23,.26),coverage),1);
   }
   if(p.mat>990.5&&p.mat<991.5)return float4(lerp(p.c,float3(.065,.085,.13),p.fog*.85),.28);
   if(p.mat==-15)return float4(p.c,saturate(p.fabric.x));
@@ -208,7 +216,10 @@ float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(codeMat==1221){
+  if(codeMat==1222){
+    float grain=pixelNoise(floor(p.world.xz*80+p.world.y*80))-.5;
+    color*=1+.085*grain;
+  }else if(codeMat==1221){
     float2 xy=p.fabric*2-1;
     float r=length(xy),a=atan2(xy.y,xy.x+.000001);
     float radius=length(xy-float2(.085,-.048))+.013*sin(a*5+r*7)+.008*sin(a*9);

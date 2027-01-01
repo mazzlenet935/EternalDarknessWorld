@@ -16,9 +16,9 @@ auto patch=[&](auto&& self,int x,int z,int size)->void{
         for(int i:{0,h})for(int j:{0,h})self(self,x+i,z+j,h);
         return;
     }
-    if(size==1&&field.changed.contains({x,z})){
-        for(auto& tri:field.mesh(x,z))emit(tri);
-        return;
+    if(size==1){
+        auto it=field.changed.find({x,z});
+        if(it!=field.changed.end()){drawTile(x,z,it->second);return;}
     }
     auto vertex=[&](float a,float b){
         if(field.rules.planar())return P{std::clamp(a,-S::radius,S::radius),S::level,std::clamp(b,-S::radius,S::radius)};

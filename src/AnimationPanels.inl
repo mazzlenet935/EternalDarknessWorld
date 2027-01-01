@@ -12,9 +12,9 @@ auto tabs=[&](bool left,float width,const char* one,const char* two,const char* 
 if(id==dock::Library){
     tabs(true,86,"HUESOS","PARTES","MALLAS");
     if(eal::active&&editor.left==1){
-        if(eal::rigged)for(int j=0;j<12;++j){
+        if(eal::rigged)for(int j=0;j<int(std::size(eas::parts));++j){
             int b=eas::parts[j];bool hidden=labRig.rig.hidden[b];
-            button(6+127*(j%2),42+40*(j/2),124,37,std::string(hidden?"+ ":"")+eas::partNames[j],[b](HWND){
+            button(6+127*(j%2),42+30*(j/2),124,28,std::string(hidden?"+ ":"")+eas::partNames[j],[b](HWND){
                 labPick(-1);
                 if(labRig.rig.hidden[b]){labRecord();labRig.rig.hidden[b]=false;}
                 easSelect(b,true);
@@ -45,7 +45,7 @@ if(id==dock::Library){
         for(int j=0;j<int(std::size(eas::parts));++j){
             int b=eas::parts[j];
             bool hidden=eas::draft&&eas::draft->rig.hidden[b];
-            button(10,44+j*38,245,34,std::string(hidden?"+  ":"")+eas::partNames[j],[b](HWND){
+            button(10,44+j*29,245,27,std::string(hidden?"+ ":"")+char(65+j)+"  "+eas::partNames[j],[b](HWND){
                 if(eas::draft&&eas::draft->rig.hidden[b]){
                     easRecord();eas::draft->rig.hidden[b]=false;eas::draft->dirty=true;
                 }
@@ -61,7 +61,7 @@ if(id==dock::Library){
         const auto& identityLook=eal::active?labSample.identity : ::identityLook;
         const auto& modelExtra=eal::active?labSample.extra : ::modelExtra;
         std::vector<eas::MaterialView> maps;
-        auto& body=easCatalog.bodies[look.body];
+        auto& body=easCatalog.sections[look.body];
         auto skin=creator::skinColor(modelExtra,look);
         maps.push_back({"CUERPO",&body,skin});
         if(look.hair&&look.hair<=lowpoly::hairCount){
