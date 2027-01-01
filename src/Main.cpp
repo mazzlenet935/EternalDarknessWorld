@@ -280,6 +280,7 @@ public:
         uploadImage(pixels,tw,th);iw=w0;ih=h0;return true;
       }catch(...){return false;}
     }
+    size_t imageSerial=0;
     void uploadImage(const std::vector<BYTE>& pixels,UINT tw,UINT th){
         D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=tw;d.Height=th;d.DepthOrArraySize=1;d.MipLevels=1;d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;d.SampleDesc.Count=1;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};UINT rows=0;UINT64 rowBytes=0,total=0;device->GetCopyableFootprints(&d,0,1,0,&footprint,&rows,&rowBytes,&total);
@@ -289,7 +290,7 @@ public:
         ck(allocator->Reset());ck(list->Reset(allocator.Get(),nullptr));D3D12_TEXTURE_COPY_LOCATION dst{},src{};dst.pResource=tex.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;src.pResource=staging.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;src.PlacedFootprint=footprint;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
         auto b=barrier(tex.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
         auto handle=rpgHeap->GetCPUDescriptorHandleForHeapStart();handle.ptr+=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);libraryTexture=tex;
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=d.Format;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;device->CreateShaderResourceView(tex.Get(),&srv,handle);libraryTexture=tex;++imageSerial;
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
     void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
@@ -308,7 +309,7 @@ public:
         static std::vector<std::pair<float,UINT>> translucent;translucent.clear();UINT opaque=backgroundCount,runBegin=backgroundCount;
         if(backgroundCount)memcpy(mapped,v.data(),backgroundCount*sizeof(Vertex));
         for(UINT j=backgroundCount;j+2<worldCount;j+=3){int id=v[j].material>0?int(v[j].material-1)/8:0;
-            if(v[j].material==-12||v[j].material==991.f||id==voxel::Glass||id==voxel::Water||id==voxel::Acid){
+            if(v[j].material==-16||v[j].material==-12||v[j].material==991.f||id==voxel::Glass||id==voxel::Water||id==voxel::Acid){
                 if(j>runBegin){memcpy(mapped+opaque,v.data()+runBegin,(j-runBegin)*sizeof(Vertex));opaque+=j-runBegin;}runBegin=j+3;
                 float x=(v[j].x+v[j+1].x+v[j+2].x)/3-eye.x,y=(v[j].y+v[j+1].y+v[j+2].y)/3-eye.y,z=(v[j].z+v[j+1].z+v[j+2].z)/3-eye.z;translucent.push_back({x*x+y*y+z*z,j});
             }
@@ -927,10 +928,34 @@ struct DirectEdit {
     float cx=0,cy=0,angle=0,lastAngle=0;
     float x=0,y=0;
     gizmo::Handle handle{};
-    creator::Layer initial{};
+    creator::Layer initial{},otherInitial{};
+    size_t other=gizmo::none;
+    bool iris=false;
     void clear(){selected=gizmo::none;pendingPick=gizmo::none;pickGesture=false;handles.clear();dragging=false;}
 };
 static DirectEdit direct;
+static bool eyeMirror=false;
+static size_t otherEye(size_t index){
+    auto& layers=modelExtra.layers;
+    if(index>=layers.size())return gizmo::none;
+    auto& p=layers[index];
+    if(!p.face||p.slot>1||!p.side)return gizmo::none;
+    size_t ordinal=0;
+    for(size_t i=0;i<index;++i)if(layers[i].face&&layers[i].slot==p.slot&&layers[i].side==p.side)++ordinal;
+    for(size_t i=0;i<layers.size();++i)if(layers[i].face&&layers[i].slot==p.slot&&layers[i].side==-p.side){
+        if(!ordinal)return i;
+        --ordinal;
+    }
+    return gizmo::none;
+}
+static void setEyePose(size_t index,const creator::Layer& pose,bool iris){
+    creator::applyPose(modelExtra.layers[index],pose,iris);
+    auto other=otherEye(index);
+    if(eyeMirror&&other!=gizmo::none)creator::applyPose(modelExtra.layers[other],pose,iris,true);
+}
+// Low 8 bits identify the installed layer. Higher bits identify the hit surface.
+static constexpr size_t irisHit=256,rightHit=512;
+static bool editableHit(size_t id){return id<1024&&(id%256)<modelExtra.layers.size();}
 static std::vector<std::pair<size_t,int>> easSkinFaces;
 static float previewYaw=0,previewPitch=.03f,previewZoom=2.6f;
 static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const lowpoly::Catalog& catalog,
@@ -1729,7 +1754,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             for(size_t j=0;j<3;++j)skinPoints[j]={v[index+j].x,v[index+j].y,v[index+j].z};
             auto q=surface::posed(patch,skinPoints,patch.frontal?0.f:offset);
             // Same lift on both sides of every shared edge, including the iris.
-            if(patch.frontal)for(auto& corner:q)corner=blank::add(corner,blank::mul(faceForward,offset));
+            if(patch.frontal){
+                Vec center=blank::mul(blank::add(q[0],blank::add(q[1],q[2])),1.f/3);
+                for(auto& corner:q){
+                    if(offset>=.003f)corner=blank::mix(center,corner,1.008f);
+                    corner=blank::add(corner,blank::mul(faceForward,offset));
+                }
+            }
             float glow=labSurface(10);
             if(glow>0)color=blank::add(color,{glow*.4f,glow,glow});
             tri(v,q[0],q[1],q[2],material(color));
@@ -1816,8 +1847,19 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             if(!(l.slot==6&&(l.choice<=120||(l.choice>=135&&l.choice<=160))))stored.patches=surface::project(body,identityCatalog->faces[l.slot][l.choice-1],l.slot,stored.surfaceLayout);
                             stored.irisStart=stored.patches.size();
                             if(l.iris){
-                                auto iris=surface::project(body,identityCatalog->faces[1][l.iris-1],1,stored.surfaceLayout,&identityCatalog->faces[0][l.choice-1]);
+                                auto stamp=stored.surfaceLayout;
+                                const auto& t=l.irisPose;
+                                stamp.centerU+=t[0]+t[2]+t[4]*.017453293f*stamp.radius;
+                                stamp.centerY+=t[1]+t[3]*.017453293f*stamp.radius;
+                                stamp.twist+=t[5]*.017453293f;stamp.scale*=t[6];
+                                auto iris=surface::project(body,identityCatalog->faces[1][l.iris-1],1,stamp,&identityCatalog->faces[0][l.choice-1],&stored.surfaceLayout);
                                 stored.patches.insert(stored.patches.end(),iris.begin(),iris.end());
+                            }
+                            if(l.slot<2&&!l.side){
+                                auto mid=stored.patches.begin()+stored.irisStart;
+                                auto first=[](auto& patch){return patch.half<0;};
+                                std::stable_partition(stored.patches.begin(),mid,first);
+                                std::stable_partition(mid,stored.patches.end(),first);
                             }
                         }
                         else{
@@ -1925,9 +1967,21 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         if(stored.patches.size()>budget){cache.overBudget=true;break;}
                         budget-=stored.patches.size();
                         size_t beginLayer=v.size();
+                        size_t startRange=beginLayer,hit=k;
+                        auto emitRange=[&](){
+                            if(!preview||&cache!=&playerAvatarCache||v.size()<=startRange)return;
+                            const auto& layout=stored.surfaceLayout;
+                            auto at=[&](Vec q){return worldPoint(appearance::point(matrices,layout.bone,q,look));};
+                            auto basis=[&](Vec q){return blank::sub(at(q),at({}));};
+                            float side=l.mirror?-1.f:1.f,a=layout.centerU/layout.radius*side;
+                            direct.ranges.push_back({startRange-direct.base,v.size()-direct.base,hit,
+                                {basis({.1f*side*std::cos(a),0,.1f*side*std::sin(a)}),basis({0,.1f,0}),basis({.1f*std::sin(a),0,-.1f*std::cos(a)})}});
+                        };
                         for(size_t i=0;i<stored.patches.size();++i){
                             const auto& patch=stored.patches[i];
                             const bool iris=l.iris&&i>=stored.irisStart;
+                            size_t part=k+(iris?irisHit:0)+(l.slot<2&&!l.side&&patch.half>0?rightHit:0);
+                            if(part!=hit){emitRange();startRange=v.size();hit=part;}
                             Vec color=l.customRGB>=0?blank::mul(creator::rgb(l.customRGB),std::max({.32f,patch.color.x,patch.color.y,patch.color.z})):original::tint(patch.color,l.tint);
                             if(iris){
                                 color=patch.color;
@@ -1935,18 +1989,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                 if(l.irisRGB>=0&&(!l.glint||value<.97f))color=blank::mul(creator::rgb(l.irisRGB),value);
                             }else if(extra->eyeTint&&l.slot==1&&!l.tint&&l.customRGB<0)
                                 color=blank::mul(creator::rgb(extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor]),std::max({patch.color.x,patch.color.y,patch.color.z}));
-                            float offset=.0011f+float(l.slot)*.00012f+float(k)*.000004f+(iris?.0004f:0.f);
+                            float offset=(l.slot<2?.003f:.0011f)+float(k)*.000004f+((iris||l.slot==1)?.0012f:0.f)+float(l.slot)*.00012f;
                             drawPatch(patch,l.skin&&!iris?skin:color,offset);
                         }
-                        if(preview && &cache==&playerAvatarCache&&v.size()>beginLayer){
-                            const auto& layout=stored.surfaceLayout;
-                            auto at=[&](Vec q){return worldPoint(appearance::point(matrices,layout.bone,q,look));};
-                            auto basis=[&](Vec q){return blank::sub(at(q),at({}));};
-                            float a=layout.centerU/layout.radius*(l.mirror?-1.f:1.f);
-                            float side=l.mirror?-1.f:1.f;
-                            direct.ranges.push_back({beginLayer-direct.base,v.size()-direct.base,k,
-                                {basis({.1f*side*std::cos(a),0,.1f*side*std::sin(a)}),basis({0,.1f,0}),basis({.1f*std::sin(a),0,-.1f*std::cos(a)})}});
-                        }
+                        emitRange();
                         continue;
                     }
                     int anchor=creator::anchors[l.anchor];
@@ -2998,7 +3044,7 @@ static void selectInstalled(size_t index){
     }
     if(index>=modelExtra.layers.size())return;
     auto& p=modelExtra.layers[index];
-    static constexpr EC faces[]={EC::Eyes,EC::Eyes,EC::Face,EC::Face,EC::Tattoo,EC::Marks,EC::Face};
+    static constexpr EC faces[]={EC::Eyes,EC::Iris,EC::Face,EC::Face,EC::Tattoo,EC::Marks,EC::Face};
     static constexpr EC parts[]={EC::Clothes,EC::Clothes,EC::Clothes,EC::Clothes,EC::Hair,EC::Ears,EC::Tail,EC::Wings,EC::Items,EC::Items,EC::Items,EC::Back,EC::Items,EC::Items,EC::Items,EC::Items};
     static constexpr int fs[]={0,1,0,1,0,0,2},ps[]={0,1,2,3,0,0,0,0,0,1,2,0,3,4,5,6};
     bool horn=!p.face&&p.slot==9&&hornChoice(p.choice);
@@ -3017,10 +3063,34 @@ static void selectInstalled(size_t index){
     for(size_t i=1;i<p.choice;++i)if(eligible(i))++position;
     direct.selected=index;layerPage=index/6;eccPage=(position+(!p.face&&p.slot==4?lowpoly::hairCount+1:0))/8;layerPanel=true;dock::layout.show(dock::Inspector);
 }
+static void remember();
+static size_t splitEyes(size_t index){
+    auto& p=modelExtra.layers[index];
+    if(p.side||!p.face||p.slot>1||modelExtra.layers.size()>=256)return index;
+    // Bake the old paired offsets into each new transform.
+    p.y=std::clamp(p.y+modelExtra.eyeY*.01f,-4.f,4.f);
+    p.scale=std::clamp(p.scale*(1.f+modelExtra.eyeSize*.08f),.05f,5.f);
+    auto other=p;p.side=-1;other.side=1;
+    for(auto piece:{&p,&other}){
+        float pivot=piece->side*.0558f,a=piece->angle*.01745329252f;
+        piece->x=std::clamp(piece->x+piece->side*modelExtra.eyeGap*.008f+pivot*(piece->scale*std::cos(a)-1),-4.f,4.f);
+        piece->y=std::clamp(piece->y+pivot*piece->scale*std::sin(a),-4.f,4.f);
+    }
+    modelExtra.layers.push_back(other);return modelExtra.layers.size()-1;
+}
 static void selectViewportPiece(size_t id){
+    bool iris=editableHit(id)&&(id&irisHit);
+    if(editableHit(id)){
+        auto index=id%256;auto& eye=modelExtra.layers[index];
+        if(eye.face&&eye.slot<2&&!eye.side){
+            remember();auto right=splitEyes(index);
+            if(id&rightHit)index=right;
+        }
+        id=index;
+    }
     auto oldZoom=previewZoom,oldX=panX,oldY=panY,oldPitch=previewPitch,oldYaw=previewYaw;
     bool close=faceFocus;
-    selectInstalled(id);hits.clear();
+    selectInstalled(id);if(iris)section=EC::Iris;hits.clear();
     previewZoom=oldZoom;panX=oldX;panY=oldY;previewPitch=oldPitch;previewYaw=oldYaw;faceFocus=close;
 }
 static void pageECC(int d){
@@ -3547,7 +3617,14 @@ static void creatorClick(HWND hwnd,int mx,int my){
                     if(d<best){best=d;handle=&h;}
                 }
                 if(handle){
-                    direct.handle=*handle;direct.x=px;direct.y=py;
+                    auto target=*handle;
+                    if(target.owner!=gizmo::none&&(target.owner%256!=direct.selected||(target.owner&rightHit)||(!modelExtra.layers[direct.selected].side&&modelExtra.layers[direct.selected].face&&modelExtra.layers[direct.selected].slot<2))){
+                        auto tool=direct.tool;selectViewportPiece(target.owner);direct.tool=tool;
+                    }
+                    direct.handle=target;direct.x=px;direct.y=py;direct.cx=target.cx;direct.cy=target.cy;
+                    direct.iris=section==EC::Iris&&modelExtra.layers[direct.selected].iris;
+                    direct.other=eyeMirror?otherEye(direct.selected):gizmo::none;
+                    if(direct.other!=gizmo::none)direct.otherInitial=modelExtra.layers[direct.other];
                     direct.lastAngle=std::atan2(py-direct.cy,px-direct.cx);direct.angle=0;
                     direct.initial=modelExtra.layers[direct.selected];direct.dragging=true;
                     remember();SetCapture(hwnd);return;
@@ -3561,7 +3638,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
                 };
                 auto origin=unproject(0);
                 auto id=gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)));
-                if(id<modelExtra.layers.size()||sewing.installed(id)){
+                if(editableHit(id)||sewing.installed(id)){
                     if(direct.tool==gizmo::Select){
                         direct.pendingPick=id;direct.pickGesture=true;direct.pickX=mx;direct.pickY=my;
                     }else{selectViewportPiece(id);return;}
@@ -3736,7 +3813,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             }
             else if(mode==Mode::Creator&&direct.dragging){
                 if(wp==VK_ESCAPE&&direct.selected<modelExtra.layers.size()){
-                    modelExtra.layers[direct.selected]=direct.initial;direct.dragging=false;ReleaseCapture();
+                    modelExtra.layers[direct.selected]=direct.initial;if(direct.other<modelExtra.layers.size())modelExtra.layers[direct.other]=direct.otherInitial;direct.dragging=false;ReleaseCapture();
                 }
             }
             else if(mode==Mode::Creator&&wp==VK_DELETE)eraseSelected();
@@ -3869,7 +3946,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(mode==Mode::Creator&&eal::active&&labRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
         if(mode==Mode::Creator&&eal::editing()&&easRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
         eas::state.scrubbing=false;direct.dragging=false;scrubRow=-1;if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){
-        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(direct.pendingPick<modelExtra.layers.size()||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
+        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(editableHit(direct.pendingPick)||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
         direct.pickGesture=false;direct.pendingPick=gizmo::none;previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
     case WM_CAPTURECHANGED:labRow=labAxis=labDrag=-1;eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:
@@ -3947,7 +4024,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 direct.angle+=std::remainder(angle-direct.lastAngle,XM_2PI);direct.lastAngle=angle;
                 h.dx=1;h.dy=0;dx=direct.angle*57.29578f/1.25f;
             }
-            auto next=gizmo::transform(direct.initial,direct.tool,h,dx,dy,keys[VK_SHIFT]);
+            auto next=gizmo::transform(creator::poseOf(direct.initial,direct.iris),direct.tool,h,dx,dy,keys[VK_SHIFT]);
             if(!next.face&&direct.tool!=gizmo::Move&&direct.selected<playerAvatarCache.layers.size()){
                 Vec pivot=playerAvatarCache.layers[direct.selected].pivot;
                 auto at=[&](const creator::Layer& p){return blank::rotate(blank::mul(pivot,p.scale),{p.rx,p.ry,-p.angle});};
@@ -3956,7 +4033,9 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 next.y=std::clamp(next.y+delta.y,-4.f,4.f);
                 next.z=std::clamp(next.z-delta.z,-4.f,4.f);
             }
-            modelExtra.layers[direct.selected]=next;return 0;
+            if(next.face&&next.slot<2)setEyePose(direct.selected,next,direct.iris);
+            else modelExtra.layers[direct.selected]=next;
+            return 0;
         }
         if(scrubRow>=0){
             if(!(wp&MK_LBUTTON)||size_t(scrubRow)>=hits.size()||!hits[scrubRow].scrub){
@@ -4042,7 +4121,12 @@ static void eccMenu(HWND hwnd,int which){
 }
 static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
     if(!gizmo::transforms(direct.tool)||!layerPanel||direct.trial||animalPreview>=0||direct.selected>=modelExtra.layers.size())return;
-    for(auto& range:direct.ranges)if(range.id==direct.selected&&range.last<=direct.points.size()){
+    size_t other=otherEye(direct.selected);
+    for(auto& range:direct.ranges)if(range.id<1024&&range.last<=direct.points.size()){
+        size_t owner=range.id%256;
+        if(owner!=direct.selected&&owner!=other)continue;
+        bool iris=section==EC::Iris&&modelExtra.layers[owner].iris;
+        if(bool(range.id&irisHit)!=iris)continue;
         Vec lo=direct.points[range.first],hi=lo;
         for(size_t i=range.first;i<range.last;++i){
             auto p=direct.points[i];
@@ -4056,7 +4140,7 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
         };
         auto c=project(center);
         if(!direct.dragging){direct.cx=c.x;direct.cy=c.y;}
-        if(!(c.z>=0&&c.z<=1&&c.x>=r.x&&c.x<r.x+r.w&&c.y>r.y+26&&c.y<r.y+r.h-32))return;
+        if(!(c.z>=0&&c.z<=1&&c.x>=r.x&&c.x<r.x+r.w&&c.y>r.y+26&&c.y<r.y+r.h-32))continue;
         auto point=[](float x,float y){return Vec{x/683-1,1-y/372,0};};
         auto segment=[&](float x,float y,float a,float b,Color color,float size){
             float len=std::max(.001f,std::hypot(a,b)),u=-b*size/len,w=a*size/len;
@@ -4074,7 +4158,7 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
                     float a=c.x+radius*std::cos(u)-x,b=c.y+radius*std::sin(u)-y;
                     if(!inside(x,y)||!inside(x+a,y+b))continue;
                     segment(x,y,a,b,col,1.8f);
-                    direct.handles.push_back({x,y,a,b,i,1});
+                    direct.handles.push_back({x,y,a,b,i,1,range.id,c.x,c.y});
                 }
                 if(inside(c.x+radius,c.y))text(v,i==0?"X":i==1?"Y":"Z",(c.x+radius-4)/683-1,1-(c.y-7)/372,1.6f/372,1366.f/744,col);
             }else{
@@ -4097,11 +4181,10 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
                 if(direct.tool==gizmo::Scale)rect(v,(ex-6)/683-1,1-(ey-6)/372,12.f/683,12.f/372,col);
                 else tri(v,point(ex+5*x,ey+5*y),point(ex-11*x+6*y,ey-11*y-6*x),point(ex-11*x-6*y,ey-11*y+6*x),col,1);
                 text(v,i==0?"X":i==1?"Y":"Z",(ex-19*x-10*y-4)/683-1,1-(ey-19*y+10*x-6)/372,1.6f/372,1366.f/744,col);
-                direct.handles.push_back({c.x+9*x,c.y+9*y,(arm-9)*x,(arm-9)*y,i,unit});
+                direct.handles.push_back({c.x+9*x,c.y+9*y,(arm-9)*x,(arm-9)*y,i,unit,range.id,c.x,c.y});
             }
         }
         rect(v,(c.x-4)/683-1,1-(c.y-4)/372,8.f/683,8.f/372,{1,.87f,.54f});
-        break;
     }
 }
 static float labDistance=1e9f;
@@ -4687,15 +4770,36 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     if(layerPanel&&equipped){
         auto& l=modelExtra.layers[index];
         direct.selected=index;
-        step(77,workshop::modern?"ID "+std::to_string(index+1):"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
+        bool irisOnly=linked&&l.iris;
+        step(77,irisOnly?"IRIS "+std::to_string(index+1):workshop::modern?"ID "+std::to_string(index+1):"PIEZA",std::to_string(layerIndex+1)+" / "+std::to_string(ids.size()),[n=ids.size()](int d){layerIndex=(layerIndex+n+d)%n;});
         const char* names[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ESCALA"};
         if(l.face){names[2]="CONTORNO Z";names[3]="INCLINAR";names[4]="GIRO PIEL";}
-        float val[]={l.x,l.y,l.z,l.rx,l.ry,l.angle,l.scale};
-        for(int j=0;j<7;++j)step(108+j*30,names[j],num(val[j]),[index,j](int d){
-            auto& p=modelExtra.layers[index];float* fields[]={&p.x,&p.y,&p.z,&p.rx,&p.ry,&p.angle,&p.scale};
+        auto pose=creator::poseOf(l,irisOnly);
+        float val[]={pose.x,pose.y,pose.z,pose.rx,pose.ry,pose.angle,pose.scale};
+        for(int j=0;j<7;++j)step(108+j*30,names[j],num(val[j]),[index,j,irisOnly](int d){
+            auto p=creator::poseOf(modelExtra.layers[index],irisOnly);float* fields[]={&p.x,&p.y,&p.z,&p.rx,&p.ry,&p.angle,&p.scale};
             float& f=*fields[j];float speed=j<3?(p.face?.005f:.025f):j<6?15.f:.1f;
             f=std::clamp(f+d*speed*(keys[VK_SHIFT]?5.f:1.f),j<3?-4.f:j<6?-360.f:.05f,j<3?4.f:j<6?360.f:5.f);
+            setEyePose(index,p,irisOnly);
         });
+        if(eyes){
+            pick(318,0,"OJO",[index](HWND){section=EC::Eyes;},!irisTab);
+            pick(318,1,"IRIS",[](HWND){section=EC::Iris;},irisTab);
+            pick(349,0,eyeMirror?"ESPEJO SI":"ESPEJO NO",[](HWND){eyeMirror=!eyeMirror;},eyeMirror);
+            pick(349,1,"RESTABLECER",[index,irisOnly](HWND){
+                remember();auto p=modelExtra.layers[index];p.reset();setEyePose(index,p,irisOnly);
+            });
+            pick(381,0,irisOnly?"QUITAR IRIS":"QUITAR PIEZA",[index,irisOnly](HWND){
+                remember();if(irisOnly)modelExtra.layers[index].iris=0;else modelExtra.layers.erase(modelExtra.layers.begin()+index);
+                layerPanel=false;
+            });
+            pick(381,1,"< VOLVER",[](HWND){layerPanel=false;});
+            button(1006,416,180,28,"COLOR ORIGINAL",[index,irisOnly](HWND){
+                remember();auto& p=modelExtra.layers[index];if(irisOnly)p.irisRGB=-1;else{p.customRGB=-1;p.tint=0;}
+            });
+            wheel(1268,509,62,[index,irisOnly](int c){auto& p=modelExtra.layers[index];if(irisOnly)p.irisRGB=c;else p.customRGB=c;});
+            return;
+        }
         if(dual){
             pick(318,0,"COLOR PRINCIPAL",[](HWND){secondaryColor=false;},!secondaryColor);
             pick(318,1,"COLOR SECUNDARIO",[](HWND){secondaryColor=true;},secondaryColor);
@@ -4805,6 +4909,14 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 creator::replacePiece(target,choice);
                 if(armorSection)creator::exclusiveArmor(extra,*identityCatalog,equipped?index:extra.layers.size()-1);
             }
+            if(eyes&&!equipped&&extra.layers.size()<256){
+                auto right=target;right.side=1;extra.layers.push_back(right);
+            }else if(eyes&&equipped&&eyeMirror){
+                size_t other=otherEye(index);
+                if(other<extra.layers.size()){
+                    if(linked)extra.layers[other].iris=choice;else extra.layers[other].choice=choice;
+                }
+            }
         };
         pick(110,j%8,nameAt(choice),[apply,equipped](HWND){
             if(!equipped&&modelExtra.layers.size()>=256){saveError="LIMITE DE PIEZAS";return;}
@@ -4868,7 +4980,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             if(linked)modelExtra.layers[index].iris=0;
             else{modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;}
         });
-        pick(351,0,"ESPEJO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.mirror=!p.mirror;},layer.mirror);
+        if(eyes)pick(351,0,eyeMirror?"ESPEJO SI":"ESPEJO NO",[](HWND){eyeMirror=!eyeMirror;},eyeMirror);
+        else pick(351,0,"ESPEJO",[index](HWND){remember();auto& p=modelExtra.layers[index];p.mirror=!p.mirror;},layer.mirror);
         if(section==EC::Legs)pick(351,1,"BASE BLANK",[index](HWND){remember();modelExtra.layers.erase(modelExtra.layers.begin()+index);layerIndex=0;});
         else if(pair&&!layer.side){
             pick(351,1,"SEPARAR PAR",[index,n=ids.size()](HWND){
@@ -4877,16 +4990,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 if(!p.face||p.slot>1){
                     p.side=-1;auto other=p;other.side=1;modelExtra.layers.push_back(other);layerIndex=n;return;
                 }
-                // Bake the old paired offsets into each new transform.
-                p.y=std::clamp(p.y+modelExtra.eyeY*.01f,-4.f,4.f);
-                p.scale=std::clamp(p.scale*(1.f+modelExtra.eyeSize*.08f),.05f,5.f);
-                auto other=p;p.side=-1;other.side=1;
-                for(auto piece:{&p,&other}){
-                    float pivot=piece->side*.0558f,a=piece->angle*.01745329252f;
-                    piece->x=std::clamp(piece->x+piece->side*modelExtra.eyeGap*.008f+pivot*(piece->scale*std::cos(a)-1),-4.f,4.f);
-                    piece->y=std::clamp(piece->y+pivot*piece->scale*std::sin(a),-4.f,4.f);
-                }
-                modelExtra.layers.push_back(other);layerIndex=n;
+                splitEyes(index);layerIndex=n;
+
             });
         }else if(section!=EC::Armor)pick(351,1,"COPIA ESPEJO",[duplicate](HWND){duplicate(true);});
         pick(381,0,"RESTABLECER",[index](HWND){remember();modelExtra.layers[index].reset();});
@@ -4906,10 +5011,10 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             button(1173,414,173,26,linked?"< VOLVER A OJOS":"ELEGIR IRIS >",[linked](HWND){section=linked?EC::Eyes:EC::Iris;eccPage=0;});
             if(!linked){
                 step(447,"TAMANO OJO",num(layer.scale),[index](int d){
-                    auto& p=modelExtra.layers[index];p.scale=std::clamp(p.scale+.05f*d,.05f,5.f);
+                    auto& p=modelExtra.layers[index];p.scale=std::clamp(p.scale+.05f*d,.05f,5.f);setEyePose(index,p,false);
                 });
                 step(477,"SEPARACION",std::to_string(layer.eyeDistance),[index](int d){
-                    auto& p=modelExtra.layers[index];p.eyeDistance=std::clamp(p.eyeDistance+d,-10,10);
+                    auto& p=modelExtra.layers[index];p.eyeDistance=std::clamp(p.eyeDistance+d,-10,10);setEyePose(index,p,false);
                 });
                 label(1200,512,145,46,"IRIS > COLOR",muted,true);
             }else if(layer.iris){
@@ -4923,12 +5028,21 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         }else if(dual){
             pick(414,0,"COLOR PRINCIPAL",[](HWND){secondaryColor=false;},!secondaryColor);
             pick(414,1,"COLOR SECUNDARIO",[](HWND){secondaryColor=true;},secondaryColor);
-            button(1006,448,174,26,"COLOR ORIGINAL",[index](HWND){
+            int selected=secondaryColor?layer.secondaryMaterial:layer.primaryMaterial;
+            const auto& garment=identityCatalog->parts[slot][layer.choice-1];
+            identity::Triangle sample{};sample.channel=secondaryColor?1:0;sample.color=garment.garmentColor;
+            auto preset=original::fabric(garment,sample);
+            int actual=selected?selected:(preset==original::Plain?0:int(preset)-1000);
+            step(447,"MATERIAL",original::fabricNames[actual],[index](int d){
+                auto& p=modelExtra.layers[index];int& value=secondaryColor?p.secondaryMaterial:p.primaryMaterial;
+                value=(value+original::fabricCount+d)%original::fabricCount;
+            });
+            button(1006,480,174,26,"COLOR ORIGINAL",[index](HWND){
                 remember();auto& p=modelExtra.layers[index];if(secondaryColor)p.secondaryRGB=-1;else{p.customRGB=-1;p.tint=0;}p.skin=false;
             });
             int c=secondaryColor?layer.secondaryRGB:layer.customRGB;
-            if(c>=0){fill(1010,482,165,25,material(creator::rgb(c)));}else label(1006,482,174,25,"ORIGINAL",cyan,true);
-            wheel(1268,513,62,[index](int c){auto& p=modelExtra.layers[index];if(secondaryColor)p.secondaryRGB=c;else p.customRGB=c;p.skin=false;});
+            if(c>=0){fill(1010,513,165,25,material(creator::rgb(c)));}else label(1006,513,174,25,"ORIGINAL",cyan,true);
+            wheel(1268,531,53,[index](int c){auto& p=modelExtra.layers[index];if(secondaryColor)p.secondaryRGB=c;else p.customRGB=c;p.skin=false;});
         }else if(section!=EC::Clothes){
             label(1006,430,340,25,nameAt(layer.choice),gold,true);
             label(1006,456,340,25,"SOLO CAMBIA LA PIEZA ACTIVA",cyan,true);
@@ -5258,7 +5372,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.26 Emitter",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.27 Prism",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -6138,14 +6252,19 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 backgroundCount=3;
                 if(!spectator)avatar(v,world,cameraMode==fluid::CameraMode::First&&mode==Mode::Playing,catalog,false,bag.right(terrain),bag.left(terrain),std::min(3,adaptive::chooseLod(std::hypot(sceneCam.eye.x-world.player.x,sceneCam.eye.z-world.player.z))));
                 if(mode==Mode::Playing)sceneCam=gameCamera(world);
-                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);box(v,p,{q,q,q},{.46f,.19f,.78f});}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);
+                Vec fxRight=lowpoly::unit(lowpoly::cross(Vec{0,1,0},sceneForward)),fxUp=lowpoly::cross(sceneForward,fxRight);
+                auto sparkle=[&](Vec p,float size,Color color,int kind,float rotation){
+                    int n=worldSprites(renderer);
+                    if(n)spriteQuad(v,p,fxRight,fxUp,size*.5f,rotation,color,kind%n,4,256);
+                };
+                terrainScene(v,world,sceneCam.eye,sceneForward,sceneAspect,solar);drawBuilding(v,sceneCam.eye,sceneForward,sceneAspect);drawFlights(v,world,yaw,pitch,arrowHeight(world),cameraMode==fluid::CameraMode::First);for(auto group:{&magicBolts,&remoteBolts})for(auto& bolt:*group)if(bolt.active&&visibleSphere(bolt.pos,sceneCam.eye,sceneForward,.8f,sceneAspect,float(renderOptions.distance))){float r=bolt.visual;box(v,bolt.pos,{r*2,r*2,r*2},{.81f,.34f,1.f});if(renderOptions.effects)for(int i=1;i<=4;++i){auto p=blank::sub(bolt.pos,blank::mul(bolt.dir,i*.12f));float q=r*(1.f-i*.17f);sparkle(p,q*2,{.46f,.19f,.78f},3,0);}}for(auto& drop:drops)if(entityVisible(world,drop.p.x,drop.p.y,drop.p.z)&&visibleSphere(drop.p,sceneCam.eye,sceneForward,.4f,sceneAspect,float(renderOptions.entities)))drawDrop(v,drop);
                 if(renderOptions.effects&&!spectator&&(spiritual.meditating||spiritual.raging())&&cameraMode!=fluid::CameraMode::First){
                     Color aura=spiritual.raging()?Color{1,.22f,.08f}:Color{.34f,.62f,1.f};
                     for(int i=0;i<20;++i){float a=identityClock*(spiritual.raging()?2.6f:1.2f)+i*XM_2PI/20.f;float r=.75f+.08f*std::sin(identityClock*3+i);float h=.10f+.70f*(.5f+.5f*std::sin(a*2+identityClock));
-                        box(v,{world.player.x+r*std::cos(a),world.player.y+h,world.player.z+r*std::sin(a)},{.037f,.082f,.037f},aura,a);}
+                        sparkle({world.player.x+r*std::cos(a),world.player.y+h,world.player.z+r*std::sin(a)},.095f,aura,7,a);}
                 }
-                for(auto& p:previewParticles)if(renderOptions.effects&&entityVisible(world,p.p.x,p.p.y,p.p.z)&&visibleSphere(p.p,sceneCam.eye,sceneForward,.2f,sceneAspect,48)){float sz=.025f+.045f*std::clamp(p.life/p.maxLife,0.f,1.f);box(v,p.p,{sz,sz*(p.type==0||p.type==2?1.6f:1.f),sz},particleColors[p.type],identityClock*2);}
-                auto statusFx=[&](Vec pos,const status::State& st){if(!visibleSphere(pos,sceneCam.eye,sceneForward,2,sceneAspect,25))return;int n=0;for(int k=0;k<status::Count;++k)if(st.has(status::Id(k))){static constexpr Color colors[status::Count]={{1,.85f,.18f},{.23f,.78f,.31f},{.74f,.35f,1},{1,.24f,.28f},{.20f,.78f,1},{.72f,.25f,1},{.90f,.08f,.20f},{.35f,.94f,.15f},{1,.32f,.045f},{.85f,.24f,.28f},{.67f,.33f,.89f},{.18f,.85f,.95f},{1,.7f,.12f},{1,.10f,.24f},{.98f,.26f,.72f},{.18f,.56f,1},{.28f,1,.49f},{.98f,.15f,.58f},{.53f,.27f,.9f}};Color c=colors[k];for(int j=0;j<3;++j){float a=identityClock*2+j*XM_2PI/3+n*.8f;float h=k==status::Stun?2.f:.18f+.20f*(n%7)+.17f*std::sin(a*2);box(v,{pos.x+.52f*std::cos(a),pos.y+h,pos.z+.52f*std::sin(a)},{.035f,.055f,.035f},c,a);}++n;}};
+                for(auto& p:previewParticles)if(renderOptions.effects&&entityVisible(world,p.p.x,p.p.y,p.p.z)&&visibleSphere(p.p,sceneCam.eye,sceneForward,.2f,sceneAspect,48)){float sz=.025f+.045f*std::clamp(p.life/p.maxLife,0.f,1.f);sparkle(p.p,sz*1.6f,particleColors[p.type],p.type,identityClock*2);}
+                auto statusFx=[&](Vec pos,const status::State& st){if(!visibleSphere(pos,sceneCam.eye,sceneForward,2,sceneAspect,25))return;int n=0;for(int k=0;k<status::Count;++k)if(st.has(status::Id(k))){static constexpr Color colors[status::Count]={{1,.85f,.18f},{.23f,.78f,.31f},{.74f,.35f,1},{1,.24f,.28f},{.20f,.78f,1},{.72f,.25f,1},{.90f,.08f,.20f},{.35f,.94f,.15f},{1,.32f,.045f},{.85f,.24f,.28f},{.67f,.33f,.89f},{.18f,.85f,.95f},{1,.7f,.12f},{1,.10f,.24f},{.98f,.26f,.72f},{.18f,.56f,1},{.28f,1,.49f},{.98f,.15f,.58f},{.53f,.27f,.9f}};Color c=colors[k];for(int j=0;j<3;++j){float a=identityClock*2+j*XM_2PI/3+n*.8f;float h=k==status::Stun?2.f:.18f+.20f*(n%7)+.17f*std::sin(a*2);sparkle({pos.x+.52f*std::cos(a),pos.y+h,pos.z+.52f*std::sin(a)},.075f,c,k,a);}++n;}};
                 if(renderOptions.effects&&!spectator)statusFx(world.player,playerStatus);for(auto& m:terrain.mobs)if(renderOptions.effects&&m.hp>0&&entityVisible(world,m.x,m.y,m.z))statusFx({m.x,m.y,m.z},m.statuses);
                 atelier::fixtures(v,sceneCam.eye,sceneForward,sceneAspect);
                 remoteAvatars(v,world,catalog,sceneCam.eye,sceneForward,sceneAspect);

@@ -545,7 +545,7 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(underwear(p)){
         if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
-        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+3.5f,hi+2.55f};}
+        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+3.75f,22.25f+(hi-19.f)*.25f};}
         return {p.style==30?18.1f:p.style==31?15.95f:12.65f,22.25f};
     }
     if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
@@ -1272,11 +1272,6 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
-    if(underwear(p)&&p.fittedSlot==1){
-        // Extend the inset gusset up inside the pelvis, behind the outer shell.
-        raised.quad(33,{-.58f,15.2f,0},{.58f,15.2f,0},
-                       {.85f,19.8f,0},{-.85f,19.8f,0},p.garmentColor);
-    }
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
@@ -1305,7 +1300,6 @@ inline void assignChannels(identity::Part& p){
     }
 }
 inline Fabric fabric(const Part& p,const Triangle& t,int primary=0,int secondary=0){
-    if(t.rigidDetail&&t.materialPreset>0&&t.materialPreset<fabricCount)return fabricPreset(t.materialPreset);
     if(int choice=t.channel?secondary:primary;choice>0&&choice<fabricCount)return fabricPreset(choice);
     if(t.materialPreset>0&&t.materialPreset<fabricCount)return fabricPreset(t.materialPreset);
     if(int choice=t.channel?p.materialSecondary:p.materialPrimary;choice>0&&choice<fabricCount)return fabricPreset(choice);

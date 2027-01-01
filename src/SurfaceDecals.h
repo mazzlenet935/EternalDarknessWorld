@@ -11,6 +11,7 @@ struct Patch {
     Vec color{};
     float outward=1;
     bool frontal=false;
+    int half=0;
 };
 struct Layout {
     int bone=10;
@@ -100,7 +101,7 @@ inline bool maskAt(const identity::Face* mask,float x,float y){
     return false;
 }
 inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face& face,size_t slot,
-                                  const Layout& l,const identity::Face* mask=nullptr){
+                                  const Layout& l,const identity::Face* mask=nullptr,const Layout* white=nullptr){
     constexpr size_t maxTriangles=80000;
     const float period=6.283185307f*l.radius;
     const float factor=slot<4?.036f:.055f;
@@ -153,7 +154,16 @@ inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face
                     if(k+3>=image.rgba.size()||image.rgba[k+3]<110)continue;
                     float left=image.x+ix*pw,top=image.y+iy*ph;
                     float mx=left+.5f*pw,my=top+.5f*ph;
-                    if((mx<0?-1:1)!=sign||!maskAt(mask,mx,my))continue;
+                    if((mx<0?-1:1)!=sign)continue;
+                    float maskX=mx,maskY=my;
+                    if(white){
+                        float u=(mx*factor-pivot)*l.scale,v=-my*factor*l.scale*l.blink;
+                        float dx=l.centerU-white->centerU+u*c-v*s,dy=l.centerY-white->centerY+u*s+v*c;
+                        float ca=std::cos(white->twist),sa=std::sin(white->twist);
+                        maskX=((dx*ca+dy*sa)/white->scale+pivot)/factor;
+                        maskY=(dx*sa-dy*ca)/(factor*white->scale*white->blink);
+                    }
+                    if(!maskAt(mask,maskX,maskY))continue;
                     Polygon poly=base;
                     poly.clip(0,left,true);poly.clip(0,left+pw,false);
                     poly.clip(1,top,true);poly.clip(1,top+ph,false);
@@ -163,7 +173,7 @@ inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face
                         auto a=poly.points[0].weights,b=poly.points[j].weights,d=poly.points[j+1].weights;
                         Vec cross=lowpoly::cross(blank::sub(b,a),blank::sub(d,a));
                         if(lowpoly::dot(cross,cross)<1.e-14f)continue;
-                        result.push_back({ti,{a,b,d},color,orientation,front});
+                        result.push_back({ti,{a,b,d},color,orientation,front,sign});
                         if(result.size()>=maxTriangles)return result;
                     }
                 }

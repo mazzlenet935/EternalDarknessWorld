@@ -85,7 +85,7 @@ int main(int argc,char** argv){
                 for(float x:{-.12f,0.f,.12f})for(float y:{15.3f,15.8f,16.35f}){
                     bool closed=false;
                     for(auto& t:mesh)if(ray({x,y,-8},{0,0,1},t)>0){closed=true;break;}
-                    if(!closed)return 84;
+                    if(closed)return 84; // No hanging fabric between the thighs.
                 }
             }
             ++innerCount;
@@ -368,6 +368,14 @@ int main(int argc,char** argv){
     for(int i=0;i<100;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);reached|=hood.handWeight()>.5f;}
     if(!reached||hood.down||hood.restoring||hood.angle>.02f)return 48;
     if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
+    creator::Snapshot portrait,copy;
+    creator::Layer eye{true,0,1};eye.side=-1;eye.iris=1;
+    auto pupil=creator::poseOf(eye,true);pupil.x=.013f;pupil.scale=.85f;
+    creator::applyPose(eye,pupil,true);auto opposite=eye;opposite.side=1;
+    creator::applyPose(opposite,pupil,true,true);
+    if(eye.x||opposite.x||opposite.irisPose[0]!=-.013f)return 88;
+    portrait.extra.layers={eye,opposite};std::stringstream savedEyes;
+    if(!creator::writeModel(savedEyes,portrait)||!creator::readModel(savedEyes,copy,bank)||copy.extra.layers!=portrait.extra.layers)return 89;
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=16;l.secondaryMaterial=31;e.extra.layers.push_back(l);
     std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].primaryMaterial!=16||out.extra.layers[0].secondaryMaterial!=31)return 14;
     e.extra.layers[0].primaryMaterial=materials::count-1;

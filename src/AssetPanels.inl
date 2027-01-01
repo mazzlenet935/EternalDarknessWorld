@@ -35,33 +35,44 @@ if(id==dock::Parts){
     }
  }else if(id==dock::Inspector){
     if(labEmitterSelected()){
-        const auto& cfg=labObjects[eal::selected].asset.emitter;
+        const auto& cfg=labEmitterSelected()->asset.emitter;
         button(12,6,68,30,"ATRAS",[](HWND){labPick(-1);});
         label(82,6,216,30,"EMISOR / DISCO",gold,true);
+        const auto& images=particleImages();
+        int currentImage=particleIndex(cfg);
+        label(43,38,222,25,images.empty()?"SIN PNG":images[currentImage].name,cyan,true,1.35f);
+        for(int dir:{-1,1})button(dir<0?12:269,38,30,25,dir<0?"<":">",[dir](HWND){
+            auto* obj=labEmitterSelected();const auto& png=particleImages();int count=int(png.size());
+            if(!obj||!count)return;
+            labRecord();auto& fx=obj->asset.emitter;
+            fx.texture=png[(particleIndex(fx)+count+dir)%count].key;
+            obj->picture.clear();obj->mesh.clear();labAtlasDirty=true;
+        });
         for(int i=0;i<particles::Fields;++i){
-            float row=44.f+34*i;
+            float row=65.f+23*i;
             int n=cfg.value[i];
-            std::string val=i==particles::Tint?std::string(particles::colors[n]):
+            std::string val=i==particles::Pattern?std::string(particles::patterns[n]):i==particles::Tint?std::string(particles::colors[n]):
                 (i==particles::Lifetime||i==particles::Speed?num(n*.1f):std::to_string(n));
-            label(10,row,128,30,particles::names[i],white,false,1.45f);
-            label(169,row,98,30,val,cyan,true,1.55f);
-            for(int dir:{-1,1})button(dir<0?137:269,row,30,30,dir<0?"-":"+",[i,dir](HWND){
+            label(10,row,128,22,particles::names[i],white,false,1.45f);
+            label(169,row,98,22,val,cyan,true,1.55f);
+            for(int dir:{-1,1})button(dir<0?137:269,row,30,22,dir<0?"-":"+",[i,dir](HWND){
                 if(!labEmitterSelected())return;
-                labRecord();auto& obj=labObjects[eal::selected];
+                labRecord();auto& obj=*labEmitterSelected();
                 obj.asset.emitter.adjust(i,dir);obj.mesh.clear();
             });
         }
         button(12,321,140,32,cfg.enabled?"DETENER":"EMITIR",[](HWND){
             if(!labEmitterSelected())return;
-            labRecord();auto& enabled=labObjects[eal::selected].asset.emitter.enabled;enabled=!enabled;
+            labRecord();auto& enabled=labEmitterSelected()->asset.emitter.enabled;enabled=!enabled;
         },cfg.enabled);
         button(157,321,143,32,"GUARDAR COMO",[](HWND h){labSaveEmitter(h);});
         button(12,359,140,32,"INVERTIR",[](HWND){
             if(!labEmitterSelected())return;
-            labRecord();auto& m=labObjects[eal::selected].pose.local;
+            labRecord();auto& m=labEmitterSelected()->pose.local;
             m.x=blank::mul(m.x,-1);m.z=blank::mul(m.z,-1);
         });
-        button(157,359,143,32,"QUITAR",[](HWND){if(labEmitterSelected())labRemove();});
+        if(eal::selected==-2)button(157,359,143,32,"CAMBIAR",[](HWND h){labChoose(h);});
+        else button(157,359,143,32,"QUITAR",[](HWND){if(labEmitterSelected())labRemove();});
         label(12,399,288,30,identityClock<easNoticeEnd?easNotice:"CARA VISIBLE / SALIDA",cyan,true,1.45f);
         return;
     }

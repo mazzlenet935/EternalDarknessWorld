@@ -190,9 +190,13 @@ float4 PS(P p):SV_TARGET {
     if(zone==2||zone==4||zone==7)dist=min(dist,armhole);
     float coverage=1-smoothstep(.35,1.12,dist);
     // Same quadrant order as panelId. Hide labels before they overlap at distance.
-    float2 delta=float2((q.x-sign(q.x)*.46)*(q.z>=0?1:-1),.5-q.y);
-    int2 cell=(int2)floor(delta/(fw.xy*2)+float2(3.5,2.5));
-    if(fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<7 && cell.y<5 && cell.x!=3){
+    // Invert the surface-to-screen Jacobian so glyphs stay upright on either side.
+    float2 qdx=ddx(q.xy),qdy=ddy(q.xy);
+    float jac=qdx.x*qdy.y-qdx.y*qdy.x;
+    float2 diff=q.xy-float2(sign(q.x)*.46,.5);
+    float2 px=float2(diff.x*qdy.y-diff.y*qdy.x,qdx.x*diff.y-qdx.y*diff.x)/(abs(jac)>1.e-10?jac:1);
+    int2 cell=(int2)floor(px/2.55+float2(3.5,2.5));
+    if(abs(jac)>1.e-10 && fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<7 && cell.y<5 && cell.x!=3){
         int digit=16+(q.x>=0?1:0)+(q.z>=0?2:0);
         uint bits=panelFont[cell.x<3?zone:digit];
         if(((bits>>(cell.y*3+2-cell.x%4))&1u)!=0u)coverage=1;
@@ -208,6 +212,11 @@ float4 PS(P p):SV_TARGET {
     float3 d=bary/max(fwidth(bary),float3(.00001,.00001,.00001));
     float edgeInk=1-smoothstep(.18,.78,min(d.x,min(d.y,d.z)));
     return float4(lerp(p.c*.78,float3(.09,.88,.88),edgeInk*.86),1);
+  }
+  if(p.mat==-16){
+    float4 sprite=libraryArt.Sample(rpgSampler,p.fabric);
+    clip(sprite.a-.015);
+    return float4(sprite.rgb*p.c,sprite.a);
   }
   if(p.mat==-12){float4 art=libraryArt.Sample(rpgSampler,p.c.xy);art.rgb+=float3(.42,1,1)*max(0,p.c.z-1);return art;}
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;if(p.mat==-8)art.rgb+=float3(.42,1,1)*p.fabric.x;return art;}

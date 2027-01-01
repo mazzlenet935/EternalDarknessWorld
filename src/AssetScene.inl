@@ -51,13 +51,14 @@ struct LabState {
     bool rigged;
     int animal,selected,scroll;
     std::optional<library::Entry> primary;
+    eal::Placement primaryPose;
     std::vector<std::pair<library::Entry,eal::Placement>> objects;
 };
 static eal::History<LabState> labHistory;
 static LabState labCapture(){
     LabState state{labSample,labRig,eal::rigEditor,eas::state,eas::edit,eas::camera,labName,eal::rigged,animalPreview,eal::selected,labScroll,{},{}};
     state.editor.release();state.editor.hoverPart=state.editor.hoverBone=-1;
-    if(labPrimary)state.primary=labPrimary->asset;
+    if(labPrimary){state.primary=labPrimary->asset;state.primaryPose=labPrimary->pose;}
     for(auto& o:labObjects)state.objects.emplace_back(o.asset,o.pose);
     return state;
 }
@@ -75,7 +76,7 @@ static void labUndo(bool redo){
     labName=std::move(state.name);animalPreview=state.animal;
     eal::selected=state.selected;eal::hot=-1;labScroll=state.scroll;
     labPrimary.reset();labAtlasDirty=true;labObjects.clear();
-    if(state.primary){labPrimary.emplace();labPrimary->asset=std::move(*state.primary);labPrimary->pose.local.t={0,.9f,0};}
+    if(state.primary){labPrimary.emplace();labPrimary->asset=std::move(*state.primary);labPrimary->pose=state.primaryPose;}
     for(auto& [asset,pos]:state.objects){
         labObjects.emplace_back();labObjects.back().asset=std::move(asset);labObjects.back().pose=pos;
     }
@@ -162,6 +163,7 @@ static void labChoose(HWND hwnd){
         if(!eal::rigged){labPrimary.emplace();labPrimary->asset=e;labPrimary->pose.local.t={0,.9f,0};}
     }
     labResetRig();eas::camera.frame(eal::rigged?appearance::stature(labSample.look):1.f);
+    if(labPrimary&&labPrimary->emitter()){labPrimary->faceCamera();eal::selected=-2;}
 }
 static void labPick(int i){
     libraryAudio.stop();eal::selected=i;eas::camera.selected=false;eas::edit.clear();
@@ -172,12 +174,30 @@ static void labPick(int i){
     labScroll=std::clamp(labScroll,std::max(0,i-5),i);
     for(auto k:labView.filtered)if(assetLibrary.entries[k].id==labObjects[i].asset.id){labView.selected=k;break;}
 }
-static bool labEmitterSelected(){
-    return eal::selected>=0&&eal::selected<int(labObjects.size())&&labObjects[eal::selected].emitter();
+static LabObject* labEmitterSelected(){
+    if(eal::selected==-2&&labPrimary&&labPrimary->emitter())return &*labPrimary;
+    return eal::selected>=0&&eal::selected<int(labObjects.size())&&labObjects[eal::selected].emitter()?&labObjects[eal::selected]:nullptr;
+}
+struct ParticleImage {std::string key,name;std::filesystem::path path;};
+static const std::vector<ParticleImage>& particleImages(){
+    static size_t revision=size_t(-1);
+    static std::vector<ParticleImage> images;
+    if(revision!=libraryRevision){
+        revision=libraryRevision;images.clear();
+        for(auto& e:assetLibrary.entries)if(e.category==library::Particles&&library::lower(library::nameOf(e.path.extension()))==".png")
+            images.push_back({library::Catalog::key(e.path.lexically_relative(assetLibrary.root)),library::nameOf(e.path.filename()),e.path});
+    }
+    return images;
+}
+static int particleIndex(const particles::Config& cfg){
+    const auto& images=particleImages();
+    for(int i=0;i<int(images.size());++i)if(images[i].key==cfg.texture)return i;
+    return 0;
 }
 static void labSaveEmitter(HWND owner){
     if(!labEmitterSelected())return;
-    auto cfg=labObjects[eal::selected].asset.emitter;
+    auto cfg=labEmitterSelected()->asset.emitter;
+    if(cfg.texture.empty()&&!particleImages().empty())cfg.texture=particleImages()[0].key;
     std::string name="Emisor";
     if(!libraryPrompt(owner,L"Guardar nuevo emisor en Particulas",name))return;
     if(!assetLibrary.validName(name)){easTell(assetLibrary.status);return;}

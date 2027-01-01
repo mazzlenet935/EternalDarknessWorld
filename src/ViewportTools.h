@@ -6,7 +6,7 @@ inline bool transforms(Tool tool){return tool!=Select;}
 inline bool clickGesture(int x,int y,int sx,int sy){return std::abs(x-sx)<=4&&std::abs(y-sy)<=4;}
 constexpr size_t none=size_t(-1);
 struct Range{size_t first,last,id;std::array<Vec,3> axes;};
-struct Handle{float x,y,dx,dy;int axis;float units;};
+struct Handle{float x,y,dx,dy;int axis;float units;size_t owner=none;float cx=0,cy=0;};
 inline float distance2(Handle h,float x,float y){
     x-=h.x;y-=h.y;
     float sq=h.dx*h.dx+h.dy*h.dy;

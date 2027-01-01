@@ -1,8 +1,47 @@
+static bool readSprite(const ParticleImage& png,std::vector<BYTE>& rgba){
+    EasBackdrop image;
+    if(!image.load(png.path)||image.frames.empty())return false;
+    rgba.resize(256*256*4);
+    for(UINT y=0;y<256;++y)for(UINT x=0;x<256;++x)
+        memcpy(&rgba[4*(y*256+x)],&image.frames[0][4*((y*image.height/256)*image.width+x*image.width/256)],4);
+    return true;
+}
+static void spriteQuad(std::vector<Vertex>& v,Vec pos,Vec right,Vec up,float radius,float angle,Color tint,int slot,int cols,int cell){
+    float c=std::cos(angle)*radius,s=std::sin(angle)*radius;
+    Vec a=blank::add(blank::mul(right,c),blank::mul(up,s)),b=blank::sub(blank::mul(up,c),blank::mul(right,s));
+    for(int k:{0,1,2,0,2,3}){
+        bool x=k==1||k==2,y=k>=2;
+        Vec p=blank::add(pos,blank::add(blank::mul(a,x?1.f:-1.f),blank::mul(b,y?-1.f:1.f)));
+        float u=(slot%cols*cell+.5f+x*(cell-1))/(cell*cols);
+        float w=(slot/cols*cell+.5f+y*(cell-1))/(cell*cols);
+        v.push_back({p.x,p.y,p.z,tint.r,tint.g,tint.b,0,-16,u,w});
+    }
+}
+static int worldSprites(Renderer& renderer){
+    static size_t serial=size_t(-1),revision=size_t(-1);
+    static int count=0;
+    if(serial==renderer.imageSerial&&revision==libraryRevision)return count;
+    if(assetLibrary.entries.empty())refreshLibrary();
+    const auto& png=particleImages();
+    count=0;
+    if(!png.empty()){
+        std::vector<BYTE> pixels(1024*1024*4),tile;
+        for(auto kind:commands::particles()){
+            auto it=std::find_if(png.begin(),png.end(),[&](auto& img){return library::lower(img.name).find(kind)!=std::string::npos;});
+            if(count==16||!readSprite(it==png.end()?png[count%png.size()]:*it,tile))break;
+            for(int y=0;y<256;++y)memcpy(&pixels[4*((count/4*256+y)*1024+count%4*256)],&tile[y*1024],1024);
+            ++count;
+        }
+        if(count){renderer.uploadImage(pixels,1024,1024);labAtlasDirty=true;easBackdrop.displayed=-1;++libraryRevision;}
+    }
+    serial=renderer.imageSerial;revision=libraryRevision;return count;
+}
 static void labBuild(LabObject& obj,const lowpoly::Catalog& catalog){
     auto& mesh=obj.mesh;
     if(obj.asset.preview==library::Preview::Motion)mesh.clear();
     if(!mesh.empty())return;
     if(obj.emitter()){
+        if(obj.picture.empty()&&!particleImages().empty()&&readSprite(particleImages()[particleIndex(obj.asset.emitter)],obj.picture))labAtlasDirty=true;
         const auto& cfg=obj.asset.emitter.value;
         Vec tint=particles::palette[cfg[particles::Tint]];
         Color ink{tint.x,tint.y,tint.z};
@@ -100,7 +139,8 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
     int pictures=0;
     for(auto o:objects){labBuild(*o,catalog);if(!o->picture.empty())++pictures;}
     // Pool image planes into the existing library texture slot.
-    if(labAtlasDirty&&pictures){
+    static size_t atlasSerial=size_t(-1);
+    if((labAtlasDirty||atlasSerial!=renderer.imageSerial)&&pictures){
         labCols=int(std::ceil(std::sqrt(double(pictures))));
         labCell=std::clamp(2048/labCols,1,256);
         int side=labCell*labCols,slot=0;
@@ -112,7 +152,7 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
             }
             ++slot;
         }
-        try{renderer.uploadImage(pixels,side,side);easBackdrop.displayed=-1;++libraryRevision;labAtlasDirty=false;}
+        try{renderer.uploadImage(pixels,side,side);atlasSerial=renderer.imageSerial;easBackdrop.displayed=-1;++libraryRevision;labAtlasDirty=false;}
         catch(...){easTell("ERROR DE TEXTURA");return;}
     }
     eal::hot=-1;labDistance=1e9f;
@@ -149,11 +189,10 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
             for(auto& spark:o.stream.live){
                 float fade=1-spark.age/(.1f*cfg.value[particles::Lifetime]);
                 float halfSize=.005f*cfg.value[particles::Size]*fade;
-                Vec a=blank::mul(right,halfSize),b=blank::mul(up,halfSize);
-                quad(v,blank::add(spark.p,a),blank::add(spark.p,b),blank::sub(spark.p,a),blank::sub(spark.p,b),
-                    shade({color.x,color.y,color.z},.55f+.45f*fade));
+                if(!o.picture.empty())spriteQuad(v,spark.p,right,up,halfSize,spark.age*cfg.value[particles::Spin]*.017453293f,
+                    shade({color.x,color.y,color.z},.55f+.45f*fade),slot,labCols,labCell);
             }
-            if(!particles::visible(o.world,eas::camera.eye))continue;
+            if(!particles::visible(o.world,eas::camera.eye)){if(!o.picture.empty())++slot;continue;}
         }
         for(auto p:o.mesh){
             Vec q=blank::point(o.world,{p.x,p.y,p.z});p.x=q.x;p.y=q.y;p.z=q.z;
