@@ -2,6 +2,20 @@ static void labBuild(LabObject& obj,const lowpoly::Catalog& catalog){
     auto& mesh=obj.mesh;
     if(obj.asset.preview==library::Preview::Motion)mesh.clear();
     if(!mesh.empty())return;
+    if(obj.emitter()){
+        const auto& cfg=obj.asset.emitter.value;
+        Vec tint=particles::palette[cfg[particles::Tint]];
+        Color ink{tint.x,tint.y,tint.z};
+        auto edge=[&](int k,float scale){
+            float a=k*.19634954f,r=scale*.01f*cfg[particles::Radius];
+            return Vec{r*std::cos(a),r*std::sin(a),0};
+        };
+        for(int k=0;k<32;++k){
+            tri(mesh,{},edge(k+1,.82f),edge(k,.82f),shade(ink,.38f));
+            quad(mesh,edge(k,.82f),edge(k+1,.82f),edge(k+1,1),edge(k,1),ink);
+        }
+        return;
+    }
     const auto& e=obj.asset;
     using library::Preview;
     auto path=e.previewPath.empty()?e.path:e.previewPath;
@@ -77,7 +91,7 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
         labGhost.reset();labHover=card;
         if(card>=0){labGhost.emplace();labGhost->asset=assetLibrary.entries[card];}
     }
-    if(labGhost)labGhost->pose.local.t=view?labPosition(x,y):labDefault();
+    if(labGhost){labGhost->faceCamera();labGhost->pose.local.t=view?labPosition(x,y):labDefault();}
     std::vector<LabObject*> objects;
     for(auto& o:labObjects)objects.push_back(&o);
     if(labPrimary)objects.push_back(&*labPrimary);
@@ -103,7 +117,7 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
     }
     eal::hot=-1;labDistance=1e9f;
     Vec ray=view?labRay(x,y):Vec{};
-    if(dock::layout.at(x,y)==dock::Inspector){
+    if(!labEmitterSelected()&&dock::layout.at(x,y)==dock::Inspector){
         auto r=dock::layout.get(dock::Inspector);
         float row=(y-r.y-26)*440/(r.h-26)-109;
         if(!r.folded&&row>=0&&row<186&&std::fmod(row,31.f)<28)eal::hot=labScroll+int(row/31);
@@ -114,17 +128,33 @@ static void labDraw(Renderer& renderer,std::vector<Vertex>& v,const lowpoly::Cat
     }
     if(view)for(int i=0;i<int(objects.size());++i){
         auto& o=*objects[i];if(labGhost&& &o==&*labGhost)continue;
+        if(o.emitter()&&!particles::visible(o.world,eas::camera.eye))continue;
         auto point=[&](size_t j){auto& p=o.mesh[j];return blank::point(o.world,{p.x,p.y,p.z});};
         for(size_t k=0;k+2<o.mesh.size();k+=3){
             float d=eas::rayFace(eas::camera.eye,ray,point(k),point(k+1),point(k+2));
             if(d>0&&d<labDistance){labDistance=d;eal::hot=i<int(labObjects.size())?i:-2;}
         }
     }
+    size_t sparkBudget=2048;
     int slot=0;
     for(int i=0;i<int(objects.size());++i){
         auto& o=*objects[i];bool ghost=labGhost&& &o==&*labGhost;
         bool selected=(i<int(labObjects.size())&&i==eal::selected)||(labPrimary&& &o==&*labPrimary&&eal::selected==-2);
         float glow=selected?.14f+.24f*eas::pulse(identityClock):ghost||i==eal::hot||(eal::hot==-2&&labPrimary&& &o==&*labPrimary)?.24f:0;
+        if(o.emitter()){
+            const auto& cfg=o.asset.emitter;
+            o.stream.tick(cfg,o.world,identityClock,sparkBudget);
+            Vec color=particles::palette[cfg.value[particles::Tint]];
+            Vec right=eas::camera.right(),up=lowpoly::cross(eas::camera.forward(),right);
+            for(auto& spark:o.stream.live){
+                float fade=1-spark.age/(.1f*cfg.value[particles::Lifetime]);
+                float halfSize=.005f*cfg.value[particles::Size]*fade;
+                Vec a=blank::mul(right,halfSize),b=blank::mul(up,halfSize);
+                quad(v,blank::add(spark.p,a),blank::add(spark.p,b),blank::sub(spark.p,a),blank::sub(spark.p,b),
+                    shade({color.x,color.y,color.z},.55f+.45f*fade));
+            }
+            if(!particles::visible(o.world,eas::camera.eye))continue;
+        }
         for(auto p:o.mesh){
             Vec q=blank::point(o.world,{p.x,p.y,p.z});p.x=q.x;p.y=q.y;p.z=q.z;
             if(p.material==-12){

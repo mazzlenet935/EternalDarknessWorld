@@ -50,49 +50,19 @@ jobs:
           set "BUILD=%DEST%\build-native"
           if not exist "%DEST%" mkdir "%DEST%"
           if errorlevel 1 exit /b 1
-          cmake -S "%GITHUB_WORKSPACE%" -B "%BUILD%" -G "Visual Studio 17 2022" -A x64
+          cmake -S "%GITHUB_WORKSPACE%" -B "%BUILD%" -G "Visual Studio 17 2022" -A x64 -DEDW_LOCAL_STAGE=ON
           if errorlevel 1 exit /b 1
           cmake --build "%BUILD%" --config Release --parallel
           if errorlevel 1 exit /b 1
           ctest --test-dir "%BUILD%" -C Release --output-on-failure
           if errorlevel 1 exit /b 1
-          if not exist "%BUILD%\Release\EternalDarknessWorld.exe" exit /b 1
-          if not exist "%DEST%\assets\lowpoly" mkdir "%DEST%\assets\lowpoly"
-          if errorlevel 1 exit /b 1
-          for %%F in ("%GITHUB_WORKSPACE%\assets\lowpoly\male.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female16.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\female35.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\hair*.bin" "%GITHUB_WORKSPACE%\assets\lowpoly\cloth_*.bin") do (
-            copy /Y "%%F" "%DEST%\assets\lowpoly"
-            if errorlevel 1 exit /b 1
-            fc /B "%%F" "%DEST%\assets\lowpoly\%%~nxF" >nul
-            if errorlevel 1 exit /b 1
-          )
-          for %%F in (mujer_base.bin femenino_fino.bin femenino_marcado.bin femenino_suave.bin) do (
-            if exist "%DEST%\assets\lowpoly\%%F" del /Q "%DEST%\assets\lowpoly\%%F"
-          )
-          if not exist "%DEST%\assets\identity" mkdir "%DEST%\assets\identity"
-          if errorlevel 1 exit /b 1
-          copy /Y "%GITHUB_WORKSPACE%\assets\identity\*" "%DEST%\assets\identity"
-          if errorlevel 1 exit /b 1
-          for %%F in ("%GITHUB_WORKSPACE%\assets\identity\*") do (
-            fc /B "%%F" "%DEST%\assets\identity\%%~nxF" >nul
-            if errorlevel 1 exit /b 1
-          )
-          if not exist "%DEST%\assets\rpg" mkdir "%DEST%\assets\rpg"
-          if errorlevel 1 exit /b 1
-          copy /Y "%GITHUB_WORKSPACE%\assets\rpg\*.jpg" "%DEST%\assets\rpg"
-          if errorlevel 1 exit /b 1
-          for %%F in ("%GITHUB_WORKSPACE%\assets\rpg\*.jpg") do (
-            fc /B "%%F" "%DEST%\assets\rpg\%%~nxF" >nul
-            if errorlevel 1 exit /b 1
-          )
-          copy /Y "%GITHUB_WORKSPACE%\assets\rpg\status-icons.png" "%DEST%\assets\rpg\status-icons.png"
-          if errorlevel 1 exit /b 1
-          fc /B "%GITHUB_WORKSPACE%\assets\rpg\status-icons.png" "%DEST%\assets\rpg\status-icons.png" >nul
-          if errorlevel 1 exit /b 1
-          powershell -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%GITHUB_WORKSPACE%\tools\InstallClient.ps1" -Source "%BUILD%\Release" -Destination "%DEST%"
+          set "CLIENT=%BUILD%\ClientStage\Release"
+          if not exist "%CLIENT%\EternalDarknessWorld.exe" exit /b 1
+          powershell -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "%GITHUB_WORKSPACE%\tools\InstallClient.ps1" -Source "%CLIENT%" -Destination "%DEST%"
           if errorlevel 1 exit /b 1
           copy /Y "%GITHUB_WORKSPACE%\README.md" "%DEST%\README.md"
           if errorlevel 1 exit /b 1
-          fc /B "%BUILD%\Release\EternalDarknessWorld.exe" "%DEST%\EternalDarknessWorld.exe"
+          fc /B "%CLIENT%\EternalDarknessWorld.exe" "%DEST%\EternalDarknessWorld.exe"
           if errorlevel 1 exit /b 1
           dir "%DEST%\EternalDarknessWorld.exe"
           certutil -hashfile "%DEST%\EternalDarknessWorld.exe" SHA256

@@ -1,5 +1,6 @@
 #pragma once
 #include "BuildingMaterials.h"
+#include "ParticleEmitter.h"
 #include "Identity.h"
 #include "GarmentMaterials.h"
 #include "Adventure.h"
@@ -38,7 +39,7 @@ inline Category classify(const fs::path& relative){
     if(e==".mtl"||e==".mat")return Materials;
     return Other;
 }
-enum class Preview { None, Body, Hair, Cloth, Face, Part, Motion, Voice, Item, Material };
+enum class Preview { None, Body, Hair, Cloth, Face, Part, Motion, Voice, Item, Material, Emitter };
 struct Entry {
     Category category;
     std::string name,group,origin;
@@ -46,6 +47,7 @@ struct Entry {
     uintmax_t bytes=0;
     bool file=false;
     Preview preview=Preview::None;size_t slot=0,index=0;std::string id;fs::path previewPath;std::string resourceId;
+    particles::Config emitter{};
 };
 class Catalog {
 public:
@@ -216,6 +218,7 @@ public:
             uintmax_t size=0;if(file){std::error_code err;size=fs::file_size(p,err);if(err)return;}
             entries.push_back({cat,std::move(n),std::move(g),std::move(origin),std::move(p),size,file,preview,slot,index});
         };
+        add(Particles,"EMISOR DE DISCO","01 / EMISORES","NATIVO",{},false,Preview::Emitter);
         auto low=game/"assets"/"lowpoly",bank=game/"assets"/"identity";
         for(size_t i=0;i<lowpoly::familyCount;++i)add(Bodies,lowpoly::bodyLabels[i],"BASE BLANK","ARCHIVO",low/(std::string(lowpoly::bodyFiles[i])+".bin"),true,Preview::Body,0,i);
         for(size_t i=8;i<lowpoly::hairCount;++i)
@@ -289,6 +292,14 @@ public:
                 auto before=entries.size();
                 add(classify(rel),nameOf(rel.filename()),nameOf(rel.parent_path()),fx?"FX V2":key(rel).starts_with("sonidos/Nuevos/")?"EDW AUDIO":"PERSONAL",it->path(),true);
                 if(fx&&entries.size()>before)++fxReady;
+                if(entries.size()>before&&rel.extension()==".edfx"&&entries.back().bytes<512){
+                    std::ifstream preset(it->path());
+                    auto& item=entries.back();
+                    if(item.emitter.load(preset)){
+                        item.category=Particles;item.preview=Preview::Emitter;
+                        item.group="02 / EMISORES";item.name=nameOf(rel.stem());
+                    }
+                }
                 if(entries.size()>before&&rel.extension()==".edmodel"){
                     std::ifstream model(it->path());char header[1024]{};
                     model.getline(header,sizeof header);

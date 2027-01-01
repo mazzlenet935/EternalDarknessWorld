@@ -7,6 +7,17 @@ struct LabObject {
     std::vector<BYTE> picture;
     float ratio=1;
     bool marker=false;
+    particles::Emitter stream;
+    bool emitter()const{return asset.preview==library::Preview::Emitter;}
+    void faceCamera(){
+        if(!emitter())return;
+        auto& m=pose.local;
+        m.x=eas::camera.right();
+        Vec forward=eas::camera.forward(),up=lowpoly::cross(forward,m.x);
+        // Tilt the stream up so its travel is visible even before orbiting.
+        m.z=blank::sub(blank::mul(forward,.8f),blank::mul(up,.6f));
+        m.y=lowpoly::cross(m.z,m.x);
+    }
 };
 static library::View labView;
 static std::vector<LabObject> labObjects;
@@ -161,6 +172,27 @@ static void labPick(int i){
     labScroll=std::clamp(labScroll,std::max(0,i-5),i);
     for(auto k:labView.filtered)if(assetLibrary.entries[k].id==labObjects[i].asset.id){labView.selected=k;break;}
 }
+static bool labEmitterSelected(){
+    return eal::selected>=0&&eal::selected<int(labObjects.size())&&labObjects[eal::selected].emitter();
+}
+static void labSaveEmitter(HWND owner){
+    if(!labEmitterSelected())return;
+    auto cfg=labObjects[eal::selected].asset.emitter;
+    std::string name="Emisor";
+    if(!libraryPrompt(owner,L"Guardar nuevo emisor en Particulas",name))return;
+    if(!assetLibrary.validName(name)){easTell(assetLibrary.status);return;}
+    auto path=assetLibrary.folder(library::Particles)/library::Catalog::utf(name+".edfx");
+    std::error_code ec;
+    if(std::filesystem::exists(path,ec)||ec){easTell("USA OTRO NOMBRE");return;}
+    std::ofstream out(path);
+    cfg.save(out);out.close();
+    if(!out){easTell("ERROR AL GUARDAR EMISOR");return;}
+    refreshLibrary();labView.category=library::Particles;labView.query.clear();filterLab();
+    for(size_t i=0;i<labView.filtered.size();++i)if(assetLibrary.entries[labView.filtered[i]].path==path){
+        labView.page=i/labView.pageSize;labView.selected=labView.filtered[i];break;
+    }
+    easTell("EMISOR GUARDADO");
+}
 static void labRemove(){
     if(eal::selected<0)return;
     labRecord();
@@ -265,6 +297,8 @@ static bool labRelease(float x,float y){
         labRecord();
         if(labHover==labDrag&&labGhost)labObjects.push_back(std::move(*labGhost));
         else{labObjects.emplace_back();labObjects.back().asset=assetLibrary.entries[labDrag];}
+        labObjects.back().faceCamera();
+        labObjects.back().stream=particles::Emitter{};
         labObjects.back().pose.local.t=click?labDefault():labPosition(x,y);
         eas::edit.left=1;if(click)labSuppress=labDrag;
         labPick(int(labObjects.size())-1);labAtlasDirty=true;

@@ -5184,7 +5184,10 @@ static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,con
  if(auto e=selectedLibraryEntry()){
   const auto& previewFile=e->previewPath.empty()?e->path:e->previewPath;const auto ext=lower(nameOf(previewFile.extension()));static std::filesystem::path lastImage;static UINT iw=0,ih=0;static bool loaded=false;static size_t imageRevision=size_t(-1);
   bool image=ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".bmp"||ext==".gif"||ext==".webp"||ext==".tiff";
-  if(e->preview==Preview::Material){materialPreview(v,int(e->index),aspect);}
+  if(e->preview==Preview::Emitter){
+      text(v,"EMISOR DE DISCO",.46f,.26f,.007f,aspect,{.3f,1,.85f});
+      text(v,"EDITAR EN EAL / PARTICULAS",.46f,.15f,.005f,aspect,{.85f,.9f,1});
+  }else if(e->preview==Preview::Material){materialPreview(v,int(e->index),aspect);}
   else if(e->preview==Preview::Item){float w=std::min(.42f,.66f/aspect);itemIcon(v,int(e->index),.70f-w*.5f,.245f+w*aspect*.5f,w,w*aspect);}
   else if(image){
    if(lastImage!=e->path||imageRevision!=libraryRevision){lastImage=e->path;imageRevision=libraryRevision;easBackdrop.displayed=-1;loaded=renderer.loadLibraryImage(previewFile,iw,ih);}
@@ -5255,7 +5258,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.25 Body Atlas",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.26 Emitter",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -5680,6 +5683,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(rpgDirty){rpgDirty=false;applyRpg();if(!saveWorld())rpgNotice="ERROR AL GUARDAR";}
             if(minimized||!width||!height){Sleep(20);accumulator=0;continue;}
             renderer.resize(width,height);identityClock+=std::min(elapsed,.1f);
+            if(mode==Mode::Playing&&!previewParticles.empty()){
+                float delta=std::min(elapsed,.1f);
+                for(auto& spark:previewParticles){
+                    spark.p=blank::add(spark.p,blank::mul(spark.velocity,delta));spark.life-=delta;
+                }
+                std::erase_if(previewParticles,[](const auto& spark){return spark.life<=0;});
+            }
             if(mode==Mode::Creator&&eal::studio()){
                 float dt=std::min(elapsed,.1f);
                 if(!eal::active)studioAudio::update(dt);

@@ -34,6 +34,37 @@ if(id==dock::Parts){
         if(labHover==int(key))fill(x,y,261,2,cyan);
     }
  }else if(id==dock::Inspector){
+    if(labEmitterSelected()){
+        const auto& cfg=labObjects[eal::selected].asset.emitter;
+        button(12,6,68,30,"ATRAS",[](HWND){labPick(-1);});
+        label(82,6,216,30,"EMISOR / DISCO",gold,true);
+        for(int i=0;i<particles::Fields;++i){
+            float row=44.f+34*i;
+            int n=cfg.value[i];
+            std::string val=i==particles::Tint?std::string(particles::colors[n]):
+                (i==particles::Lifetime||i==particles::Speed?num(n*.1f):std::to_string(n));
+            label(10,row,128,30,particles::names[i],white,false,1.45f);
+            label(169,row,98,30,val,cyan,true,1.55f);
+            for(int dir:{-1,1})button(dir<0?137:269,row,30,30,dir<0?"-":"+",[i,dir](HWND){
+                if(!labEmitterSelected())return;
+                labRecord();auto& obj=labObjects[eal::selected];
+                obj.asset.emitter.adjust(i,dir);obj.mesh.clear();
+            });
+        }
+        button(12,321,140,32,cfg.enabled?"DETENER":"EMITIR",[](HWND){
+            if(!labEmitterSelected())return;
+            labRecord();auto& enabled=labObjects[eal::selected].asset.emitter.enabled;enabled=!enabled;
+        },cfg.enabled);
+        button(157,321,143,32,"GUARDAR COMO",[](HWND h){labSaveEmitter(h);});
+        button(12,359,140,32,"INVERTIR",[](HWND){
+            if(!labEmitterSelected())return;
+            labRecord();auto& m=labObjects[eal::selected].pose.local;
+            m.x=blank::mul(m.x,-1);m.z=blank::mul(m.z,-1);
+        });
+        button(157,359,143,32,"QUITAR",[](HWND){if(labEmitterSelected())labRemove();});
+        label(12,399,288,30,identityClock<easNoticeEnd?easNotice:"CARA VISIBLE / SALIDA",cyan,true,1.45f);
+        return;
+    }
     button(12,7,288,34,"CAMBIAR MODELO",[](HWND h){labChoose(h);});
     label(12,44,288,26,labName,cyan,true,1.6f);
     label(12,78,288,26,"ESCENA / "+std::to_string(labObjects.size()),gold);

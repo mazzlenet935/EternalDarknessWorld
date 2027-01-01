@@ -3,15 +3,42 @@ param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Dest
 $ErrorActionPreference = 'Stop'
 $stage = Join-Path $Destination ('.stage-' + [guid]::NewGuid().ToString('N'))
 $backup = Join-Path $Destination ('.previous-' + [guid]::NewGuid().ToString('N'))
-$files = @('EternalDarknessWorld.exe','assets\surfaces.edw','assets\detail.edw')
-$client = [IO.Path]::GetFullPath((Join-Path $Destination $files[0]))
+$Source = [IO.Path]::GetFullPath($Source)
+$Destination = [IO.Path]::GetFullPath($Destination)
+$exe = 'EternalDarknessWorld.exe'
+$client = Join-Path $Destination $exe
+$files = @('assets\surfaces.edw','assets\detail.edw','assets\rpg\status-icons.png')
+# Publish only packaged resources. User models, worlds and personal FX are separate.
+foreach ($dir in @('assets\lowpoly','assets\identity','assets\rpg','assets\library\sonidos\Nuevos')) {
+    $root = Join-Path $Source $dir
+    $items = @(Get-ChildItem -LiteralPath $root -File -Recurse)
+    if (!$items.Count) { throw "Missing client data: $dir" }
+    foreach ($item in $items) {
+        if ($dir -eq 'assets\rpg' -and $item.Extension -ne '.jpg') { continue }
+        if ($dir -eq 'assets\lowpoly' -and $item.Name -notmatch '^(male|female|female16|female35|hair.*|cloth_.*)\.bin$') { continue }
+        $files += $item.FullName.Substring($Source.Length + 1)
+    }
+}
+$files += $exe
 $closed = @()
 function Restart-Clients {
+    if (!$closed.Count) { return }
+    $shell = New-Object -ComObject Shell.Application
     foreach ($instance in $closed) {
-        # Launch on the interactive desktop through the user's Windows shell.
-        $shell = New-Object -ComObject Shell.Application
         $shell.ShellExecute($client, '', $Destination, 'open', 1)
+        Write-Host "Requested EDW restart for closed process $instance."
     }
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 500
+        $running = @(Get-Process -Name EternalDarknessWorld -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $client -and $_.SessionId -eq $session -and $_.MainWindowHandle -ne [IntPtr]::Zero })
+        if ($running.Count -ge $closed.Count) {
+            Write-Host "EDW reopened: $($running.Count) client window(s)."
+            return
+        }
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'EDW window did not reappear in 30 seconds. Check the client startup log.'
 }
 $old = @()
 $new = @()
@@ -28,38 +55,64 @@ function Move-WithRetry([string]$from,[string]$to) {
     }
 }
 try {
-    foreach ($dir in @($stage,$backup)) { [void][IO.Directory]::CreateDirectory((Join-Path $dir 'assets')) }
+    $pending = @()
     foreach ($name in $files) {
         $src = Join-Path $Source $name
+        $target = Join-Path $Destination $name
+        $hash = (Get-FileHash -LiteralPath $src).Hash
+        if ($name -ne $exe -and [IO.File]::Exists($target)) {
+            try {
+                if ((Get-FileHash -LiteralPath $target).Hash -eq $hash) { continue }
+            } catch {
+                # An open client can hold an exclusive handle. Replace only after shutdown.
+                Write-Host "Staging busy resource: $name"
+            }
+        }
+        foreach ($dir in @($stage,$backup,$Destination)) {
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName((Join-Path $dir $name)))
+        }
         $tmp = Join-Path $stage $name
         [IO.File]::Copy($src,$tmp)
-        if ((Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $tmp).Hash) { throw "Pack verification failed: $name" }
+        if ($hash -ne (Get-FileHash -LiteralPath $tmp).Hash) { throw "Pack verification failed: $name" }
+        $pending += $name
     }
+    Write-Host "EDW verified. $($pending.Count) files staged."
     $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
     $active = @(Get-Process -Name EternalDarknessWorld -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $client })
+    Write-Host "EDW clients at installation path: $($active.Count)"
     foreach ($game in $active) {
+        for ($wait=0; $wait -lt 40 -and !$game.HasExited -and $game.MainWindowHandle -eq [IntPtr]::Zero; ++$wait) {
+            Start-Sleep -Milliseconds 500
+            $game.Refresh()
+        }
+        if ($game.HasExited) { continue }
         if ($game.SessionId -ne $session -or $game.MainWindowHandle -eq [IntPtr]::Zero) {
             throw 'EDW needs its interactive desktop to restart safely.'
         }
     }
     foreach ($game in $active) {
         if ($game.HasExited) { continue }
-        if (!$game.CloseMainWindow() -or !$game.WaitForExit(60000)) {
+        Write-Host "Waiting for EDW process $($game.Id) to save and exit normally."
+        if (!$game.CloseMainWindow() -or !$game.WaitForExit(120000)) {
             throw 'EDW did not finish saving and closing. Update cancelled without forcing exit.'
         }
         $closed += $game.Id
+        if ($game.ExitCode -ne 0) { throw "EDW exit code $($game.ExitCode). Update cancelled." }
     }
-    foreach ($name in $files) {
+    foreach ($name in $pending) {
         $target = Join-Path $Destination $name
         if ([IO.File]::Exists($target)) {
             Move-WithRetry $target (Join-Path $backup $name)
             $old += $name
         }
     }
-    foreach ($name in @($files[1],$files[2],$files[0])) {
+    foreach ($name in $pending) {
         Move-WithRetry (Join-Path $stage $name) (Join-Path $Destination $name)
         $new += $name
+    }
+    if ((Get-FileHash -LiteralPath $client).Hash -ne (Get-FileHash -LiteralPath (Join-Path $Source $exe)).Hash) {
+        throw 'Installed client failed verification.'
     }
 } catch {
     $failure = $_
