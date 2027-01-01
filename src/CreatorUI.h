@@ -37,10 +37,24 @@ struct Layer {
     int eyeDistance=0;
     int secondaryRGB=-1;
     int primaryMaterial=0,secondaryMaterial=0;
+    int eyePart=0; // 0 complete/legacy, 1 sclera, 2 lashes, 3 mask only
     std::array<float,7> irisPose{0,0,0,0,0,0,1};
     void reset(){irisPose={0,0,0,0,0,0,1};eyeDistance=0;x=y=z=angle=rx=ry=0;scale=1;}
     bool operator==(const Layer&)const=default;
 };
+// Expand the old combined sheet only once, when entering the editor.
+// Keep the original design numbers so existing library references stay stable.
+inline void separateEyes(std::vector<Layer>& layers){
+    const size_t count=layers.size();
+    for(size_t i=0;i<count;++i){
+        auto base=layers[i];
+        if(!base.face||base.slot||base.eyePart||layers.size()>=256)continue;
+        layers[i].eyePart=1;
+        base.eyePart=2;base.iris=0;base.irisPose=Layer{}.irisPose;
+        base.customRGB=-1;base.tint=0;base.skin=false;
+        layers.push_back(base);
+    }
+}
 inline Layer poseOf(Layer p,bool iris){
     if(iris){
         auto& t=p.irisPose;
@@ -138,8 +152,9 @@ inline bool same(const Snapshot& a,const Snapshot& b){
 inline bool writeModel(std::ostream& out,const Snapshot& m){
     auto& e=m.extra;
     if(e.race.size()>256||e.layers.size()>256)return false;
-    bool hasPose=std::any_of(e.layers.begin(),e.layers.end(),[](const auto& l){return l.irisPose!=Layer{}.irisPose;});
-    out<<(hasPose?"EDW_MODEL_9 ":"EDW_MODEL_8 ")<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
+    bool parts=std::any_of(e.layers.begin(),e.layers.end(),[](const auto& l){return l.eyePart!=0;});
+    bool hasPose=parts||std::any_of(e.layers.begin(),e.layers.end(),[](const auto& l){return l.irisPose!=Layer{}.irisPose;});
+    out<<(parts?"EDW_MODEL_10 ":hasPose?"EDW_MODEL_9 ":"EDW_MODEL_8 ")<<std::quoted(e.race)<<' '<<e.skin<<' '<<e.layers.size()<<'\n';
     if(!appearance::write(out,m.look))return false;
     identity::write(out,m.identity);
     out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<' '<<e.glutes;
@@ -148,6 +163,7 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
     for(auto& l:e.layers){out<<l.face<<' '<<l.slot<<' '<<l.choice<<' '<<l.tint<<' '<<l.x<<' '<<l.y<<' '<<l.z<<' '<<l.scale<<' '<<l.angle<<' '<<l.rx<<' '<<l.ry<<' '<<l.anchor<<' '<<l.skin<<' '<<l.customRGB<<' '<<l.side<<' '<<l.iris<<' '<<l.irisRGB<<' '<<l.mirror<<' '<<l.blink<<' '<<l.glint<<' '<<l.eyeDistance<<' '<<l.secondaryRGB<<' '<<l.primaryMaterial<<' '<<l.secondaryMaterial;
+        if(parts)out<<' '<<l.eyePart;
         if(hasPose)for(float f:l.irisPose)out<<' '<<f;
         out<<'\n';
     }
@@ -155,8 +171,9 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
 }
 inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& bank){
     Snapshot m;std::string tag;size_t n;auto& e=m.extra;
-    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2"&&tag!="EDW_MODEL_3"&&tag!="EDW_MODEL_4"&&tag!="EDW_MODEL_5"&&tag!="EDW_MODEL_6"&&(tag!="EDW_MODEL_7"&&tag!="EDW_MODEL_8"&&tag!="EDW_MODEL_9"))||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
-    const bool hasPose=tag=="EDW_MODEL_9";
+    if(!(in>>tag>>std::quoted(e.race)>>e.skin>>n)||(tag!="EDW_MODEL_1"&&tag!="EDW_MODEL_2"&&tag!="EDW_MODEL_3"&&tag!="EDW_MODEL_4"&&tag!="EDW_MODEL_5"&&tag!="EDW_MODEL_6"&&(tag!="EDW_MODEL_7"&&tag!="EDW_MODEL_8"&&tag!="EDW_MODEL_9"&&tag!="EDW_MODEL_10"))||n>256||e.race.size()>256||e.skin< -1||e.skin>=8)return false;
+    const bool parts=tag=="EDW_MODEL_10";
+    const bool hasPose=parts||tag=="EDW_MODEL_9";
     if(hasPose)tag="EDW_MODEL_8";
     if(!appearance::read(in,m.look)||!identity::read(in,m.identity,bank))return false;
     if(tag!="EDW_MODEL_1"){
@@ -195,6 +212,7 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
         if((tag=="EDW_MODEL_6"||(tag=="EDW_MODEL_7"||tag=="EDW_MODEL_8"))&&(!(in>>l.eyeDistance)||l.eyeDistance< -10||l.eyeDistance>10))return false;
         if((tag=="EDW_MODEL_7"||tag=="EDW_MODEL_8")&&(!(in>>l.secondaryRGB)||l.secondaryRGB< -1||l.secondaryRGB>0xffffff))return false;
         if(tag=="EDW_MODEL_8"&&(!(in>>l.primaryMaterial>>l.secondaryMaterial)||l.primaryMaterial<0||l.primaryMaterial>=materials::count||l.secondaryMaterial<0||l.secondaryMaterial>=materials::count))return false;
+        if(parts&&(!(in>>l.eyePart)||l.eyePart<0||l.eyePart>3||(l.eyePart&&(!l.face||l.slot!=0))||(l.eyePart==2&&l.iris)))return false;
         if(hasPose){
             for(auto& f:l.irisPose)if(!(in>>f)||!std::isfinite(f)||std::abs(f)>360)return false;
             auto& t=l.irisPose;

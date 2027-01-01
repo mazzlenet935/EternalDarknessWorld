@@ -376,6 +376,37 @@ int main(int argc,char** argv){
     if(eye.x||opposite.x||opposite.irisPose[0]!=-.013f)return 88;
     portrait.extra.layers={eye,opposite};std::stringstream savedEyes;
     if(!creator::writeModel(savedEyes,portrait)||!creator::readModel(savedEyes,copy,bank)||copy.extra.layers!=portrait.extra.layers)return 89;
+    creator::separateEyes(portrait.extra.layers);
+    creator::separateEyes(portrait.extra.layers);
+    std::stringstream parts;
+    if(portrait.extra.layers.size()!=4||portrait.extra.layers[2].eyePart!=2||
+       !creator::writeModel(parts,portrait)||!creator::readModel(parts,copy,bank)||copy.extra.layers!=portrait.extra.layers)return 90;
+    for(size_t id=0;id<lowpoly::bodyCount;++id){
+        auto raw=lowpoly::load(root/"assets/lowpoly"/(std::string(lowpoly::bodyFiles[id])+".bin"));
+        lowpoly::smoothEyeSockets(raw,id);
+        auto body=lowpoly::sectionBody(raw,id);
+        for(int side:{-1,1}){
+            creator::Layer test{true,0,1};test.side=side;
+            auto w=surface::layout(body,test,0,1,id);
+            auto& mask=bank.faces[0].front();auto& iris=bank.faces[1].front();
+            for(int part:{1,2})if(surface::project(body,mask,0,w,nullptr,nullptr,part).empty())return 91;
+            float centered=0;
+            for(float dy:{0.f,.017f,-.017f}){
+                test.irisPose[1]=dy;
+                auto stamp=surface::irisLayout(w,test,mask,iris);
+                auto patches=surface::project(body,iris,1,stamp,&mask,&w);
+                float area=0;
+                for(auto& patch:patches){
+                    auto q=surface::posed(patch,body[patch.skin].points,0);
+                    auto mid=blank::mul(blank::add(q[0],blank::add(q[1],q[2])),1.f/3);
+                    if(!surface::maskAt(&mask,(mid.x-w.x)/1.15f/.036f,(w.centerY-mid.y)/.036f))return 92;
+                    area+=std::abs(lowpoly::cross(blank::sub(q[1],q[0]),blank::sub(q[2],q[0])).z);
+                }
+                if(area<=0||(dy&&area>=centered))return 93;
+                if(!dy)centered=area;
+            }
+        }
+    }
     creator::Snapshot e;creator::Layer l{false,0,1};l.primaryMaterial=16;l.secondaryMaterial=31;e.extra.layers.push_back(l);
     std::stringstream ss;if(!creator::writeModel(ss,e))return 13;creator::Snapshot out;if(!creator::readModel(ss,out,bank)||out.extra.layers[0].primaryMaterial!=16||out.extra.layers[0].secondaryMaterial!=31)return 14;
     e.extra.layers[0].primaryMaterial=materials::count-1;

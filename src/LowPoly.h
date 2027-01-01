@@ -178,6 +178,48 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
     }
     return result;
 }
+// The imported heads contain separate, raised iris, glint and lid shells.
+// Keep the continuous facial surface, mouth, eyebrows and ears intact.
+inline void smoothEyeSockets(Mesh& mesh,size_t body){
+    if(!femaleBody(body))return;
+    using Key=std::tuple<float,float,float>;
+    auto key=[](Vec v){return Key{v.x,v.y,v.z};};
+    std::map<Key,std::vector<size_t>> incident;
+    for(size_t i=0;i<mesh.size();++i)if(mesh[i].bone==10)
+        for(Vec p:mesh[i].points)incident[key(p)].push_back(i);
+    const float y0=body==age16?.146875f:body==age35?.184375f:.175625f;
+    std::vector<bool> seen(mesh.size()),omit(mesh.size());
+    for(size_t i=0;i<mesh.size();++i)if(mesh[i].bone==10&&!seen[i]){
+        std::vector<size_t> group{i};seen[i]=true;
+        bool socket=true;
+        for(size_t k=0;k<group.size();++k)for(Vec p:mesh[group[k]].points){
+            socket&=p.z<-.055f&&std::abs(p.x)>.018f&&p.y>y0-.045f&&p.y<y0+.046f;
+            for(auto j:incident.at(key(p)))if(!seen[j]){seen[j]=true;group.push_back(j);}
+        }
+        if(socket&&group.size()<=250)for(auto j:group)omit[j]=true;
+    }
+    size_t keep=0;
+    for(size_t i=0;i<mesh.size();++i)if(!omit[i]){
+        if(keep!=i)mesh[keep]=mesh[i];
+        ++keep;
+    }
+    mesh.resize(keep);
+    // Blend the socket into the cheek curvature. Identical bind positions
+    // receive the same displacement and normal, including duplicated UV seams.
+    auto ramp=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);};
+    for(auto& t:mesh)if(t.bone==10)for(int j=0;j<3;++j){
+        auto& p=t.points[j];float x=std::abs(p.x),dy=p.y-y0;
+        if(p.z>-.055f)continue;
+        float w=ramp((x-.014f)/.022f)*ramp(((body==age16?.139f:.125f)-x)/.026f)
+            *ramp((.056f-std::abs(dy))/.021f);
+        if(w==0)continue;
+        float slope=body==age16?2.45f:3.f;
+        float z=-.139f+slope*x*x-.045f*dy;
+        p.z+=(z-p.z)*w;
+        Vec n=unit({2*slope*p.x,-.045f,-1});
+        t.normals[j]=unit(blank::mix(t.normals[j],n,w));
+    }
+}
 struct Catalog {
     std::array<Mesh,bodyCount> sections;
     std::array<Mesh,bodyCount> bodies;
@@ -188,7 +230,10 @@ struct Catalog {
     }
     std::array<Mesh,3> maleClothes,femaleClothes;
     explicit Catalog(const std::filesystem::path& base){
-        for(size_t i=0;i<bodyCount;++i)bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
+        for(size_t i=0;i<bodyCount;++i){
+            bodies[i]=load(base/(std::string(bodyFiles[i])+".bin"));
+            smoothEyeSockets(bodies[i],i);
+        }
         for(size_t i=0;i<bodyCount;++i)sections[i]=sectionBody(bodies[i],i);
         for(size_t i=0;i<8;++i)hair[i]=load(base/("hair"+std::to_string(i+1)+".bin"));
         for(size_t i=8;i<hair.size();++i){

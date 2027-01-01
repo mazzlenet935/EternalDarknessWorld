@@ -69,7 +69,7 @@ inline float arc(Vec p,const Layout& l){
 }
 struct Node{float x,y;Vec weights;};
 struct Polygon {
-    std::array<Node,12> points{};
+    std::array<Node,16> points{};
     size_t count=0;
     void clip(int axis,float edge,bool lower){
         if(!count)return;
@@ -100,8 +100,39 @@ inline bool maskAt(const identity::Face* mask,float x,float y){
     }
     return false;
 }
+// The iris is drawn in the same head coordinates as its sclera. The
+// aperture stays stationary while the gaze moves or the lid closes.
+inline Layout irisLayout(const Layout& white,const creator::Layer& eye,const identity::Face& mask,const identity::Face& iris){
+    Layout stamp=white;
+    const auto& t=eye.irisPose;
+    stamp.scale*=t[6];stamp.twist+=t[5]*.017453293f;
+    float x=0,y=0,total=0;
+    for(auto& m:mask.layers)for(unsigned j=0;j<m.rows;++j)for(unsigned i=0;i<m.cols;++i){
+        size_t k=4*(j*m.cols+i);float px=m.x+(i+.5f)*m.w/m.cols;
+        if(k+3>=m.rgba.size()||m.rgba[k+3]<110||m.rgba[k]<=135||(eye.side&&px*eye.side<0))continue;
+        x+=std::abs(px);y+=m.y+(j+.5f)*m.h/m.rows;++total;
+    }
+    if(total>0){
+        float target=x/total*.036f,source=.0558f,sy=0;
+        for(auto& m:iris.layers){
+            float cx=m.x+m.w*.5f;
+            if(!eye.side||eye.side*cx>0){source=std::abs(cx)*.036f;sy=-(m.y+m.h*.5f)*.036f;break;}
+        }
+        float pivot=eye.side?.0558f:0;
+        float dx=(target-pivot)*white.scale-(source-pivot)*stamp.scale;
+        float dy=(-y/total*.036f*white.scale-sy*stamp.scale)*white.blink;
+        if(eye.side){
+            stamp.centerU+=eye.side*dx*std::cos(white.twist)-dy*std::sin(white.twist);
+            stamp.centerY+=eye.side*dx*std::sin(white.twist)+dy*std::cos(white.twist);
+        }else{stamp.gap+=dx;stamp.centerY+=dy;}
+    }
+    stamp.centerU+=std::clamp(t[0]+t[2]+t[4]*.017453293f*stamp.radius,-.038f*white.scale,.038f*white.scale);
+    stamp.centerY+=std::clamp(t[1]+t[3]*.017453293f*stamp.radius,-.020f*white.scale,.020f*white.scale);
+    stamp.blink=1;
+    return stamp;
+}
 inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face& face,size_t slot,
-                                  const Layout& l,const identity::Face* mask=nullptr,const Layout* white=nullptr){
+                                  const Layout& l,const identity::Face* mask=nullptr,const Layout* white=nullptr,int eyePart=0){
     constexpr size_t maxTriangles=80000;
     const float period=6.283185307f*l.radius;
     const float factor=slot<4?.036f:.055f;
@@ -152,30 +183,60 @@ inline std::vector<Patch> project(const lowpoly::Mesh& mesh,const identity::Face
                 for(int iy=ay;iy<=by;++iy)for(int ix=ax;ix<=bx;++ix){
                     size_t k=(size_t(iy)*image.cols+ix)*4;
                     if(k+3>=image.rgba.size()||image.rgba[k+3]<110)continue;
+                    if(eyePart&&((image.rgba[k]>135)!=(eyePart==1)))continue;
                     float left=image.x+ix*pw,top=image.y+iy*ph;
                     float mx=left+.5f*pw,my=top+.5f*ph;
                     if((mx<0?-1:1)!=sign)continue;
-                    float maskX=mx,maskY=my;
-                    if(white){
-                        float u=(mx*factor-pivot)*l.scale,v=-my*factor*l.scale*l.blink;
-                        float dx=l.centerU-white->centerU+u*c-v*s,dy=l.centerY-white->centerY+u*s+v*c;
-                        float ca=std::cos(white->twist),sa=std::sin(white->twist);
-                        maskX=((dx*ca+dy*sa)/white->scale+pivot)/factor;
-                        maskY=(dx*sa-dy*ca)/(factor*white->scale*white->blink);
-                    }
-                    if(!maskAt(mask,maskX,maskY))continue;
+                    if(!white&&!maskAt(mask,mx,my))continue;
                     Polygon poly=base;
                     poly.clip(0,left,true);poly.clip(0,left+pw,false);
                     poly.clip(1,top,true);poly.clip(1,top+ph,false);
                     if(poly.count<3)continue;
                     Vec color{image.rgba[k]/255.f,image.rgba[k+1]/255.f,image.rgba[k+2]/255.f};
-                    for(size_t j=1;j+1<poly.count;++j){
-                        auto a=poly.points[0].weights,b=poly.points[j].weights,d=poly.points[j+1].weights;
-                        Vec cross=lowpoly::cross(blank::sub(b,a),blank::sub(d,a));
-                        if(lowpoly::dot(cross,cross)<1.e-14f)continue;
-                        result.push_back({ti,{a,b,d},color,orientation,front,sign});
-                        if(result.size()>=maxTriangles)return result;
+                    auto emit=[&](const Polygon& part){
+                        for(size_t j=1;j+1<part.count&&result.size()<maxTriangles;++j){
+                            auto a=part.points[0].weights,b=part.points[j].weights,d=part.points[j+1].weights;
+                            Vec cross=lowpoly::cross(blank::sub(b,a),blank::sub(d,a));
+                            if(lowpoly::dot(cross,cross)<1.e-14f)continue;
+                            result.push_back({ti,{a,b,d},color,orientation,front,sign});
+                        }
+                    };
+                    if(!white||!mask)emit(poly);
+                    else{
+                        // Clip the actual polygon, not just the center of the iris texel.
+                        float ca=std::cos(white->twist),sa=std::sin(white->twist);
+                        float minY=1e8f,maxY=-1e8f;
+                        for(size_t n=0;n<poly.count;++n){
+                            auto& q=poly.points[n];
+                            float du=(q.x*factor-pivot)*l.scale,dv=-q.y*factor*l.scale*l.blink;
+                            float dx=l.centerU-white->centerU+(l.gap-white->gap)*sign+du*c-dv*s;
+                            float dy=l.centerY-white->centerY+du*s+dv*c;
+                            q.x=((dx*ca+dy*sa)/white->scale+pivot)/factor;
+                            q.y=(dx*sa-dy*ca)/(factor*white->scale*white->blink);
+                            minY=std::min(minY,q.y);maxY=std::max(maxY,q.y);
+                        }
+                        for(auto& m:mask->layers){
+                            if(!m.cols||!m.rows||m.w<=0||m.h<=0)continue;
+                            float w=m.w/m.cols,h=m.h/m.rows;
+                            for(int row=cell(minY,m.y,h,m.rows);row<=cell(maxY,m.y,h,m.rows);++row){
+                                float topY=m.y+row*h;
+                                for(unsigned col=0;col<m.cols;){
+                                    auto open=[&](unsigned x){
+                                        size_t idx=4*(row*m.cols+x);
+                                        return (m.x+(x+.5f)*w)*sign>0&&idx+3<m.rgba.size()&&m.rgba[idx+3]>=110&&m.rgba[idx]>135;
+                                    };
+                                    if(!open(col)){++col;continue;}
+                                    unsigned start=col++;
+                                    while(col<m.cols&&open(col))++col;
+                                    Polygon part=poly;
+                                    part.clip(0,m.x+start*w,true);part.clip(0,m.x+col*w,false);
+                                    part.clip(1,topY,true);part.clip(1,topY+h,false);
+                                    emit(part);
+                                }
+                            }
+                        }
                     }
+                    if(result.size()>=maxTriangles)return result;
                 }
             }
         }
