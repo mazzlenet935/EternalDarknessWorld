@@ -536,8 +536,7 @@ inline std::pair<float,float> innerEdges(int style,Vec c){
 }
 struct HemRange {float lo=-100,hi=100;};
 inline HemRange pattern(const Part& p,int b,Vec v){
-    // Use the same cut at each shared vertex, even across the triangle
-    // ownership boundary between the shoulder and upper arm.
+    // Clip the whole panel in bind space. Skinning weights only control motion.
     if(!p.fittedSlot&&(flower(p)||underwear(p)||p.style==1)){
         bool arm=b==15||b==21;
         float hem=flower(p)?23.2f:underwear(p)&&p.style==31?24.f:19.7f;
@@ -596,8 +595,7 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false){
     bool above=false,below=false;
     for(size_t i=0;i<3;++i){
         Vec v=anatomy::rest(b,t.points[i]);
-        int owner=p.fittedSlot==0?lowpoly::vertexBone(b,t.joints[i]):b;
-        auto limits=pattern(p,owner,v);
+        auto limits=pattern(p,b,v);
         if(!partial&&(v.y<limits.lo||v.y>limits.hi))return false;
         above|=v.y>=limits.lo;below|=v.y<=limits.hi;
     }
@@ -1062,7 +1060,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         }
         auto cut=[&](Polygon poly,bool lower,float inset=0.f){
             return clipBy(std::move(poly),[&](const CutVertex& v){
-                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,p.fittedSlot==0&&v.joint?int(v.joint):b,base);
+                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
                 return (lower?base.y-h.lo:h.hi-base.y)-inset;
             });
         };
@@ -1125,7 +1123,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             Polygon middle=surface;
             for(bool lower:{true,false}){
                 auto binding=clipBy(middle,[&](const CutVertex& v){
-                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,p.fittedSlot==0&&v.joint?int(v.joint):b,base);
+                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
                     return .23f-(lower?base.y-h.lo:h.hi-base.y);
                 });
                 emitSurface(binding,ivory,1);
@@ -1135,7 +1133,9 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         }else if(waistTrim){
             emitSurface(cut(surface,false,.72f),q.color,q.channel);
             auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-21.53f;});
+            size_t firstBelt=out.size();
             emitSurface(belt,leather,1);
+            for(size_t j=firstBelt;j<out.size();++j)out[j].materialPreset=4;
             for(float side:{-1.f,1.f})
                 relief(raised,b,stripe(belt,0,side*1.65f,.105f),p.garmentColor,.045f,0);
         }else if(topTrim){
@@ -1262,13 +1262,21 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 relief(raised,b,diamond(surface,blank::bones[b].pivot.x,11.32f,.55f,.92f),gunmetal,.16f,0);
             }
         }
-        for(size_t j=firstRelief;j<raised.part.triangles.size();++j)raised.part.triangles[j].skinSource=q.skinSource;
+        for(size_t j=firstRelief;j<raised.part.triangles.size();++j){
+            raised.part.triangles[j].skinSource=q.skinSource;
+            if(waistTrim)raised.part.triangles[j].materialPreset=4;
+        }
     }
     if(umbral(p)&&p.fittedSlot==0){
         mountedHeart(raised,out,4,0,28.05f,1.03f,-1);
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
+    if(underwear(p)&&p.fittedSlot==1){
+        // Extend the inset gusset up inside the pelvis, behind the outer shell.
+        raised.quad(33,{-.58f,15.2f,0},{.58f,15.2f,0},
+                       {.85f,19.8f,0},{-.85f,19.8f,0},p.garmentColor);
+    }
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;

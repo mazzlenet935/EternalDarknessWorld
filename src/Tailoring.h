@@ -251,8 +251,17 @@ struct DressForm{
         blank::Pose bind{};
         float lean=std::atan2(rig.wrist.x-rig.shoulder.x,rig.shoulder.y-rig.wrist.y)*57.2957795f;
         float angle=pose==2?0.f:(pose==0?90.f:45.f)-lean;
-        for(int b:{15,21})bind[b].rotation.z=(b==15?-angle:angle)-blank::bones[b].rotation.z;
-        matrices=zora::fittedPose(bind,look);
+        // Clavicle lift moves the wrist more than the blended shoulder.
+        // Correct the final arm axis after skinning, once per static pose.
+        for(int pass=0;pass<3;++pass){
+            for(int b:{15,21})bind[b].rotation.z=(b==15?-angle:angle)-blank::bones[b].rotation.z;
+            matrices=zora::fittedPose(bind,look);
+            if(pose==2)break;
+            Vec axis=blank::sub(point(rig.wrist,17),point(rig.shoulder,15));
+            float error=(pose==0?90.f:45.f)-std::atan2(axis.x,-axis.y)*57.2957795f;
+            if(std::abs(error)<.001f)break;
+            angle+=error;
+        }
     }
     Vec point(Vec p,int joint)const{
         auto q=appearance::surfacePoint(matrices,joint,anatomy::local(joint,p),look);
