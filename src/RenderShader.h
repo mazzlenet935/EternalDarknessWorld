@@ -150,7 +150,8 @@ float3 skyColor(float3 ray){
     return sky;
 }
 static const uint panelFont[20]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,29874u,31118u,25230u,5101u};
-float4 PS(P p):SV_TARGET {
+)"
+R"(float4 PS(P p):SV_TARGET {
   if(p.mat==-20000)return float4(skyColor(normalize(p.c)),1);
   // Metric editor grid. Filter each spacing in screen pixels at grazing angles.
   if(p.mat==-10001){
@@ -266,7 +267,8 @@ float4 PS(P p):SV_TARGET {
       dye=lerp(dye,float3(.88,.94,1),1-smoothstep(-.012,.012,shine));
     }
     color=lerp(p.c,dye,mask)*packTint.xyz;
-  }else if(codeMat==1223){
+)"
+R"(  }else if(codeMat==1223){
     // Head_Skin has peach fills on the lids and ears, separate from
     // the brown ink. Resolve the fills to the same lit skin as the face.
     float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
@@ -391,7 +393,8 @@ float4 PS(P p):SV_TARGET {
       float grain=pixelNoise(floor(q));
       color*=1.0+fade*.085*(grain-.5);
     }
-  }else if(p.mat>989.5&&p.mat<990.5){
+)"
+R"(  }else if(p.mat>989.5&&p.mat<990.5){
     // Continuous material noise in world coordinates, not a repeated block atlas.
     float2 uv=p.world.xz*3.0+p.world.y*float2(.37,.53);
     float2 cell=floor(uv),f=frac(uv);f=f*f*(3.0-2.0*f);
