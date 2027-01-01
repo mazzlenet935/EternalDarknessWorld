@@ -6143,10 +6143,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
 
             }
             if(rules.debug()&&mode==Mode::Playing)gallery::draw(v,world,catalog);
+            auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
             if(debug&&mode==Mode::Playing){
+                const Vec debugForward=procedural::unit(blank::sub(target,eye));
+                const float debugAspect=float(width)/std::max(1u,height);
                 auto wire=[&](voxel::DynamicBox b,Color c){
-                    if(visibleSphere({b.x,b.y+b.h*.5f,b.z},sceneCam.eye,sceneForward,
-                        .5f*std::sqrt(b.w*b.w+b.h*b.h+b.d*b.d),sceneAspect,16.f))planWire(v,b,c);
+                    if(visibleSphere({b.x,b.y+b.h*.5f,b.z},eye,debugForward,
+                        .5f*std::sqrt(b.w*b.w+b.h*b.h+b.d*b.d),debugAspect,16.f))planWire(v,b,c);
                 };
                 for(auto b:terrain.dynamicBoxes)wire(b,{1,.67f,.14f});
                 for(auto& m:terrain.mobs)if(m.hp>0)wire({m.x,m.y,m.z,.6f,1.8f,.6f,0},{1,.29f,.25f});
@@ -6192,7 +6195,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 });
             }
             UINT worldCount=UINT(v.size());
-            auto camera=mode==Mode::Build?buildCamera():gameCamera(world);Vec target=camera.target,eye=camera.eye;
             if(mode==Mode::Tailor)atelier::camera(eye,target);
             if(creating&&eal::studio()){
                 eye=eas::camera.eye;target=blank::add(eye,eas::camera.forward());
