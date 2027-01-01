@@ -964,7 +964,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
     if(&cache==&playerAvatarCache)worn=&sewing;
     if(preview||first)lod=0;
     ++adaptiveFrame.actors;
-    size_t bodyChoice=look.body,hairChoice=look.hair,clothChoice=look.cloth;bool eyesEnabled=look.eyes;
+    size_t bodyChoice=look.body,hairChoice=look.hair,clothChoice=look.cloth;bool eyesEnabled=extra?creator::needsEyes(*extra):look.eyes||lowpoly::femaleBody(bodyChoice);
     float clock=identityClock+clockOffset;
     auto p=w.player;float yaw=w.facing;auto part=[&](float x,float y,float z,Vec s,Color c){box(v,{p.x+x*cosf(yaw)+z*sinf(yaw),p.y+y,p.z-x*sinf(yaw)+z*cosf(yaw)},s,c,yaw);};
     {
@@ -1645,7 +1645,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
         };
         bool injured=showWounds&&woundDesign&&injuries.severity!=std::array<float,3>{};
-        bool nativeEyes=!isolated&&!lowpoly::femaleBody(bodyChoice)&&detail&&!first&&eyesEnabled&&
+        bool nativeEyes=!isolated&&detail&&!first&&eyesEnabled&&!identityLook.face[1]&&
             !identityLook.face[0]&&!layered(true,0)&&identityCatalog&&!identityCatalog->faces[0].empty()&&!identityCatalog->faces[1].empty();
         bool needSurface=detail&&identityCatalog&&(nativeEyes||injured||
             std::any_of(identityLook.face.begin(),identityLook.face.end(),[](size_t n){return n!=0;})||
@@ -1832,17 +1832,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                 }
             }
             if((extra||nativeEyes)&&!first){
+                static const creator::Extras emptyEyes{};
                 const size_t authored=extra?extra->layers.size():0;
                 cache.layers.resize(authored+size_t(nativeEyes));
                 size_t budget=512000;cache.overBudget=false;
                 for(size_t k=0;k<cache.layers.size();++k){
                     auto& stored=cache.layers[k];
-                    auto l=k<authored?extra->layers[k]:creator::Layer{true,0,1};
-                    if(k==authored){
-                        l.iris=1;l.blink=!extra||extra->blink;l.glint=!extra||extra->glint;
-                        l.irisRGB=extra&&extra->eyeRGB>=0?extra->eyeRGB:creator::eyeColors[look.eyeColor];
-                        l.scale=look.morph[appearance::EyeSize];l.eyeDistance=int((look.morph[appearance::EyeSpacing]-1)*14);
-                    }
+                    auto l=k<authored?extra->layers[k]:creator::defaultEye(look,extra?*extra:emptyEyes);
                     bool movingAppendage=!l.face&&(l.slot==6||l.slot==7);
                     bool legModel=!l.face&&l.slot==1&&mpm::alternative(*identityCatalog,l.choice);
                     if(alternateLegs&&!l.face&&!legModel&&(l.slot==1||l.slot==2))continue;
@@ -2721,15 +2717,6 @@ static void importPrimary(){
     for(size_t i=0;i<identity::faceSlots&&m.size()<256;++i)if(identityLook.face[i]){
         m.insert(m.begin(),creator::Layer{true,i,identityLook.face[i]});identityLook.face[i]=0;
     }
-    if(look.eyes&&look.body==0&&identityCatalog&&!identityCatalog->faces[0].empty()&&m.size()<=252&&
-       std::none_of(m.begin(),m.end(),[](auto& l){return l.face&&l.slot==0;})){
-        creator::Layer eye{true,0,1};
-        if(!identityCatalog->faces[1].empty())eye.iris=1;
-        eye.irisRGB=modelExtra.eyeRGB>=0?modelExtra.eyeRGB:creator::eyeColors[look.eyeColor];
-        eye.blink=modelExtra.blink;eye.glint=modelExtra.glint;
-        eye.scale=look.morph[appearance::EyeSize];eye.eyeDistance=int((look.morph[appearance::EyeSpacing]-1)*14);
-        m.push_back(eye);look.eyes=false;
-    }
     // Adopt legacy standalone irises when a matching socket is available.
     for(size_t i=m.size();i-->0;){
         auto pupil=m[i];if(!pupil.face||pupil.slot!=1)continue;
@@ -2742,7 +2729,9 @@ static void importPrimary(){
             m.erase(m.begin()+i);break;
         }
     }
-    creator::separateEyes(m);
+    if(identityCatalog&&!identityCatalog->faces[0].empty()&&!identityCatalog->faces[1].empty())
+        creator::initializeEyes(modelExtra,look);
+    look.eyes=false;
     for(size_t i=0,n=m.size();i<n&&m.size()<256;++i)
         if(m[i].face&&m[i].slot<2&&!m[i].side)splitEyes(i);
     for(size_t i=0;i<identity::partSlots&&m.size()<256;++i)if(identityLook.part[i]){
@@ -4159,7 +4148,7 @@ static void eccMenu(HWND hwnd,int which){
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,hwnd,nullptr);DestroyMenu(menu);
     switch(id){
         case 1:if(gameNotice(hwnd,L"Descartar el borrador y crear otro modelo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)==IDYES){
-            animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};history.clear();switchECC(EC::Skin);resetCamera();}break;
+            animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};importPrimary();history.clear();switchECC(EC::Skin);resetCamera();}break;
         case 2:loadECC(hwnd);break;
         case 3:case 4:finishCreator(hwnd,true,id==4);break;
         case 5:finishCreator(hwnd,false);break;
@@ -4461,7 +4450,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         button(18,605,112,30,"VARIANTE",[](HWND h){finishCreator(h,true,true);});
         button(136,605,112,30,"MODELOS",[](HWND){refreshLibrary();switchECC(EC::Base);dock::layout.show(dock::Inspector);});
         button(18,641,112,30,"ALEATORIO",[](HWND){remember();modelExtra={};identityLook={};appearance::randomize(look,creatorRng);randomIdentity(creatorRng);importPrimary();switchECC(EC::Race);resetCamera();});
-        button(136,641,112,30,"REINICIAR",[](HWND){remember();look={};modelExtra={};identityLook={};resetCamera();switchECC(EC::Race);});
+        button(136,641,112,30,"REINICIAR",[](HWND){remember();look={};modelExtra={};identityLook={};importPrimary();resetCamera();switchECC(EC::Race);});
         fill(20,683,226,1,head);
         button(18,694,230,30,"MENU CLASICO",[](HWND){workshop::toggle();hits.clear();});
         return;
@@ -4562,7 +4551,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     button(21,614,164,26,"CAMBIAR MODELO",[](HWND){refreshLibrary();switchECC(EC::Base);});
     button(21,644,164,26,"VARIANTE",[](HWND hwnd){finishCreator(hwnd,true,true);});
     button(21,674,164,26,"ALEATORIO",[](HWND){remember();modelExtra={};identityLook={};appearance::randomize(look,creatorRng);randomIdentity(creatorRng);importPrimary();switchECC(EC::Skin);});
-    button(21,704,164,26,"REINICIAR",[](HWND){remember();look={};modelExtra={};identityLook={};resetCamera();switchECC(EC::Skin);});
+    button(21,704,164,26,"REINICIAR",[](HWND){remember();look={};modelExtra={};identityLook={};importPrimary();resetCamera();switchECC(EC::Skin);});
         return;
     }
     if(id==dock::Viewport){
@@ -4693,7 +4682,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             if(i<lowpoly::familyCount){
                 pick(89,i%8,lowpoly::bodyLabels[i],[i](HWND hwnd){
                     if(gameNotice(hwnd,L"Cambiar a un modelo base nuevo?",L"ECC",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
-                    animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;history.clear();saveError.clear();resetCamera();
+                    animalPreview=-1;modelPath.clear();look={};identityLook={};modelExtra={};look.body=i;importPrimary();history.clear();saveError.clear();resetCamera();
                 },animalPreview<0&&modelPath.empty()&&size_t(lowpoly::femaleBody(look.body))==i);
             }else if(i<lowpoly::familyCount+2){
                 int animal=int(i-lowpoly::familyCount);
@@ -5134,7 +5123,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     }else if(eyes){
         button(1006,308,340,28,"OJOS BASE",[](HWND){
             if(modelExtra.layers.size()>250||identityCatalog->faces[0].empty())return;
-            remember();creator::Layer base{true,0,1};if(!identityCatalog->faces[1].empty())base.iris=1;
+            remember();auto base=creator::defaultEye(look,modelExtra);
             modelExtra.layers.push_back(base);importPrimary();switchECC(EC::Eyes);
         });
         for(size_t j=appearance::EyeSize;j<=appearance::EyeSpacing;++j)
@@ -5460,7 +5449,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.28 Gaze",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.29 Gaze",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

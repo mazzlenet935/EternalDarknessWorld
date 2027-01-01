@@ -217,7 +217,10 @@ inline void smoothEyeSockets(Mesh& mesh,size_t body){
         float z=-.139f+slope*x*x-.045f*dy;
         p.z+=(z-p.z)*w;
         Vec n=unit({2*slope*p.x,-.045f,-1});
-        t.normals[j]=unit(blank::mix(t.normals[j],n,w));
+        // Smooth the shading beyond the old lid crease without moving the brow.
+        float normalWeight=ramp((x-.014f)/.017f)*ramp(((body==age16?.139f:.125f)-x)/.018f)
+            *ramp((.056f-std::abs(dy))/.012f);
+        t.normals[j]=unit(blank::mix(t.normals[j],n,normalWeight));
     }
 }
 struct Catalog {

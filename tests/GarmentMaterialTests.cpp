@@ -368,6 +368,17 @@ int main(int argc,char** argv){
     for(int i=0;i<100;++i){now+=1.f/60.f;hood.step(now,{},0,0,true);reached|=hood.handWeight()>.5f;}
     if(!reached||hood.down||hood.restoring||hood.angle>.02f)return 48;
     if(construction::resistance(3).cut<=construction::resistance(8).cut||construction::Waist{true}.mobility(19.3f)>=construction::Waist{false}.mobility(19.3f))return 49;
+    creator::Snapshot blankFace,reloadedFace;
+    blankFace.look.body=1;
+    creator::initializeEyes(blankFace.extra,blankFace.look);
+    creator::initializeEyes(blankFace.extra,blankFace.look);
+    if(blankFace.extra.layers.size()!=2||!blankFace.extra.layers[0].iris||
+       blankFace.extra.layers[0].eyePart!=1||blankFace.extra.layers[1].eyePart!=2)return 94;
+    blankFace.extra.layers.clear();
+    std::stringstream removedEyes;
+    if(!creator::writeModel(removedEyes,blankFace)||!creator::readModel(removedEyes,reloadedFace,bank))return 95;
+    creator::initializeEyes(reloadedFace.extra,reloadedFace.look);
+    if(!reloadedFace.extra.layers.empty())return 96;
     creator::Snapshot portrait,copy;
     creator::Layer eye{true,0,1};eye.side=-1;eye.iris=1;
     auto pupil=creator::poseOf(eye,true);pupil.x=.013f;pupil.scale=.85f;
