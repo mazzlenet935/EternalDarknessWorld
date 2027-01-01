@@ -23,10 +23,17 @@ $files += $exe
 $closed = @()
 function Restart-Clients {
     if (!$closed.Count) { return }
-    $shell = New-Object -ComObject Shell.Application
+    # Only the interactive client should outlive the build. Leave the
+    # runner environment and cleanup of all build tools unchanged.
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $client
+    $start.WorkingDirectory = $Destination
+    $start.UseShellExecute = $false
+    $start.EnvironmentVariables.Remove('RUNNER_TRACKING_ID')
     foreach ($instance in $closed) {
-        $shell.ShellExecute($client, '', $Destination, 'open', 1)
-        Write-Host "Requested EDW restart for closed process $instance."
+        $launched = [Diagnostics.Process]::Start($start)
+        Write-Host "Restarted EDW process $instance as $($launched.Id)."
+        $launched.Dispose()
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -93,12 +100,20 @@ try {
     }
     foreach ($game in $active) {
         if ($game.HasExited) { continue }
+        # Get-Process attaches to an existing process. Keep its native handle
+        # open before WM_CLOSE so .NET can query the exit status after teardown.
+        $handle = $game.get_Handle()
+        if ($handle -eq [IntPtr]::Zero) { throw 'Cannot monitor EDW shutdown.' }
         Write-Host "Waiting for EDW process $($game.Id) to save and exit normally."
         if (!$game.CloseMainWindow() -or !$game.WaitForExit(120000)) {
             throw 'EDW did not finish saving and closing. Update cancelled without forcing exit.'
         }
         $closed += $game.Id
-        if ($game.ExitCode -ne 0) { throw "EDW exit code $($game.ExitCode). Update cancelled." }
+        $code = $game.get_ExitCode()
+        if ($null -eq $code) { throw 'Cannot verify EDW exit code. Update cancelled.' }
+        Write-Host "EDW process $($game.Id) exited with code $code."
+        if ($code -ne 0) { throw "EDW exit code $code. Update cancelled." }
+        $game.Dispose()
     }
     foreach ($name in $pending) {
         $target = Join-Path $Destination $name
