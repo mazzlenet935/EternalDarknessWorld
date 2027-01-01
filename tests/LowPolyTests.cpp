@@ -8,7 +8,9 @@ int main(int argc,char** argv){
     edw::lowpoly::Catalog c(argv[1]);
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==11500,"male source triangle count");
     for(size_t id=1;id<c.bodies.size();++id){
-        auto& mesh=c.bodies[id];
+        // Verify the asset before removing the raised eye shells.
+        const auto mesh=edw::lowpoly::load(std::filesystem::path(argv[1])/
+            (std::string(edw::lowpoly::bodyFiles[id])+".bin"));
         check(mesh.size()==10680,"age variant triangle count");
         std::array<int,4> parts{};
         for(auto& t:mesh){
@@ -17,6 +19,18 @@ int main(int argc,char** argv){
         }
         check(parts[1]==3824&&parts[2]+parts[3]==6856,"head and body");
         check((parts[3]>0)==(id==edw::lowpoly::age16),"age variant base outfit");
+
+        // The two alternate heads also contain separate upper lid meshes.
+        const size_t removed=id==edw::lowpoly::age25?272u:764u;
+        const auto& prepared=c.bodies[id];
+        check(prepared.size()+removed==mesh.size(),"prepared eye shell count");
+        std::array<int,4> regions{};
+        for(const auto& t:prepared){
+            ++regions.at(t.region);
+            for(auto joint:t.joints)check(joint>0&&joint<edw::blank::boneCount,"prepared bone");
+        }
+        check(regions[1]+int(removed)==parts[1]&&regions[2]==parts[2]&&regions[3]==parts[3],
+              "eye smoothing changed non-head geometry");
     }
     for(size_t i=0;i<c.bodies.size();++i){
         auto area=[](const edw::lowpoly::Mesh& m){
