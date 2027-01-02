@@ -5,6 +5,8 @@ using namespace edw;
 int main(int argc,char** argv){
     if(argc!=2)return 1;
     adaptive::Stats totals;
+    lowpoly::Catalog models(argv[1]);
+    size_t bodyId=0;
     for(auto sex:{"male","female","female16","female35"}){
         auto body=lowpoly::load(std::filesystem::path(argv[1])/(std::string(sex)+".bin"));
         if(std::string(sex)=="male")anatomy::prepare(body,false,true);
@@ -15,6 +17,43 @@ int main(int argc,char** argv){
         auto shirtMesh=original::fit(shirt,body);
         auto pantsMesh=original::fit(trousers,body);
         adaptive::Coverage coverage;
+        // Use the same clipped source as the live ECC viewport for seam tests.
+        const auto& sections=models.sections[bodyId++];
+        for(int style=30;style<=38;++style){
+            auto inner=original::fitted("INTERIOR - TEST",1,style,original::plum);
+            coverage.update(sections,{{&inner,1,size_t(style)}});
+            auto shell=original::fit(inner,sections);
+            std::vector<bool> emitted(sections.size());
+            for(auto& face:shell)if(face.skinSource<sections.size())emitted[face.skinSource]=true;
+            size_t culled=0,border=0;
+            float seam=original::inseamHeight(sections);
+            for(size_t i=0;i<sections.size();++i){
+                if(!coverage.skin[i]){border+=emitted[i];continue;}
+                if(!emitted[i])return 41;
+                ++culled;
+                for(auto pt:sections[i].points){
+                    auto q=anatomy::rest(sections[i].bone,pt);
+                    auto h=original::pattern(inner,sections[i].bone,q,seam);
+                    if(q.y<h.lo||q.y>h.hi)return 43;
+                }
+            }
+            if(!culled||!border)return 44;
+        }
+        for(const auto* top:{&shirt,&armor}){
+            bool shoulder[2]{};
+            for(auto& t:original::fit(*top,sections))for(auto pt:t.points){
+                auto p=anatomy::rest(t.bone,pt);
+                if(std::abs(p.x)>1.65f&&p.y>29.65f)shoulder[p.x<0]=true;
+            }
+            if(!shoulder[0]||!shoulder[1])return 42;
+        }
+        adaptive::AdjustedMask moved;
+        adaptive::AdjustedMask::Entry entry{&shirt,0,{0,.001f,0,0,0,0,1}};
+        if(!moved.update(sections,{entry})||moved.update(sections,{entry}))return 45;
+        if(std::count(moved.skin.begin(),moved.skin.end(),1)==0)return 46;
+        entry.edit[1]=1;
+        if(!moved.update(sections,{entry})||std::count(moved.skin.begin(),moved.skin.end(),1))return 47;
+        if(!moved.update(sections,{})||!moved.skin.empty())return 48;
         std::vector<adaptive::Equipped> items{{&shirt,0,0,0,false,false},{&armor,0,1,0,true,false},{&trousers,1,2,0,false,false},{&boots,2,3,0,true,false}};
         if(!coverage.update(body,items)||coverage.update(body,items))return 2;
         adaptive::Plan<identity::Triangle> plan;

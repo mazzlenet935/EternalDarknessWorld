@@ -73,7 +73,7 @@ static_assert(std::size(shapes)==lowpoly::bodyCount);
 }
 namespace edw::lowpoly {
 // Bind-space panels. The letter is shared by EAS, tailoring and mannequin labels.
-inline constexpr int panelBones[]={10,7,4,33,15,16,17,21,22,23,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70};
+inline constexpr int panelBones[]={10,7,4,33,15,16,17,21,22,23,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79};
 inline constexpr const char* panelNames[]={"CRANEO","CUELLO","TORSO","CADERA","BRAZO IZQ","ANTEBRAZO IZQ","PALMA IZQ","BRAZO DER","ANTEBRAZO DER","PALMA DER","MUSLO IZQ","PANTORRILLA IZQ","PIE IZQ","MUSLO DER","PANTORRILLA DER","PIE DER","HOMBRO IZQ","HOMBRO DER","PULGAR IZQ","PULGAR DER",
     "CODO IZQ","CODO DER",
     "RODILLA IZQ","RODILLA DER",
@@ -81,12 +81,14 @@ inline constexpr const char* panelNames[]={"CRANEO","CUELLO","TORSO","CADERA","B
     "GLUTEO IZQ","GLUTEO DER",
     "MUNECA IZQ","MUNECA DER",
     "TOBILLO IZQ","TOBILLO DER",
-    "DEDOS PIE IZQ","DEDOS PIE DER",
+    "D. GORDO IZQ","D. GORDO DER",
     "INDICE IZQ","INDICE DER",
     "MEDIO IZQ","MEDIO DER",
     "ANULAR IZQ","ANULAR DER",
     "MENIQUE IZQ","MENIQUE DER",
-    "ORBITA IZQ","ORBITA DER","CARA"};
+    "ORBITA IZQ","ORBITA DER","CARA","C. CABELLUDO",
+    "PIE 2 IZQ","PIE 2 DER","PIE 3 IZQ","PIE 3 DER",
+    "PIE 4 IZQ","PIE 4 DER","PIE 5 IZQ","PIE 5 DER"};
 static_assert(std::size(panelNames)==std::size(panelBones));
 inline int panelIndex(int b){
     for(int i=0;i<int(std::size(panelBones));++i)if(panelBones[i]==b)return i;
@@ -100,8 +102,8 @@ inline constexpr float waistY=23.12f;
 inline constexpr float crotchY[]={18.09f,19.99f,18.38f,20.82f};
 inline float legLine(Vec p,size_t id){
     float x=std::abs(p.x);
-    float front=crotchY[id]-.24f+(waistY-crotchY[id]-.08f)*anatomy::ease((x-.25f)/2.86f);
-    float rear=crotchY[id]-.48f+.65f*anatomy::ease((x-1.55f)/1.85f);
+    float front=crotchY[id]-.14f+(waistY-crotchY[id]+.10f)*anatomy::ease((x-.11f)/2.64f);
+    float rear=crotchY[id]-.61f+.64f*anatomy::ease(std::abs(x-1.38f)/1.94f);
     return front+(rear-front)*anatomy::ease((p.z+.7f)/1.4f);
 }
 inline float chestLine(Vec p,size_t id){
@@ -109,8 +111,50 @@ inline float chestLine(Vec p,size_t id){
     float y=(p.y-(appearance::shapes[id].shoulder.y-1.06f))/1.46f;
     return std::max(std::sqrt(x*x+y*y)-1.f,p.z+.56f);
 }
-inline float toeLine(size_t id){return id==0?-3.1f:-2.02f;}
-inline float fingerLine(size_t id){return id==0?16.55f:16.2f;}
+// Digit valleys measured on each prepared bind mesh, from medial to lateral.
+struct Digits{float knuckle,thumb,web[3],ball,toes[6];};
+inline constexpr Digits digits[]={
+    {16.36f,-1.05f,{-.68f,-.10f,.41f},-3.19f,{1.1f,1.66f,1.98f,2.26f,2.51f,2.84f}},
+    {16.18f,-.84f,{-.33f,.11f,.52f},-2.20f,{.75f,1.28f,1.495f,1.695f,1.885f,2.14f}},
+    {16.18f,-.82f,{-.32f,.12f,.51f},-2.08f,{.88f,1.46f,1.695f,1.91f,2.12f,2.37f}},
+    {16.42f,-.96f,{-.44f,-.01f,.405f},-2.29f,{.62f,1.19f,1.425f,1.64f,1.85f,2.14f}}
+};
+inline float toeLine(size_t id){return digits[id].ball;}
+inline float fingerLine(size_t id){return digits[id].knuckle;}
+inline float thumbEdge(Vec p,size_t id){
+    return p.z-digits[id].thumb+(id==0?.20f:.14f)*(16.6f-p.y);
+}
+inline int handDigit(Vec p,size_t id){
+    if(thumbEdge(p,id)<0&&p.y>(id?15.55f:16.26f))return 0;
+    if(p.y>=fingerLine(id))return -1;
+    auto& w=digits[id].web;
+    return 1+(p.z>w[0])+(p.z>w[1])+(p.z>w[2]);
+}
+// Rounded caps follow the outside of each hinge, narrowing on its fold.
+inline float hingeHalf(Vec p,Vec center,int kind){
+    float dz=std::clamp(p.z-center.z,-1.f,1.f);
+    float x=std::abs(p.x)-center.x;
+    if(kind==0)return .46f+.19f*dz-.08f*std::min(1.f,x*x);
+    if(kind==1)return .68f-.22f*dz-.10f*std::min(1.f,x*x);
+    return .33f+.16f*std::min(1.f,x*x)+.08f*dz;
+}
+inline float neckBase(Vec p,size_t id){
+    float x=std::abs(p.x);
+    return collars[id].neck+.14f+.64f*anatomy::ease((x-.58f)/.68f);
+}
+inline float jaw(Vec p,size_t id){
+    constexpr float nape[]={32.22f,32.65f,31.95f,32.96f};
+    float front=anatomy::ease((-p.z-.24f)/1.05f);
+    return nape[id]-(id==0?1.28f:1.04f)*front-.44f*anatomy::ease((std::abs(p.x)-.65f)/.75f);
+}
+inline float hairline(Vec p,size_t id){
+    float temple=anatomy::ease((std::abs(p.x)-1.05f)/1.34f);
+    float back=anatomy::ease((p.z+1.36f)/2.08f);
+    return (id==2?35.31f:35.65f)-1.12f*temple-1.32f*back;
+}
+inline float cheek(Vec p){
+    return p.z+.13f+.48f*anatomy::ease((std::abs(p.x)-1.68f)/.82f);
+}
 inline float eyeLine(Vec p,size_t id){
     float x=(std::abs(p.x)-(id==2?1.16f:1.04f))/.82f;
     float y=(p.y-(id==2?33.31f:id==3?33.92f:33.79f))/.61f;
@@ -120,35 +164,40 @@ inline float eyeLine(Vec p,size_t id){
 inline int panelKey(int b,Vec p,size_t id){
     const auto& r=appearance::shapes[id];auto h=collars[id];
     int side=p.x<0;
-    if(p.y>=h.skull){
+    if(p.y>=jaw(p,id)){
         if(eyeLine(p,id)<0)return 68+side;
-        return p.z<-.55f&&p.y<h.skull+3.95f?70:10;
+        if(p.y>=hairline(p,id))return 71;
+        return cheek(p)<0?70:10;
     }
-    if(p.y>=h.neck)return 7;
+    if(p.y>=neckBase(p,id))return 7;
     bool arm=p.y>=25?std::abs(p.x)>h.socket:b>=15&&b<=25;
     if(arm){
         if(p.y>=r.shoulder.y-1.05f)return 42+side;
-        if(p.y>r.elbow.y+.45f)return 15+6*side;
-        if(p.y>=r.elbow.y-.45f)return 46+side;
+        if(p.y>r.elbow.y+hingeHalf(p,r.elbow,0))return 15+6*side;
+        if(p.y>=r.elbow.y-hingeHalf(p,r.elbow,0))return 46+side;
         if(p.y>r.wrist.y+.32f)return 16+6*side;
         if(p.y>=r.wrist.y-.32f)return 54+side;
-        if(p.z<-.63f&&p.y>15.55f)return 44+side;
-        if(p.y<fingerLine(id))return 60+side+2*(int(p.z>-.33f)+int(p.z>.04f)+int(p.z>.4f));
+        int digit=handDigit(p,id);
+        if(digit==0)return 44+side;
+        if(digit>0)return 58+2*digit+side;
         return 17+6*side;
     }
     if(p.y>=waistY)return chestLine(p,id)<0?50+side:4;
     if(p.y>=legLine(p,id))return p.z>.05f?52+side:33;
-    if(p.y>r.knee.y+.62f)return 36+3*side;
-    if(p.y>=r.knee.y-.62f)return 48+side;
-    if(p.y>r.ankle.y+.36f)return 37+3*side;
-    if(p.y>=r.ankle.y-.36f)return 56+side;
-    return p.z<toeLine(id)?58+side:38+3*side;
+    if(p.y>r.knee.y+hingeHalf(p,r.knee,1))return 36+3*side;
+    if(p.y>=r.knee.y-hingeHalf(p,r.knee,1))return 48+side;
+    if(p.y>r.ankle.y+hingeHalf(p,r.ankle,2))return 37+3*side;
+    if(p.y>=r.ankle.y-hingeHalf(p,r.ankle,2))return 56+side;
+    if(p.z>=toeLine(id))return 38+3*side;
+    int toe=0;
+    while(toe<4&&std::abs(p.x)>digits[id].toes[toe+1])++toe;
+    return (toe?70+2*toe:58)+side;
 }
 inline Vec panelCoords(Vec p,int b,size_t id,Vec* pivot=nullptr){
     const auto& r=appearance::shapes[id];auto h=collars[id];
     Vec high{0,h.neck,0},low{0,20,0};float width=h.socket;
-    if(b==10){high.y=37.55f;low.y=h.skull;width=h.width;}
-    if(b==7){low.y=h.neck;high.y=h.skull;width=.95f;}
+    if(b==10)width=h.width;
+    if(b==7){low.y=neckBase(p,id);high.y=jaw(p,id);width=.95f;}
     if(b==33){low.y=18;high.y=20;width=3;}
     if(b==15||b==21){high=r.shoulder;high.y=h.neck;low=r.elbow;width=.82f;}
     if(b==16||b==22){high=r.elbow;low=r.wrist;width=.65f;}
@@ -161,27 +210,37 @@ inline Vec panelCoords(Vec p,int b,size_t id,Vec* pivot=nullptr){
     if(b==44||b==45){high=low=r.wrist;low.y=15.55f;high.z=low.z=-.99f;width=.36f;}
     if(b==4)low.y=waistY;
     if(b==33){low.y=legLine(p,id);high.y=waistY;}
-    if(b==36||b==39){high.y=legLine(p,id);low.y+=.62f;}
-    if(b==37||b==40){high.y-=.62f;low.y+=.36f;}
-    if(b==15||b==21)low.y+=.45f;
-    if(b==16||b==22){high.y-=.45f;low.y+=.32f;}
+    if(b==36||b==39){high.y=legLine(p,id);low.y+=hingeHalf(p,r.knee,1);}
+    if(b==37||b==40){high.y-=hingeHalf(p,r.knee,1);low.y+=hingeHalf(p,r.ankle,2);}
+    if(b==15||b==21)low.y+=hingeHalf(p,r.elbow,0);
+    if(b==16||b==22){high.y-=hingeHalf(p,r.elbow,0);low.y+=.32f;}
     if(b==17||b==23){high.y-=.32f;low.y=fingerLine(id);}
     auto joint=[&](Vec center,float radius,float w){
         high=low=center;high.y+=radius;low.y-=radius;width=w;
     };
-    if(b==46||b==47)joint(r.elbow,.45f,.75f);
-    if(b==48||b==49)joint(r.knee,.62f,1.15f);
+    if(b==46||b==47)joint(r.elbow,hingeHalf(p,r.elbow,0),.75f);
+    if(b==48||b==49)joint(r.knee,hingeHalf(p,r.knee,1),1.15f);
     if(b==50||b==51)joint({h.socket*.48f,r.shoulder.y-1.06f,-1.6f},1.46f,1.1f);
     if(b==52||b==53){high=low=r.hip;high.y=waistY;low.y=legLine(p,id);width=1.6f;high.z=low.z=1;}
     if(b==54||b==55)joint(r.wrist,.32f,.53f);
-    if(b==56||b==57)joint(r.ankle,.36f,.72f);
-    if(b==58||b==59)joint({r.ankle.x,.6f,toeLine(id)-.45f},.6f,.9f);
-    if(b>=60&&b<=67)joint({r.wrist.x,fingerLine(id)-.95f,-.52f+.37f*((b-60)/2)},.95f,.3f);
+    if(b==56||b==57)joint(r.ankle,hingeHalf(p,r.ankle,2),.72f);
+    if(b==58||b==59||b>=72){
+        int j=b>=72?(b-70)/2:0;
+        auto& xs=digits[id].toes;
+        joint({(xs[j]+xs[j+1])*.5f,.55f,toeLine(id)-.32f},.55f,(xs[j+1]-xs[j])*.5f);
+    }
+    if(b==71)joint({0,35.88f,0},1.85f,h.width);
+    if(b==10)joint({0,33.08f,1},1.2f,h.width);
+    if(b>=60&&b<=67){
+        int j=(b-60)/2;auto& w=digits[id].web;
+        float z=j==0?w[0]-.2f:j==3?w[2]+.16f:(w[j-1]+w[j])*.5f;
+        joint({r.wrist.x,fingerLine(id)-.85f,z},.85f,.25f);
+    }
     if(b==68||b==69)joint({1.04f,id==2?33.31f:33.79f,-1.8f},.61f,.82f);
     if(b==70)joint({0,h.skull+1.975f,-1.4f},1.975f,h.width);
     float y=(p.y-low.y)/(high.y-low.y);
     auto mid=blank::mix(low,high,std::clamp(y,0.f,1.f));
-    if((b>=21&&b<=23)||(b>=39&&b<=41)||(b>=42&&b%2))mid.x=-mid.x;
+    if((b>=21&&b<=23)||(b>=39&&b<=41)||(b>=42&&b!=71&&b%2))mid.x=-mid.x;
     if(pivot){
         *pivot=blank::mix(low,high,.5f);
         pivot->x=std::copysign(std::abs(pivot->x),mid.x);
@@ -189,7 +248,7 @@ inline Vec panelCoords(Vec p,int b,size_t id,Vec* pivot=nullptr){
     return {(p.x-mid.x)/width,y,p.z-mid.z};
 }
 inline std::string panelLabel(int i){
-    return std::string(i>=26?"A":"")+char('A'+i%26);
+    return (i>=26?std::string(1,char(64+i/26)):std::string{})+char('A'+i%26);
 }
 inline std::string panelId(int b,Vec q){
     int i=panelIndex(b);if(i<0)return {};
@@ -239,6 +298,16 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
             auto coord=[&](const Corner& c){if(lateral==3)return c.p.y-legLine(c.p,id);
                 if(lateral==4)return chestLine(c.p,id);
                 if(lateral==5)return eyeLine(c.p,id);
+                if(lateral==6)return c.p.y-jaw(c.p,id);
+                if(lateral==7)return c.p.y-neckBase(c.p,id);
+                if(lateral==8)return c.p.y-hairline(c.p,id);
+                if(lateral==9)return cheek(c.p);
+                if(lateral==10)return thumbEdge(c.p,id);
+                if(lateral>=11){
+                    int k=(lateral-11)/2;
+                    Vec center=k==0?rig.elbow:k==1?rig.knee:rig.ankle;
+                    return c.p.y-center.y+(lateral%2?1.f:-1.f)*hingeHalf(c.p,center,k);
+                }
                 return lateral==2?c.p.z:lateral?c.p.x:c.p.y;};
             bool lo=false,hi=false;
             for(int j=0;j<n;++j){lo|=coord(ring[j])<plane;hi|=coord(ring[j])>plane;}
@@ -268,14 +337,38 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
         auto band=[&](Ring& ring,int n){
             float y=0;for(int j=0;j<n;++j)y+=ring[j].p.y;
             float mid=y/n;
-            if(mid<rig.wrist.y&&t.bone>=15&&t.bone<=25){
-                if(mid>=15.55f&&!split(ring,n,-.63f,2,emit)){emit(ring,n);return;}
-                if(mid<fingerLine(id))for(float z:{-.33f,.04f,.4f})if(!split(ring,n,z,2,emit))break;
-            }else if(mid<rig.ankle.y-.36f)split(ring,n,toeLine(id),2,emit);
+            bool arm=t.bone>=15&&t.bone<=25;
+            int hinge=arm&&std::abs(mid-rig.elbow.y)<1.25f?11:
+                !arm&&std::abs(mid-rig.knee.y)<1.3f?13:
+                !arm&&std::abs(mid-rig.ankle.y)<.9f?15:0;
+            if(hinge){
+                if(split(ring,n,0,hinge,emit))split(ring,n,0,hinge+1,emit);
+                emit(ring,n);return;
+            }
+            if(mid<rig.wrist.y&&arm){
+                if(mid>=(id?15.55f:16.26f)&&!split(ring,n,0,10,emit)){emit(ring,n);return;}
+                if(mid<fingerLine(id))for(float z:digits[id].web)if(!split(ring,n,z,2,emit))break;
+            }else if(mid<rig.ankle.y-.36f){
+                auto toes=[&](Ring& part,int count){
+                    bool left=part[0].p.x>0;
+                    for(int j=1;j<=4;++j){
+                        float x=digits[id].toes[left?j:5-j];
+                        if(!split(part,count,left?x:-x,1,emit))break;
+                    }
+                    emit(part,count);
+                };
+                bool instep=split(ring,n,toeLine(id),2,toes);
+                if(!instep){toes(ring,n);return;}
+            }
             else if(mid>=17&&mid<waistY){
                 auto pelvis=[&](Ring& part,int count){
-                    if(split(part,count,0,3,emit))split(part,count,.05f,2,emit);
-                    emit(part,count);
+                    // A curved boundary can intersect a clipped quad more than
+                    // twice. Work on convex triangles to avoid folded fans.
+                    for(int k=2;k<count;++k){
+                        Ring tri{part[0],part[k-1],part[k]};int size=3;
+                        if(split(tri,size,0,3,emit))split(tri,size,.05f,2,emit);
+                        emit(tri,size);
+                    }
                 };
                 split(ring,n,0,1,pelvis);pelvis(ring,n);return;
             }else if(mid>=25&&mid<h.neck){
@@ -287,8 +380,12 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                     if(split(ring,n,h.socket,1,chest)){emit(ring,n);return;}
                     chest(ring,n);return;
                 }
-            }else if(mid>=h.skull&&mid<h.skull+3.95f){
-                split(ring,n,0,5,emit);split(ring,n,-.55f,2,emit);
+            }else if(mid>=h.neck){
+                if(!split(ring,n,0,7,emit)||!split(ring,n,0,6,emit)){emit(ring,n);return;}
+                auto lowerHead=[&](Ring& part,int count){
+                    split(part,count,0,5,emit);split(part,count,0,9,emit);emit(part,count);
+                };
+                if(!split(ring,n,0,8,lowerHead)){lowerHead(ring,n);return;}
             }
             emit(ring,n);
         };

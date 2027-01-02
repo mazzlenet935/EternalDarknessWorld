@@ -565,19 +565,23 @@ inline std::pair<float,float> innerEdges(int style,Vec c,float seam){
 struct HemRange {float lo=-100,hi=100;};
 inline HemRange pattern(const Part& p,int b,Vec v,float seam=20.f){
     // Clip the whole panel in bind space. Skinning weights only control motion.
+    // Round the neckline near the centerline and carry sleeves across the
+    // shoulder cap. Only the sports band has a strapless upper edge.
+    float collar=30.03f+1.32f*anatomy::ease((std::abs(v.x)-.32f)/1.32f);
+    if(identity::armor(p))collar+=.28f;
     if(!p.fittedSlot&&(flower(p)||underwear(p)||p.style==1)){
         bool arm=b==15||b==21;
         float hem=flower(p)?23.2f:underwear(p)&&p.style==31?24.f:lowpoly::waistY;
         float cuff=flower(p)?27.25f:26.85f;
-        return {arm?cuff:hem,flower(p)?29.14f:underwear(p)&&p.style==31?28.4f:30.f};
+        return {arm?cuff:hem,underwear(p)&&p.style==31?28.4f:collar};
     }
     if(underwear(p)){
-        if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{lowpoly::waistY,30};
+        if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{lowpoly::waistY,collar};
         if(p.style==30||p.style>=33){auto [lo,hi]=innerEdges(p.style,v,seam);return {lo,hi};}
         return {p.style==31?16.35f:13.05f,23.36f};
     }
-    if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
-    if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:lowpoly::waistY,30.f};
+    
+    if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:lowpoly::waistY,collar};
     if(p.fittedSlot==10){
         if(p.style==0)return flower(p)?HemRange{22.9f,26.7f}:HemRange{25.9f,100};
         if(p.style==1)return {flower(p)?17.84f:18.2f,23.1f};
@@ -602,10 +606,6 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false,f
     switch(p.fittedSlot){
     case 0:
         if(b!=4&&b!=33&&b!=7&&!(arm||(!flower(p)&&!underwear(p)&&p.style==2&&fore)))return false;
-        if(arm&&(flower(p)||underwear(p)||p.style==1)){
-            // Include the socket up to the armhole, not the full upper arm.
-            if(!partial)return false;
-        }
         break;
     case 1:
         if(underwear(p)){if(b!=33&&b!=4&&!thigh)return false;}
@@ -1117,7 +1117,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
                 if(lowpoly::dot(normal,normal)>1.e-20f)out.push_back(f);
             }
         };
-        bool topTrim=!lunar&&!armored&&!underwear(p)&&p.fittedSlot==0&&b==4&&!p.name.starts_with("VIGILIA - ")&&!p.name.starts_with("UMBRIO - ");
+        bool topTrim=!lunar&&!armored&&!underwear(p)&&p.fittedSlot==0&&(b==4||b==7)&&!p.name.starts_with("VIGILIA - ")&&!p.name.starts_with("UMBRIO - ");
         bool waistTrim=p.fittedSlot==1&&!forged&&!crimson(p)&&!underwear(p);
         if(!flower(p)&&!crimson(p)&&!forged&&(p.fittedSlot==10||p.fittedSlot==14)){
             if(p.fittedSlot==14||std::abs(y-(p.style==0?27.4f:20.5f))>.7f){q.color=wine;q.channel=1;}

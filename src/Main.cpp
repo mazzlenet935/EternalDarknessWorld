@@ -924,6 +924,7 @@ struct AvatarCache{
 
  procedural::ContactFilter feetContact;
  adaptive::Coverage coverage;
+ adaptive::AdjustedMask adjusted;
  adaptive::Plan<lowpoly::Triangle> skinPlan,hairPlan,clothPlan;
  std::array<adaptive::Plan<identity::Triangle>,identity::partSlots> partPlans;
  std::array<cloth::Patch,identity::partSlots> clothPatches;
@@ -1227,7 +1228,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         helpers.solve(matrices,look,extra?extra->muscle:0);
         zora::Grip grip;
         if(!preview&&(detail||first)&&(w.leftAttack.active()||w.rightAttack.active()))
-            grip.build(w.leftAttack.weight(),w.rightAttack.weight());
+            grip.build(w.leftAttack.weight(),w.rightAttack.weight(),bodyChoice);
         auto deformPart=[&](int bone,Vec point,bool hair,bool torso,bool rigid=false){
             if(extra&&!extra->zones.empty()){
                 Vec bind=anatomy::rest(bone,point);
@@ -1238,7 +1239,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             }
             if(torso&&!hair&&!rigid)point=helpers.apply(bone,point);
             if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
-            if(!rigid&&(bone==17||bone==23))point=grip.bend(bone,point);
+            if(!rigid&&(bone==17||bone==23))point=grip.bend(bone,point,bodyChoice);
             if(torso&&bodyChoice!=lowpoly::age16)point=dynamics.glutes(point,bone,extra?extra->glutes:0,rigid||glutesLocked?0.f:1.f,bodyChoice);
             if(torso&&bone==4&&bodyChoice!=lowpoly::age16)point=dynamics.chest(point,extra?extra->chest:0,lowpoly::femaleBody(bodyChoice),
                 extra?extra->chestType:0,extra?extra->chestGap:0,rigid||chestLocked?0.f:1.f,bodyChoice);
@@ -1313,11 +1314,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         const size_t viewKey=(first?1u:0u)|(alternateLegs?2u:0u)|(size_t(extra?extra->legs:0)<<2)|(identityLook.nose!=1.f?16u:0u);
         using Equipped=adaptive::Equipped;
         std::vector<Equipped> equipped;
+        std::vector<adaptive::AdjustedMask::Entry> adjusted;
         if(identityCatalog){
             for(size_t i=0;i<identity::partSlots;++i)if(identityLook.part[i])
                 equipped.push_back({&identityCatalog->parts[i][identityLook.part[i]-1],i,i,0,false,false});
             if(extra&&!first)for(size_t k=0;k<extra->layers.size();++k){const auto& l=extra->layers[k];
-                if(l.face||l.anchor||l.x||l.y||l.z||l.rx||l.ry||l.angle||l.scale!=1)continue;
+                if(l.face||l.anchor)continue;
+                if(l.x||l.y||l.z||l.rx||l.ry||l.angle||l.scale!=1){
+                    const auto& item=identityCatalog->parts[l.slot][l.choice-1];
+                    if(adaptive::fittedLayer(item,l))adjusted.push_back({&item,l.side,{l.x,l.y,l.z,l.rx,l.ry,l.angle,l.scale}});
+                    continue;
+                }
                 equipped.push_back({&identityCatalog->parts[l.slot][l.choice-1],l.slot,identity::partSlots+k,l.mirror?-l.side:l.side,false,l.mirror});
             }
         }
@@ -1350,6 +1357,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             return false;
         };
         for(auto& e:equipped)e.under=underlayer(*e.part,e.slot);
+        if(cache.adjusted.update(body,std::move(adjusted)))cache.skinPlan.invalidate();
         if(cache.coverage.update(body,equipped)){
             cache.occluders.clear();
             for(auto& e:equipped)if(!e.side&&!e.mirrored&&adaptive::staticRigid(*e.part,e.slot)){
@@ -1845,7 +1853,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             auto& plan=&mesh==&body?cache.skinPlan:hair?cache.hairPlan:cache.clothPlan;
             bool skinMesh=&mesh==&body;
             bool rebuild=plan.update(mesh,cache.geometryEpoch,viewKey,lod,false,[&](size_t index,const lowpoly::Triangle& t){
-                return (first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone)||(skinMesh&&(cache.coverage.skin[index]||skinVolumeHidden(t)));
+                return (first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone)||(skinMesh&&(cache.coverage.skin[index]||(!cache.adjusted.skin.empty()&&cache.adjusted.skin[index])||skinVolumeHidden(t)));
             },skinMesh);
             recordPlan(plan,rebuild);
             auto& posedCache=plan.beginPose();
@@ -1853,7 +1861,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
             if(originalFace&&skinMesh&&t.feature==portrait::Iris)continue;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
-            bool needZone=direct.collecting||(originalFace&&t.region==1)||(extra&&(extra->hiddenZones||!extra->zones.empty()));
+            bool needZone=direct.collecting||(originalFace&&t.region==1)||(extra&&(extra->hiddenZones||extra->hiddenDigits||!extra->zones.empty()));
             size_t zone=skinMesh?(needZone?gizmo::target(t,bodyChoice,originalFace,style):gizmo::none):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
             if(extra&&gizmo::hidden(*extra,zone)&&zone!=gizmo::WhiteZone)continue;
             if((first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone))continue;
@@ -2174,6 +2182,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                 // Keep the authored mesh in the cache. Apply secondary
                                 // motion before the user's transform on every draw.
                                 stored.edit=secondary::attachmentEdit({l.rx,l.ry,-l.angle},l.scale,{l.x,l.y,-l.z},l.mirror);
+                            }else if(adaptive::fittedLayer(part,l)){
+                                stored.edit=adaptive::garmentEdit(l);
                             }else for(auto& t:stored.mesh){
                                 original::editTriangle(t,{l.x,l.y,-l.z},{l.rx,l.ry,-l.angle},l.scale);
                             }
@@ -2303,6 +2313,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     const auto& layerPart=identityCatalog->parts[l.slot][l.choice-1];
                     const size_t owner=identity::partSlots+k;
                     bool standard=!l.anchor&&!l.x&&!l.y&&!l.z&&!l.rx&&!l.ry&&!l.angle&&l.scale==1&&!l.mirror;
+                    bool fitEdit=!standard&&adaptive::fittedLayer(layerPart,l);
                     prepareCloth(stored.clothPatch,layerPart,l.slot,stored.mesh,stored.meshRevision,l.primaryMaterial,l.secondaryMaterial,!l.anchor&&!legModel&&!l.face);
                     auto& plan=stored.meshPlan;
                     bool rebuilt=plan.update(stored.mesh,cache.geometryEpoch,stored.meshRevision*32+viewKey,lod,adaptive::staticRigid(layerPart,l.slot),
@@ -2321,7 +2332,15 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             auto remember=[&](Vec v){posedPoints[pointId].ready=true;posedPoints[pointId].q=v;p[q]=v;};
                             if(!l.face&&!l.anchor){
                                 const auto& fittedItem=identityCatalog->parts[l.slot][l.choice-1];
-                                if(t.rigidDetail){remember(worldPoint(rigidPoint(fittedItem,t,t.points[q])));continue;}
+                                if(t.rigidDetail){
+                                    if(fitEdit){
+                                        auto detail=t;
+                                        detail.detailAnchor=blank::add(t.detailAnchor,adaptive::garmentDelta(stored.edit,anatomy::rest(t.bone,t.detailAnchor)));
+                                        Vec offset=blank::vector(stored.edit,blank::sub(t.points[q],t.detailAnchor));
+                                        remember(worldPoint(rigidPoint(fittedItem,detail,blank::add(detail.detailAnchor,offset))));
+                                    }else remember(worldPoint(rigidPoint(fittedItem,t,t.points[q])));
+                                    continue;
+                                }
                                 if(original::necklace(fittedItem)){remember(worldPoint(appearance::point(matrices,4,necklacePoint(t.points[q]),look)));continue;}
                             }
                             int joint=l.anchor?t.bone:lowpoly::vertexBone(t.bone,t.joints[q]);
@@ -2336,6 +2355,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             if(!l.anchor&&!legModel){const auto& item=identityCatalog->parts[l.slot][l.choice-1];
                                 Vec base=blank::sub(point,t.shellOffset[q]);
                                 point=blank::add((l.slot==3&&!item.mpm)?base:deformPart(joint,base,l.slot==4,l.slot<4||(identity::armor(item)&&l.slot!=13)||(l.slot==13&&item.fittedSlot==13),identity::armor(item)||(l.slot==13&&item.fittedSlot==13)),t.shellOffset[q]);
+                                if(fitEdit)point=blank::add(point,adaptive::garmentDelta(stored.edit,anatomy::rest(t.bone,t.points[q])));
                                 point=clothFlex(item,l.slot,joint,base,point,l.primaryMaterial,t.shellOffset[q],l.secondaryMaterial,&t);
                             }
                             auto mapped=(!legModel&&!l.face&&(l.slot<4||(identity::armor(identityCatalog->parts[l.slot][l.choice-1])&&l.slot!=13)||(l.slot==13&&layerPart.fittedSlot==13&&anatomy::rest(joint,point).y>26.f))&&!l.anchor&&!(l.slot==3&&!layerPart.mpm)?appearance::surfacePoint:appearance::point)(matrices,l.anchor?anchor:joint,point,look);
@@ -3952,7 +3972,7 @@ static void eraseSelected(){
         else if(id==gizmo::EarZone)modelExtra.facial.type[portrait::EarKind]=4;
         else if(id==gizmo::HairZone)look.hair=0;
         else if(id==gizmo::ClothZone)look.cloth=0;
-        else modelExtra.hiddenZones|=uint64_t(1)<<(id-gizmo::HeadZone);
+        else gizmo::setHidden(modelExtra,id,true);
         direct.clear();direct.points.clear();hits.clear();saveError="ZONA QUITADA / CTRL Z";return;
     }
     if(layerPanel&&animalPreview<0&&sewing.installed(direct.selected)){
@@ -5186,9 +5206,9 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 a=std::clamp(a+d*(j<3?.005f:j<6?3.f:.025f),j<3?-2.f:j<6?-360.f:.15f,j<3?2.f:j<6?360.f:4.f);
             });
             button(1006,439,340,28,"RESTABLECER ZONA",[zone](HWND){
-                remember();modelExtra.zones.erase(zone);modelExtra.hiddenZones&=~(uint64_t(1)<<(zone-gizmo::HeadZone));
+                remember();modelExtra.zones.erase(zone);gizmo::setHidden(modelExtra,zone,false);
             });
-            button(1006,479,340,28,"MOSTRAR ZONAS OCULTAS",[](HWND){remember();modelExtra.hiddenZones=0;});
+            button(1006,479,340,28,"MOSTRAR ZONAS OCULTAS",[](HWND){remember();modelExtra.hiddenZones=modelExtra.hiddenDigits=0;});
             return;
         }
         if(section==EC::Legs)button(1006,79,340,27,"< TIPOS DE PIERNAS",[](HWND){legAdjust=false;});
@@ -6044,7 +6064,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.40 Anatomy",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.41 Contours",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

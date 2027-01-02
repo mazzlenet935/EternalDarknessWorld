@@ -34,8 +34,8 @@ struct Equipped{
 inline bool onSide(const Equipped& e,const lowpoly::Triangle& t){
     return !e.side||workshop::sideOf(identity::Triangle{t.bone,t.points,{}})==e.side;
 }
-inline bool coveredBy(const Equipped& e,const lowpoly::Triangle& t){
-    return e.part&&skinnedCover(*e.part)&&onSide(e,t)&&original::covers(*e.part,t);
+inline bool coveredBy(const Equipped& e,const lowpoly::Triangle& t,float seam){
+    return e.part&&skinnedCover(*e.part)&&onSide(e,t)&&original::covers(*e.part,t,false,seam);
 }
 inline bool staticRigid(const identity::Part& p,size_t slot){
     return p.fittedSlot<0&&!p.mpm&&!p.replacesLegs&&!original::necklace(p)&&!original::foreheadAccessory(p,slot)&&!original::hood(p,slot)&&
@@ -46,6 +46,63 @@ inline bool restrainsGlutes(const identity::Part& p,size_t slot){
     return identity::armor(p)&&((slot==1&&!original::heraldic(p))||(slot==3&&original::heraldic(p)));
 }
 inline bool stableSurface(const Equipped& e){return e.part&&!e.mirrored&&e.part->fittedSlot>=0&&(e.slot<=2||e.slot==10||e.slot==14);}
+// A multi-bone garment has one bind-space pivot. Keep its manual delta
+// separate from body morphs and from the shared, unedited fitted mesh.
+inline bool fittedLayer(const identity::Part& part,const creator::Layer& l){
+    return !l.face&&!l.anchor&&!l.mirror&&!part.replacesLegs&&part.fittedSlot>=0&&part.fittedSlot<=2;
+}
+inline blank::Affine garmentEdit(const creator::Layer& l){
+    Vec pivot{0,l.slot==0?26.8f:l.slot==2?2.f:lowpoly::waistY,0};
+    Vec rot{l.rx,l.ry,-l.angle};
+    blank::Affine a{blank::rotate({l.scale,0,0},rot),blank::rotate({0,l.scale,0},rot),blank::rotate({0,0,l.scale},rot),{}};
+    a.t=blank::sub(blank::add(pivot,{16*l.x,16*l.y,-16*l.z}),blank::vector(a,pivot));
+    return a;
+}
+inline Vec garmentDelta(const blank::Affine& a,Vec bind){
+    return blank::mul(blank::sub(blank::point(a,bind),bind),1.f/16);
+}
+// A moved layer cannot reuse the previous skin mask. Cache a conservative
+// interior separately so dragging it never rebuilds another layer's coverage.
+struct AdjustedMask{
+    struct Entry{
+        const identity::Part* part;
+        int side;
+        std::array<float,7> edit;
+        bool operator==(const Entry&)const=default;
+    };
+    const lowpoly::Mesh* source=nullptr;
+    std::vector<Entry> entries;
+    std::vector<unsigned char> skin;
+    float seam=20;
+    bool update(const lowpoly::Mesh& mesh,std::vector<Entry> next){
+        if(source==&mesh&&entries==next)return false;
+        if(source!=&mesh){source=&mesh;seam=original::inseamHeight(mesh);}
+        entries=std::move(next);
+        if(entries.empty()){bool changed=!skin.empty();skin.clear();return changed;}
+        skin.assign(mesh.size(),0);
+        for(auto& entry:entries){
+            creator::Layer l;l.slot=entry.part->fittedSlot;
+            auto& a=entry.edit;l.x=a[0];l.y=a[1];l.z=a[2];l.rx=a[3];l.ry=a[4];l.angle=a[5];l.scale=a[6];
+            auto transform=garmentEdit(l);
+            for(size_t i=0;i<mesh.size();++i){
+                auto& face=mesh[i];
+                if(skin[i]||!coveredBy({entry.part,l.slot,0,entry.side},face,seam))continue;
+                bool safe=true;
+                for(int k=0;k<3;++k){
+                    Vec q=absolute(face,k);
+                    auto shift=garmentDelta(transform,q);
+                    float travel=std::sqrt(lowpoly::dot(shift,shift));
+                    auto bounds=original::pattern(*entry.part,face.bone,q,seam);
+                    float margin=std::min(q.y-bounds.lo,bounds.hi-q.y);
+                    float clearance=original::clearance(*entry.part,q,false);
+                    if(travel>clearance*.8f||margin<48*travel){safe=false;break;}
+                }
+                if(safe)skin[i]=1;
+            }
+        }
+        return true;
+    }
+};
 struct Coverage{
     const lowpoly::Mesh* body=nullptr;
     std::vector<Equipped> equipped;
@@ -59,13 +116,18 @@ struct Coverage{
         if(std::none_of(equipped.begin(),equipped.end(),[](const Equipped& e){return e.part&&skinnedCover(*e.part);}))return true;
         // Neighbourhood erosion leaves an unculled overlap at necklines,
         // cuffs and seams. Only the stable core of an upper piece hides clothing.
+        // Both masks must use the same fitted inseam as the clipped shell.
+        const bool needsSeam=std::any_of(equipped.begin(),equipped.end(),[](const Equipped& e){
+            return e.part&&e.part->fittedSlot==1&&original::underwear(*e.part);
+        });
+        const float seam=needsSeam?original::inseamHeight(source):20.f;
         std::map<Edge,std::vector<size_t>> adjacent;
         for(size_t i=0;i<source.size();++i)for(int k=0;k<3;++k)
             adjacent[edge(corner(source[i],k),corner(source[i],(k+1)%3))].push_back(i);
         for(const auto& upper:equipped){
             if(!upper.part||!skinnedCover(*upper.part))continue;
             std::vector<unsigned char> cover(source.size(),0),core;
-            for(size_t i=0;i<source.size();++i)if(coveredBy(upper,source[i]))skin[i]=cover[i]=1;
+            for(size_t i=0;i<source.size();++i)if(coveredBy(upper,source[i],seam))skin[i]=cover[i]=1;
             if(!stableSurface(upper))continue;
             core=cover;
             for(auto& [e,faces]:adjacent){
@@ -76,7 +138,7 @@ struct Coverage{
             for(const auto& lower:equipped){
                 if(lower.id==upper.id||!stableSurface(lower)||rank(*lower.part,lower.slot)>=rank(*upper.part,upper.slot))continue;
                 auto& limits=clearance[lower.id];if(limits.empty())limits.assign(source.size(),0.f);
-                for(size_t i=0;i<source.size();++i)if(core[i]&&onSide(lower,source[i])&&original::covers(*lower.part,source[i])){
+                for(size_t i=0;i<source.size();++i)if(core[i]&&onSide(lower,source[i])&&original::covers(*lower.part,source[i],false,seam)){
                     float distance=100.f;
                     bool flexible=false;
                     for(auto v:source[i].points){

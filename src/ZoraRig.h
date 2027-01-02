@@ -91,7 +91,17 @@ inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const app
         Vec origin=j.pivot;
         const auto& s=appearance::shapes[look.body];
         if(i<=3)origin.y=s.hip.y+(s.shoulder.y-s.hip.y)*(.22f*float(i));
+        else if(i==4||i==5)origin=appearance::bindPivot(j.driver,look);
         else if(i==9||i==33)origin.y=s.shoulder.y;
+        else if((i>=13&&i<=32)||(i>=37&&i<=56)){
+            int first=i<33?13:37;
+            int digit=(int(i)-first)/4;
+            auto& cuts=lowpoly::digits[look.body];
+            origin.x=(first==13?1.f:-1.f)*s.wrist.x;
+            origin.z=digit==0?cuts.thumb-.28f:digit==1?cuts.web[0]-.20f:
+                     digit==4?cuts.web[2]+.16f:(cuts.web[digit-2]+cuts.web[digit-1])*.5f;
+            if(digit)origin.y+=cuts.knuckle-16.35f;
+        }
         else if((i>=10&&i<=12)||(i>=34&&i<=36)||(i>=57&&i<=59)||(i>=62&&i<=64))
             origin=appearance::bindPivot(j.driver,look);
         else if(i>=60){
@@ -116,7 +126,7 @@ inline void apply(lowpoly::Matrices& m,const Palette& pose){
 struct Grip {
     Palette delta{};
     float left=0,right=0;
-    void build(float l,float r){
+    void build(float l,float r,size_t body=0){
         left=l;right=r;
         Pose p{};
         for(int hand:{12,36}){
@@ -128,23 +138,25 @@ struct Grip {
                 p[first+2].rotation.z=amount*(digit?13.f:7.f);
             }
         }
-        delta=evaluate(lowpoly::Matrices{},p,appearance::Appearance{});
+        appearance::Appearance look;look.body=body;
+        delta=evaluate(lowpoly::Matrices{},p,look);
     }
-    Vec bend(int bone,Vec local)const{
+    Vec bend(int bone,Vec local,size_t body=0)const{
         if((bone!=17&&bone!=23)||(bone==17?left:right)<=0)return local;
         Vec v=anatomy::rest(bone,local);
         if(v.y>17.25f)return local;
         int first=bone==17?13:37;
         auto at=[&](int start){
-            float u=std::clamp((joints[start].pivot.y-v.y)/(joints[start].pivot.y-joints[start+1].pivot.y)+.5f,0.f,3.f);
+            float u=std::clamp((joints[start].pivot.y+(start==first?0.f:lowpoly::fingerLine(body)-16.35f)-v.y)/(joints[start].pivot.y-joints[start+1].pivot.y)+.5f,0.f,3.f);
             int k=int(u);
             Vec a=k?blank::point(delta[start+k-1],v):v;
             return blank::mix(a,blank::point(delta[start+k],v),anatomy::ease(u-k));
         };
-        float column=std::clamp((v.z+.63f)/.43f,0.f,3.f);
-        int j=std::min(2,int(column));
-        Vec fingers=blank::mix(at(first+4+j*4),at(first+8+j*4),anatomy::ease(column-j));
-        return anatomy::local(bone,blank::mix(fingers,at(first),anatomy::ease((-v.z-.69f)/.42f)));
+        int digit=lowpoly::handDigit(v,body);
+        if(digit<0)return local;
+        float root=digit?lowpoly::fingerLine(body):17.25f;
+        float influence=anatomy::ease((root-v.y)/.32f);
+        return anatomy::local(bone,blank::mix(v,at(first+4*digit),influence));
     }
 };
 // Spread flexion between lumbar and thoracic pivots while preserving

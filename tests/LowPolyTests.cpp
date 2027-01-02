@@ -29,6 +29,19 @@ int main(int argc,char** argv){
             for(auto& t:c.sections[id])++counts[target(t,id,id!=0,{})];
             for(auto zone:byPanel)check(counts[zone]>0,"body pick zone");
             edw::creator::Extras edits;
+            setHidden(edits,Toe5R,true);
+            check(hidden(edits,Toe5R)&&!hidden(edits,Toe5L)&&!hidden(edits,HeadZone),"digit visibility");
+            setHidden(edits,Toe5R,false);
+            auto& d=edw::lowpoly::digits[id];
+            for(int k=0;k<5;++k){
+                float x=(d.toes[k]+d.toes[k+1])*.5f;
+                for(int side:{0,1}){
+                    int key=edw::lowpoly::panelKey(side?41:38,{side?-x:x,.45f,d.ball-.25f},id);
+                    check(key==(k?70+2*k:58)+side,"toe mapping");
+                }
+            }
+            check(edw::lowpoly::panelKey(10,{0,36.4f,0},id)==71,"scalp zone");
+            check(edw::lowpoly::panelKey(10,{0,34.8f,-2},id)==70,"forehead zone");
             const auto& rig=edw::appearance::shapes[id];
             edits.zones[TorsoZone].values[0]=.1f;
             check(bodyEdit({0,26,1},4,id,edits).x>1,"torso selection");
@@ -41,13 +54,14 @@ int main(int argc,char** argv){
             edits.zones.clear();edits.zones[ElbowL].values[0]=.1f;
             check(bodyEdit(rig.elbow,15,id,edits).x>rig.elbow.x+1&&bodyEdit(rig.wrist,16,id,edits).x==rig.wrist.x,"elbow isolation");
             edits.zones.clear();edits.zones[HeadZone].values[0]=.1f;
-            auto h=edw::lowpoly::collars[id];
-            edw::Vec neck{0,(h.neck+h.skull)*.5f,0};
+            auto lower=edw::lowpoly::neckBase({},id);
+            auto upper=edw::lowpoly::jaw({},id);
+            edw::Vec neck{0,(lower+upper)*.5f,0};
             check(bodyEdit(neck,10,id,edits).x==0,"skull displaced neck");
             edits.zones.clear();edits.zones[NeckZone].values[0]=.1f;
-            check(bodyEdit(neck,7,id,edits).x>1&&bodyEdit({0,h.skull+.4f,0},10,id,edits).x==0,"neck isolation");
+            check(bodyEdit(neck,7,id,edits).x>1&&bodyEdit({0,upper+.4f,0},10,id,edits).x==0,"neck isolation");
             edits.zones.clear();edits.zones[ThumbL].values[0]=.1f;
-            check(bodyEdit({3.7f,16.4f,0},17,id,edits).x==3.7f&&bodyEdit({3.7f,16.4f,-1},17,id,edits).x>4,"thumb isolation");
+            check(bodyEdit({3.7f,16.4f,0},17,id,edits).x==3.7f&&bodyEdit({3.7f,16.45f,-1.4f},17,id,edits).x>4,"thumb isolation");
             if(id)for(auto zone:{BrowZone,LashZone,WhiteZone,NoseZone,EarZone,MouthZone,ChinZone,LidZone})
                 check(counts[zone]>0,"portrait pick zone");
         }

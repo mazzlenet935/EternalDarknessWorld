@@ -32,17 +32,27 @@ enum Target:size_t {HeadZone=20000,TorsoZone,RightArmZone,LeftArmZone,RightLegZo
     LidZone,EarInkZone,NeckZone,HipZone,ShoulderL,ShoulderR,ForeL,ForeR,PalmL,PalmR,
     ThumbL,ThumbR,ShinL,ShinR,FootL,FootR,
     ElbowL,ElbowR,KneeL,KneeR,ChestL,ChestR,GluteL,
-    GluteR=20046,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone};
-inline bool native(size_t id){return id>=HeadZone&&id<=FaceZone;}
+    GluteR=20046,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone,
+    ScalpZone,Toe2L,Toe2R,Toe3L,Toe3R,Toe4L,Toe4R,Toe5L,Toe5R};
+inline bool native(size_t id){return id>=HeadZone&&id<=Toe5R;}
 inline constexpr size_t byPanel[]={HeadZone,NeckZone,TorsoZone,HipZone,LeftArmZone,ForeL,PalmL,RightArmZone,ForeR,PalmR,
     LeftLegZone,ShinL,FootL,RightLegZone,ShinR,FootR,ShoulderL,ShoulderR,ThumbL,ThumbR,
-    ElbowL,ElbowR,KneeL,KneeR,ChestL,ChestR,GluteL,GluteR,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone};
-static_assert(std::size(byPanel)==std::size(lowpoly::panelBones)&&FaceZone-HeadZone<64);
+    ElbowL,ElbowR,KneeL,KneeR,ChestL,ChestR,GluteL,GluteR,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone,
+    ScalpZone,Toe2L,Toe2R,Toe3L,Toe3R,Toe4L,Toe4R,Toe5L,Toe5R};
+static_assert(std::size(byPanel)==std::size(lowpoly::panelBones)&&Toe5R-HeadZone==72);
 inline int panel(size_t id){
     for(int i=0;i<int(std::size(byPanel));++i)if(byPanel[i]==id)return i;
     return -1;
 }
-inline bool hidden(const creator::Extras& e,size_t id){return native(id)&&(e.hiddenZones&(uint64_t(1)<<(id-HeadZone)));}
+inline bool hidden(const creator::Extras& e,size_t id){
+    return native(id)&&((id>=ScalpZone?e.hiddenDigits:e.hiddenZones)&(uint64_t(1)<<((id-HeadZone)%64)));
+}
+inline void setHidden(creator::Extras& e,size_t id,bool hide){
+    if(!native(id))return;
+    auto& bits=id>=ScalpZone?e.hiddenDigits:e.hiddenZones;
+    uint64_t bit=uint64_t(1)<<((id-HeadZone)%64);
+    if(hide)bits|=bit;else bits&=~bit;
+}
 inline float mask(size_t id,Vec p,size_t body){
     auto h=portrait::heads[body];float x=(p.x-h.center)/h.scale,y=(p.y-h.y)/h.scale;
     auto disc=[](float x,float y){return anatomy::ease((1.16f-std::sqrt(x*x+y*y))/.37f);};
@@ -92,7 +102,7 @@ inline Vec bodyEdit(Vec p,int bone,size_t body,const creator::Extras& e){
     for(const auto& [id,edit]:e.zones){
         int i=panel(id);if(i<0)continue;
         if(!ready){
-            float step=(bone>=15&&bone<=25&&bind.y<18.f)?.125f:.25f;
+            float step=bind.y<3.f||(bone>=15&&bone<=25&&bind.y<18.f)?.05f:.20f;
             auto origin=[step](float v){return (std::floor(v/step-.5f)+.5f)*step;};
             Vec base{origin(bind.x),origin(bind.y),origin(bind.z)};
             Vec f=blank::mul(blank::sub(bind,base),1.f/step);
