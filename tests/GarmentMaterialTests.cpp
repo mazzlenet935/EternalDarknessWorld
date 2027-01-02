@@ -76,16 +76,28 @@ int main(int argc,char** argv){
             }
             if(channels!=3)return 76;
         }
+        // A second strip used to cover the opening but protruded through the shell.
+        auto singleInseam=[&](const auto& mesh){
+            for(float x:{-.1f,.01f,.1f}){
+                int hits=0;
+                for(auto& t:mesh)if(ray({x,17,0},{0,1,0},t)>0)++hits;
+                if(hits!=1)return false;
+            }
+            return true;
+        };
+        for(auto name:{"PANTALON LIENZO","PANTALON CORTO","PANTALON SEDA"})
+            if(!singleInseam(original::fit(part(1,name),body)))return 99;
         int innerCount=0;
         for(int slot:{0,1})for(auto& g:bank.parts[slot])if(original::underwear(g)){
             auto mesh=original::fit(g,body);int channels=0;
             for(auto& t:mesh)channels|=1<<t.channel;
             if(channels!=3||original::clearance(g,{},false)>=.01f)return 77;
             if(slot==1){
-                for(float x:{-.1f,.01f,.1f}){
-                    bool covered=false;
-                    for(auto& t:mesh)if(ray({x,17,0},{0,1,0},t)>0){covered=true;break;}
-                    if(!covered)return 98;
+                if(!singleInseam(mesh))return 98;
+                if(g.style==30||(g.style>=33&&g.style!=34)){
+                    float floor=original::inseamHeight(body)-.66f;
+                    for(auto& t:mesh)for(auto point:t.points)
+                        if(anatomy::rest(t.bone,point).y<floor)return 100;
                 }
                 for(float x:{-.12f,0.f,.12f})for(float y:{15.3f,15.8f,16.35f}){
                     bool closed=false;

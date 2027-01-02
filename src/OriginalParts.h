@@ -523,19 +523,47 @@ inline void footwear(Builder& b,const Part& p,const lowpoly::Mesh& body,bool und
     }
 }
 // Shared edge lines for cut and contrasting binding in body space.
-inline std::pair<float,float> innerEdges(int style,Vec c){
-    float x=std::min(1.f,std::abs(c.x)/3.4f),rise=x*x;
-    switch(style){
-        case 33:return {14.6f+2.05f*rise,19.95f};
-        case 34:return {14.55f+.25f*x,19.15f};
-        case 35:return {14.52f+2.8f*x,17.98f+.63f*x};
-        case 36:return {14.7f+1.4f*rise,18.45f};
-        case 37:return {14.6f+4.05f*x,20.f};
-        default:return {14.5f+(3.f+.52f*std::clamp(c.z,-1.f,1.f))*x,18.65f+.58f*x};
+// Measure the underside on the bind mesh. A thigh vertex close to the
+// midline can be well below the actual junction, especially on narrow rigs.
+inline float inseamHeight(const lowpoly::Mesh& body){
+    float bottom=22.f;
+    for(const auto& t:body){
+        if(t.bone!=33&&t.bone!=4&&t.bone!=36&&t.bone!=39)continue;
+        Vec a=anatomy::rest(t.bone,t.points[0]);
+        Vec u=blank::sub(anatomy::rest(t.bone,t.points[1]),a);
+        Vec v=blank::sub(anatomy::rest(t.bone,t.points[2]),a);
+        float det=u.x*v.z-u.z*v.x;
+        if(std::abs(det)<1.e-8f)continue;
+        float x=.01f-a.x;
+        float i=(x*v.z+a.z*v.x)/det,j=(-a.z*u.x-x*u.z)/det;
+        if(i<0||j<0||i+j>1)continue;
+        float y=a.y+i*u.y+j*v.y;
+        if(y>16.5f)bottom=std::min(bottom,y);
     }
+    return bottom<22.f?bottom:20.f;
+}
+inline std::pair<float,float> innerEdges(int style,Vec c,float seam){
+    // Keep a short, flat central section. Blend into the leg arc and
+    // leave more coverage on the seat than on the front of the thigh.
+    float x=std::clamp((std::abs(c.x)-.28f)/3.15f,0.f,1.f);
+    float front=anatomy::ease(.5f-.45f*c.z);
+    float side=21.65f,waist=23.36f;
+    switch(style){
+        case 33:side=21.48f;waist=23.60f;break;
+        case 34:return {seam-1.42f+.34f*x*x,23.4f};
+        case 35:side=22.13f;waist=22.86f+.44f*x;break;
+        case 36:side=21.f;waist=23.12f;break;
+        case 37:side=22.57f;waist=23.61f;break;
+        case 38:side=22.24f;waist=22.98f+.43f*x;break;
+    }
+
+    float bias=style==38?.12f+.15f*front:(front-.5f)*.40f;
+    float arc=anatomy::ease(x+3.f*bias*x*(1-x));
+    float center=seam-.38f;
+    return {center+(side-center)*std::clamp(arc,0.f,1.f),waist};
 }
 struct HemRange {float lo=-100,hi=100;};
-inline HemRange pattern(const Part& p,int b,Vec v){
+inline HemRange pattern(const Part& p,int b,Vec v,float seam=20.f){
     // Clip the whole panel in bind space. Skinning weights only control motion.
     if(!p.fittedSlot&&(flower(p)||underwear(p)||p.style==1)){
         bool arm=b==15||b==21;
@@ -545,8 +573,8 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(underwear(p)){
         if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
-        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {std::min(21.86f,lo+4.14f),23.36f+(hi-19.f)*.25f};}
-        return {p.style==30?18.55f:p.style==31?16.35f:13.05f,23.36f};
+        if(p.style==30||p.style>=33){auto [lo,hi]=innerEdges(p.style,v,seam);return {lo,hi};}
+        return {p.style==31?16.35f:13.05f,23.36f};
     }
     if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
     if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:19.65f,30.f};
@@ -568,7 +596,7 @@ inline HemRange pattern(const Part& p,int b,Vec v){
 }
 // Skin is culled only under complete triangles. Partial triangles are clipped
 // separately for the garment, keeping the exposed part of the body intact.
-inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false){
+inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false,float seam=20.f){
     int b=t.bone;
     bool arm=b==15||b==21,fore=b==16||b==22,thigh=b==36||b==39,shin=b==37||b==40;
     switch(p.fittedSlot){
@@ -595,7 +623,7 @@ inline bool covers(const Part& p,const lowpoly::Triangle& t,bool partial=false){
     bool above=false,below=false;
     for(size_t i=0;i<3;++i){
         Vec v=anatomy::rest(b,t.points[i]);
-        auto limits=pattern(p,b,v);
+        auto limits=pattern(p,b,v,seam);
         if(!partial&&(v.y<limits.lo||v.y>limits.hi))return false;
         above|=v.y>=limits.lo;below|=v.y<=limits.hi;
     }
@@ -1026,8 +1054,9 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
     if(p.fittedSlot==8&&umbral(p)){if(p.style==1)umbralMask(raised,body);else umbralHood(raised,p,body);return raised.part.triangles;}
     using Key=joints::Key;
     struct Shared{Vec normal{};int joint=-1;};
+    const float seam=p.fittedSlot==1&&underwear(p)?inseamHeight(body):20.f;
     std::map<Key,Shared> vertices;
-    for(auto& t:body)if(covers(p,t,true))for(int i=0;i<3;++i){
+    for(auto& t:body)if(covers(p,t,true,seam))for(int i=0;i<3;++i){
         auto& v=vertices[joints::key(anatomy::rest(t.bone,t.points[i]))];
         v.normal=blank::add(v.normal,t.normals[i]);
         int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
@@ -1047,7 +1076,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         out.push_back(a);out.push_back(b);
     };
     for(auto& t:body){
-        if(!covers(p,t,true))continue;
+        if(!covers(p,t,true,seam))continue;
         int b=t.bone;float y=(t.points[0].y+t.points[1].y+t.points[2].y)/3*16+blank::bones[b].pivot.y;
         Triangle q{b,{},p.garmentColor,t.joints};q.skinSource=size_t(&t-body.data());size_t firstRelief=raised.part.triangles.size();Polygon surface;
         for(size_t i=0;i<3;++i){
@@ -1055,12 +1084,16 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             auto normal=lowpoly::unit(shared.normal);
             q.joints[i]=static_cast<unsigned char>(shared.joint);
             q.shellOffset[i]=blank::mul(normal,clearance(p,rest,under));
+            // Do not let opposing inner-thigh shells cross the midline.
+            auto& dx=q.shellOffset[i].x;
+            if(p.fittedSlot==1&&!armored&&rest.x*dx<0)
+                dx=std::copysign(std::min(std::abs(dx),.10f*std::abs(rest.x)/16.f),dx);
             q.points[i]=blank::add(v,q.shellOffset[i]);
             surface.push_back({anatomy::rest(b,q.points[i]),normal,blank::mul(q.shellOffset[i],16.f),q.joints[i]});
         }
         auto cut=[&](Polygon poly,bool lower,float inset=0.f){
             return clipBy(std::move(poly),[&](const CutVertex& v){
-                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
+                Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base,seam);
                 return (lower?base.y-h.lo:h.hi-base.y)-inset;
             });
         };
@@ -1123,7 +1156,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             Polygon middle=surface;
             for(bool lower:{true,false}){
                 auto binding=clipBy(middle,[&](const CutVertex& v){
-                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base);
+                    Vec base=blank::sub(v.p,v.offset);auto h=pattern(p,b,base,seam);
                     return .23f-(lower?base.y-h.lo:h.hi-base.y);
                 });
                 emitSurface(binding,ivory,1);
@@ -1272,44 +1305,6 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
-    // A continuous saddle between the two leg openings. Sample the fitted
-    // shell along both inner edges instead of extending a skirt down the legs.
-    if(p.fittedSlot==1&&!identity::armor(p)&&!out.empty()){
-        float base=22.f;
-        for(auto& t:body)if(t.bone==33||t.bone==4||t.bone==36||t.bone==39)
-            for(auto v:t.points){
-                Vec q=anatomy::rest(t.bone,v);
-                if(std::abs(q.x)<.16f&&q.y>16.6f)base=std::min(base,q.y);
-            }
-        base=std::clamp(base-.14f,17.52f,20.f);
-        float width=underwear(p)&&p.style>=35?.39f:.53f;
-        std::array<Vec,9> last{};
-        for(int row=0;row<=24;++row){
-            float angle=pi*row/24;
-            float y=base+1.58f*(1-std::sin(angle));
-            float back=-std::cos(angle);
-            float z=back*(back<0?1.35f:1.75f);
-            std::array<Vec,9> strip{};
-            for(int j=0;j<=8;++j){
-                float x=width*(j-4)*.25f*(1+.38f*back*back);
-                Vec q{x,y+.07f*x*x,z};
-                // Match each end to the anterior/posterior contour at this height.
-                float depth=0;
-                for(auto& t:body)if(t.bone==33||t.bone==4||t.bone==36||t.bone==39){
-                    auto a=anatomy::rest(t.bone,t.points[0]),b=anatomy::rest(t.bone,t.points[1]),c=anatomy::rest(t.bone,t.points[2]);
-                    if(y<std::min({a.y,b.y,c.y})||y>std::max({a.y,b.y,c.y}))continue;
-                    b=blank::sub(b,a);c=blank::sub(c,a);
-                    float det=b.x*c.y-b.y*c.x;if(std::abs(det)<1.e-7f)continue;
-                    float u=((x-a.x)*c.y-(y-a.y)*c.x)/det,w=((y-a.y)*b.x-(x-a.x)*b.y)/det;
-                    if(u>=0&&w>=0&&u+w<=1)depth=std::max(depth,(a.z+b.z*u+c.z*w)*(back<0?-1:1));
-                }
-                if(depth>.2f)q.z=back*(depth+clearance(p,q,under)*16+.025f);
-                strip[j]=q;
-                if(row&&j)raised.quad(33,last[j-1],last[j],strip[j],strip[j-1],p.garmentColor);
-            }
-            last=strip;
-        }
-    }
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;
