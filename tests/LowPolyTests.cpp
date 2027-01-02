@@ -43,6 +43,24 @@ int main(int argc,char** argv){
             check(edw::lowpoly::panelKey(10,{0,36.4f,0},id)==71,"scalp zone");
             check(edw::lowpoly::panelKey(10,{0,34.8f,-2},id)==70,"forehead zone");
             const auto& rig=edw::appearance::shapes[id];
+            using namespace edw::lowpoly;
+            auto eye=orbit(id);
+            check(panelKey(10,eye,id)==68,"orbit center");
+            eye.y-=.49f;
+            check(panelKey(10,eye,id)==70,"socket overlaps cheek");
+            check(panelKey(10,{0,33.4f,1.3f},id)==10,"posterior skull");
+            auto chest=chestCenter(id);
+            edits.zones[ChestL].values[0]=.1f;
+            check(bodyEdit(chest,4,id,edits).x>chest.x+1,"chest edit absent");
+            chest.y-=1.28f;
+            check(bodyEdit(chest,4,id,edits).x==chest.x,"chest moves abdomen");
+            edits.zones.clear();edits.zones[HipZone].values[0]=.1f;
+            for(float x:{-.9f,.9f,-1.6f,1.6f}){
+                edw::Vec thigh{x,0,-1.4f};
+                thigh.y=legLine(thigh,id)-.05f;
+                check(bodyEdit(thigh,33,id,edits).x==x,"pelvis moves thigh");
+            }
+            edits.zones.clear();
             edits.zones[TorsoZone].values[0]=.1f;
             check(bodyEdit({0,26,1},4,id,edits).x>1,"torso selection");
             check(bodyEdit({1.5f,21,1},4,id,edits).x==1.5f,"torso displaced seat");
@@ -167,8 +185,8 @@ int main(int argc,char** argv){
                 auto id=edw::lowpoly::panelId(t.bone,uv);
                 check(id.size()==2&&id[0]=='A'+part&&id[1]>='1'&&id[1]<='4',"panel address");
                 if(v.y>25.0001f&&v.y<collar.neck-.0001f){
-                    if(t.bone==4)check(std::abs(v.x)<=collar.socket+.0001f,"torso crosses armhole");
-                    else check((t.bone==15||t.bone==21)&&std::abs(v.x)>=collar.socket-.0001f,"arm crosses torso");
+                    if(t.bone==4)check(std::abs(v.x)<=edw::lowpoly::armEdge(v,i)+.0001f,"torso crosses armhole");
+                    else check((t.bone==15||t.bone==21)&&std::abs(v.x)>=edw::lowpoly::armEdge(v,i)-.0001f,"arm crosses torso");
                 }
             }
         }

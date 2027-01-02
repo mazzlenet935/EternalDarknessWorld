@@ -116,6 +116,8 @@ inline Vec bodyEdit(Vec p,int bone,size_t body,const creator::Extras& e){
         int key=lowpoly::panelBones[i];
         float w=0;
         for(int j=0;j<8;++j)if(owners[j]==key)w+=weights[j];
+        if(key==33)w*=anatomy::ease((bind.y-lowpoly::legLine(bind,body))/.13f);
+        if(key==50||key==51)w*=anatomy::ease(-lowpoly::chestLine(bind,body)/.11f);
         if(w<=0)continue;
         Vec pivot{};
         lowpoly::panelCoords({0,0,0},key,body,&pivot);

@@ -2976,6 +2976,7 @@ static bool rotatingECC=false;
 static void switchECC(EC id){
     bool keepEye=(section==EC::Eyes||section==EC::Iris)&&(id==EC::Eyes||id==EC::Iris);
     shadowEdit=false;direct.clear();section=id;subIndex=0;layerPanel=false;secondaryColor=false;
+    if(id==EC::Head)direct.nativeSelection=gizmo::HeadZone;
     if(!keepEye)layerIndex=0;
     if(workshop::modern)focusSection(id);
     legAdjust=false;
@@ -3404,7 +3405,7 @@ static void selectViewportPiece(size_t id){
     if(gizmo::native(id)){
         using namespace gizmo;
         if(gizmo::panel(id)>=0){
-            switchECC(id==HeadZone?EC::Head:id==TorsoZone?EC::Body:EC::Rig);
+            switchECC((id==HeadZone||id==FaceZone||id==ScalpZone)?EC::Head:id==TorsoZone?EC::Body:EC::Rig);
             regionIndex=id<=LeftLegZone?id-HeadZone+1:2;
         }else if(id==LidZone||id==EarInkZone){
             switchECC(EC::Portrait);portraitPage=id==LidZone?1:3;portraitChannel=0;
@@ -5197,6 +5198,11 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         if(panelIndex>=0){
             step(79,"ZONA",lowpoly::panelNames[panelIndex],[panelIndex](int d){
                 constexpr int count=int(std::size(gizmo::byPanel));
+                if(section==EC::Head){
+                    constexpr size_t keys[]={gizmo::HeadZone,gizmo::FaceZone,gizmo::ScalpZone};
+                    int j=gizmo::byPanel[panelIndex]==keys[1]?1:gizmo::byPanel[panelIndex]==keys[2]?2:0;
+                    selectViewportPiece(keys[(j+(d<0?2:1))%3]);return;
+                }
                 int next=(panelIndex+count+(d<0?-1:1))%count;selectViewportPiece(gizmo::byPanel[next]);
             });
             auto edit=modelExtra.zones.count(zone)?modelExtra.zones.at(zone):creator::Transform{};
@@ -6064,7 +6070,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.41 Contours",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.42 Landmarks",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

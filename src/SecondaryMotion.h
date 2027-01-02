@@ -102,7 +102,7 @@ inline float seatWeight(Vec q,size_t body){
     if(body==lowpoly::age16||q.z<=0)return 0;
     float center=body==0?19.25f:body==lowpoly::age35?21.5f:20.95f;
     float u=(std::abs(q.x)-1.38f)/2.03f,v=(q.y-center)/2.35f;
-    return anatomy::ease(1-u*u-v*v)*anatomy::ease((q.z-.38f)/1.25f);
+    return anatomy::ease(1-u*u-v*v)*anatomy::ease((q.z-.38f)/1.25f)*anatomy::ease((q.y-lowpoly::legLine(q,body))/.65f);
 }
 inline bool pelvisBone(int bone){return bone==4||bone==33||bone==34||bone==35||bone==36||bone==39;}
 inline Vec gluteVolume(Vec p,int bone,int size,size_t body=lowpoly::age25){
@@ -284,9 +284,10 @@ struct Rig {
         sample.y=(p.y-(center-25.f)/16.f)*1.45f+.043f;
         auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
         float u=(morphology::chestAxis(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
-        float w=morphology::chestWeight(sample,type,gap);
+        float envelope=anatomy::ease(-lowpoly::chestLine(anatomy::rest(4,p),body)/.29f);
+        float w=envelope*morphology::chestWeight(sample,type,gap);
         // Redistribute the built-in projection instead of stacking a second peak.
-        float original=morphology::chestWeight(sample,0,0);
+        float original=envelope*morphology::chestWeight(sample,0,0);
         float volume=w*(female?.010f:.006f)*size+(female?.018f:0.f)*(w-original);
         float sag=profile.drop*.0032f*size;
         if(w==0&&volume==0)return p;

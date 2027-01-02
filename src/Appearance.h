@@ -155,7 +155,8 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         float start=a.body==0?.29f:.19f;
         float end=a.body==0?(bone==arm?.56f:.65f):(a.body==lowpoly::age16?.55f:.39f);
         if(dy<end*length&&x>1.7f){
-            float lateral=(x-1.7f)/(s.shoulder.x-(a.body==0?.86f:.35f));
+            float edge=lowpoly::armEdge(rest,a.body);
+            float lateral=(x-1.7f-.45f*(edge-lowpoly::collars[a.body].socket))/(s.shoulder.x-(a.body==0?.86f:.35f));
             float w=std::clamp(lateral,0.f,1.f);
             float u=std::clamp((dy/length-start)/(end-start),0.f,1.f);
             float shaft=.4f*u+.6f*anatomy::ease(u);
@@ -173,7 +174,9 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
             float rear=anatomy::ease((rest.z-s.hip.z)/1.8f);
             // The anterior thigh travels with the femur earlier than the seat.
             float front=anatomy::ease((s.hip.z-rest.z)/1.45f);
+            float crease=lowpoly::legLine(rest,a.body)-y;
             float weight=(dy+1.55f)/(5.55f+.65f*rear-.88f*front);
+            weight+=.065f*front*anatomy::ease(crease/1.5f)*anatomy::ease((4.f-dy)/2.f);
             return blend(33,rest.x>=0?36:39,medial*std::clamp(weight,0.f,1.f));
         }
         if(dy< -1.55f)return blend(33,4,(-dy-1.55f)/(25.6f-s.hip.y-1.55f));
@@ -189,7 +192,7 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
         }
         // A narrower transition behind the knee retains the inner crease.
         float rear=anatomy::ease((rest.z-s.knee.z)/1.15f);
-        float span=3.24f-.82f*rear;
+        float span=3.38f-.96f*rear;
         return blend(thigh,thigh+1,.5f+(s.knee.y-y)/(2*span));
     }
     if((bone>=15&&bone<=17)||(bone>=21&&bone<=23)){

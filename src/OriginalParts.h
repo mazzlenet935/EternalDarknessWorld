@@ -68,8 +68,18 @@ template<class Distance> inline Polygon clipBy(Polygon in,Distance distance){
         if((du>0&&dv<0)||(dv>0&&du<0)){
             // Always intersect from inside to outside for identical shared edge vertices.
             if(du<0){std::swap(u,v);std::swap(du,dv);}
+            auto at=[&](float t){return CutVertex{blank::mix(u.p,v.p,t),blank::mix(u.n,v.n,t),blank::mix(u.offset,v.offset,t),t<=.5f?u.joint:v.joint};};
             float t=du/(du-dv);
-            out.push_back({blank::mix(u.p,v.p,t),blank::mix(u.n,v.n,t),blank::mix(u.offset,v.offset,t),t<=.5f?u.joint:v.joint});
+            // Curved necklines and leg openings need the root on the actual edge.
+            if(std::abs(distance(at(t)))>.0001f){
+                float a=0,b=1;
+                for(int j=0;j<17;++j){
+                    if(distance(at(t))>=0)a=t;else b=t;
+                    t=(a+b)*.5f;
+                }
+                t=a;
+            }
+            out.push_back(at(t));
         }
     }
     return out;
