@@ -567,17 +567,17 @@ inline HemRange pattern(const Part& p,int b,Vec v,float seam=20.f){
     // Clip the whole panel in bind space. Skinning weights only control motion.
     if(!p.fittedSlot&&(flower(p)||underwear(p)||p.style==1)){
         bool arm=b==15||b==21;
-        float hem=flower(p)?23.2f:underwear(p)&&p.style==31?24.f:19.7f;
+        float hem=flower(p)?23.2f:underwear(p)&&p.style==31?24.f:lowpoly::waistY;
         float cuff=flower(p)?27.25f:26.85f;
         return {arm?cuff:hem,flower(p)?29.14f:underwear(p)&&p.style==31?28.4f:30.f};
     }
     if(underwear(p)){
-        if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
+        if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{lowpoly::waistY,30};
         if(p.style==30||p.style>=33){auto [lo,hi]=innerEdges(p.style,v,seam);return {lo,hi};}
         return {p.style==31?16.35f:13.05f,23.36f};
     }
     if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
-    if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:19.65f,30.f};
+    if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:lowpoly::waistY,30.f};
     if(p.fittedSlot==10){
         if(p.style==0)return flower(p)?HemRange{22.9f,26.7f}:HemRange{25.9f,100};
         if(p.style==1)return {flower(p)?17.84f:18.2f,23.1f};
@@ -585,7 +585,7 @@ inline HemRange pattern(const Part& p,int b,Vec v,float seam=20.f){
     }
     if(p.fittedSlot==14)return flower(p)?HemRange{19.18f,21.45f}:HemRange{19.25f,20.6f};
     if(p.fittedSlot==1){
-        if(!flower(p)&&!heraldic(p))return {p.style==1?12.85f:2.3f,23.12f};
+        if(!flower(p)&&!heraldic(p))return {p.style==1?12.85f:2.3f,lowpoly::waistY};
         if(b==36||b==39){
             if(flower(p))return {-100,11.65f};
             if(heraldic(p))return p.name.ends_with("MUSLERAS")?HemRange{10.9f,100}:HemRange{-100,11.2f};
@@ -1165,15 +1165,15 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             emitSurface(middle,p.garmentColor,0);
         }else if(waistTrim){
             emitSurface(cut(surface,false,.72f),q.color,q.channel);
-            auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-22.40f;});
+            auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-(lowpoly::waistY-.72f);});
             size_t firstBelt=out.size();
             emitSurface(belt,leather,1);
             for(size_t j=firstBelt;j<out.size();++j)out[j].materialPreset=4;
             for(float side:{-1.f,1.f})
                 relief(raised,b,stripe(belt,0,side*1.65f,.105f),p.garmentColor,.045f,0);
         }else if(topTrim){
-            emitSurface(band(surface,-100,21.f),gold,1);
-            emitSurface(band(surface,21.f,28.6f),q.color,q.channel);
+            emitSurface(band(surface,-100,lowpoly::waistY+.62f),gold,1);
+            emitSurface(band(surface,lowpoly::waistY+.62f,28.6f),q.color,q.channel);
             emitSurface(band(surface,28.6f,100),gold,1);
         }else emitSurface(surface,q.color,q.channel);
         if(forged){
@@ -1254,7 +1254,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             }
         }
         if(lunar&&b==4){
-            relief(raised,b,band(surface,20.05f,21.05f),gold,.13f);
+            relief(raised,b,band(surface,lowpoly::waistY,lowpoly::waistY+.82f),gold,.13f);
             relief(raised,b,band(surface,28.85f,29.55f),gold,.12f);
             if(surface[0].p.z+surface[1].p.z+surface[2].p.z<-.4f){
                 // The two lapels run flush with the chest, including its changed curvature.
@@ -1271,7 +1271,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             };
             bool front=surface[0].p.z+surface[1].p.z+surface[2].p.z<0;
             if(p.fittedSlot==0){
-                border(28.85f,29.31f);border(20.68f,21.13f);
+                border(28.85f,29.31f);border(lowpoly::waistY,lowpoly::waistY+.45f);
                 for(float sign:{-1.f,1.f}){
                     relief(raised,b,stripe(band(surface,21.f,29.f),sign*.22f,-sign*3.7f,.17f),wine,.105f);
                     for(float h:{22.2f,23.8f,25.4f}){

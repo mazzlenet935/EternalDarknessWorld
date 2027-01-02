@@ -225,7 +225,7 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
             if(editor){picks.back().bone=panelKey;picks.back().panel[k]=p[k];}
             auto bind=anatomy::rest(t.bone,t.points[k]);
             vertex.g=bind.y>=24.99f?std::abs(bind.x)-lowpoly::collars[id-1].socket:(t.bone==4?-1.f:1.f);
-            vertex.material=960.f+lowpoly::panelIndex(panelKey);vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
+            vertex.material=1100.f+lowpoly::panelIndex(panelKey);vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
         }
     }
     if(!editor)return;
@@ -318,7 +318,7 @@ static std::string sector(int shape,int i){
             int key=lowpoly::panelKey(f.bone,mid,atlasBody);
             zone[f.cell]=static_cast<unsigned char>(key);
             auto code=lowpoly::panelId(key,lowpoly::panelCoords(mid,key,atlasBody));
-            if(!code.empty())quadrants[atlasBody][shape][f.cell]=code[1];
+            if(!code.empty())quadrants[atlasBody][shape][f.cell]=code.back();
         }
         ready[atlasBody][shape]=true;
     }
@@ -326,7 +326,7 @@ static std::string sector(int shape,int i){
     if(!b)return "MARGEN DE TELA";
     int index=lowpoly::panelIndex(b);
     if(shape==Skirt||index<0)return i%W<W/4||i%W>=3*W/4?"FALDA / ATRAS":"FALDA / FRENTE";
-    return std::string(1,char('A'+index))+char(quadrants[atlasBody][shape][i])+" / "+lowpoly::panelNames[index];
+    return lowpoly::panelLabel(index)+char(quadrants[atlasBody][shape][i])+" / "+lowpoly::panelNames[index];
 }
 static void ui(std::vector<Vertex>& v,float aspect){
     buttons.clear();auto& p=sewing.active();

@@ -1856,6 +1856,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             bool needZone=direct.collecting||(originalFace&&t.region==1)||(extra&&(extra->hiddenZones||!extra->zones.empty()));
             size_t zone=skinMesh?(needZone?gizmo::target(t,bodyChoice,originalFace,style):gizmo::none):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
             if(extra&&gizmo::hidden(*extra,zone)&&zone!=gizmo::WhiteZone)continue;
+            if((first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone))continue;
             if(direct.collecting){
                 size_t firstVertex=v.size()-direct.base;
                 size_t target=zone;
@@ -1867,8 +1868,7 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
             float layerGlow=skinMesh?0.f:labSurface(hair?10:t.bone);
             for(size_t i=0;i<3;++i){
-                if(first&&!procedural::armBone(t.bone))continue;
-                if(hiddenLeg(t.bone))continue;
+
                 auto& storedPoint=posedCache[plan.pointIds[face][i]];
                 if(!storedPoint.ready){
                 int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
@@ -3847,21 +3847,22 @@ static size_t viewportTarget(float x,float y){
     auto it=std::lower_bound(direct.samples.begin(),direct.samples.end(),index,[](const auto& item,size_t key){return item.first<key;});
     if(it==direct.samples.end()||it->first!=index)return id;
     auto& t=*it->face;
-    if(id==gizmo::HeadZone||id==gizmo::EarZone||id==gizmo::MouthZone||id==gizmo::NoseZone||id==gizmo::ChinZone){
+    bool skin=id==gizmo::HeadZone||id==gizmo::FaceZone||id==gizmo::SocketL||id==gizmo::SocketR;
+    if(skin||id==gizmo::EarZone||id==gizmo::MouthZone||id==gizmo::NoseZone||id==gizmo::ChinZone){
         if(t.feature==portrait::Oral)return id;
-        if((id==gizmo::EarZone||id==gizmo::HeadZone)&&portraitInk.size()==2048*2048&&index+2<direct.texels.size()){
+        if((id==gizmo::EarZone||skin)&&portraitInk.size()==2048*2048&&index+2<direct.texels.size()){
             auto* uv=direct.texels.data()+index;
             int u=int((uv[0].u*bary.x+uv[1].u*bary.y+uv[2].u*bary.z)/32);
             int v=int((uv[0].v*bary.x+uv[1].v*bary.y+uv[2].v*bary.z)/32);
             if(portraitInk[std::clamp(v,0,2047)*2048+std::clamp(u,0,2047)]){
                 if(id==gizmo::EarZone&&modelExtra.facial.earLines&&modelExtra.facial.opacity[portrait::Style::EarInk])return gizmo::EarInkZone;
-                if(id==gizmo::HeadZone&&modelExtra.facial.linerStrength)return gizmo::LinerZone;
+                if(skin&&modelExtra.facial.linerStrength)return gizmo::LinerZone;
             }
         }
         if(id!=gizmo::EarZone){
             auto rest=edw::anatomy::rest(t.bone,blank::add(blank::mul(t.points[0],bary.x),blank::add(blank::mul(t.points[1],bary.y),blank::mul(t.points[2],bary.z))));
             for(auto part:{gizmo::NoseZone,gizmo::MouthZone,gizmo::ChinZone})if(gizmo::mask(part,rest,look.body)>.5f)return part;
-            return gizmo::HeadZone;
+            return gizmo::byPanel[edw::lowpoly::panelIndex(edw::lowpoly::panelKey(t.bone,rest,look.body))];
         }
     }
     return id;
@@ -3876,7 +3877,7 @@ static void lightViewport(std::vector<Vertex>& v){
     }
     if(hover==gizmo::none&&selected==gizmo::none)return;
     float pulse=.34f+.16f*std::sin(identityClock*6.28f);
-    auto glow=[&](size_t id){return (id<1024?id&~rightHit:id)==selected?pulse:id==hover?.26f:0.f;};
+    auto glow=[&](size_t id){return (id<1024?id&~rightHit:id)==selected?pulse:id==hover?(selected==gizmo::none?.26f:.11f):0.f;};
     for(auto& r:direct.ranges){
         if(r.last>direct.points.size())continue;
         float strength=glow(r.id);
@@ -3895,14 +3896,15 @@ static void lightViewport(std::vector<Vertex>& v){
             if(line>0)for(int i=0;i<3;++i)v[direct.base+sample.first+i].ui=-1-line;
             continue;
         }
-        if(t.feature==portrait::Oral||!(id==gizmo::HeadZone||id==gizmo::NoseZone||id==gizmo::ChinZone||id==gizmo::MouthZone))continue;
+        bool skin=id==gizmo::HeadZone||id==gizmo::FaceZone||id==gizmo::SocketL||id==gizmo::SocketR;
+        if(t.feature==portrait::Oral||!(skin||id==gizmo::NoseZone||id==gizmo::ChinZone||id==gizmo::MouthZone))continue;
         for(int i=0;i<3;++i){
             auto& a=v[direct.base+sample.first+i];
             auto bind=anatomy::rest(t.bone,t.points[i]);
             float value=0;
             for(auto z:{gizmo::HeadZone,gizmo::NoseZone,gizmo::MouthZone,gizmo::ChinZone})
-                value=std::max(value,glow(z)*gizmo::mask(z,bind,look.body));
-            if(id==gizmo::HeadZone&&glow(gizmo::LinerZone)>0)value=1+glow(gizmo::LinerZone);
+                value=std::max(value,glow(z==gizmo::HeadZone&&skin?id:size_t(z))*gizmo::mask(z,bind,look.body));
+            if(skin&&glow(gizmo::LinerZone)>0)value=1+glow(gizmo::LinerZone);
             a.ui=-value;
         }
     }
@@ -3942,7 +3944,7 @@ static void removeFeature(size_t index,bool iris){
     modelExtra.layers.erase(modelExtra.layers.begin()+index);
 }
 static void eraseSelected(){
-    if(gizmo::native(direct.nativeSelection)&&direct.nativeSelection<20040&&!direct.dragging){
+    if(gizmo::native(direct.nativeSelection)&&(direct.nativeSelection<20040||direct.nativeSelection>=20046)&&!direct.dragging){
         remember();auto id=direct.nativeSelection;
         if(id==gizmo::LidZone)modelExtra.facial.opacity[portrait::Style::LidInk]=0;
         else if(id==gizmo::EarInkZone)modelExtra.facial.earLines=false;
@@ -5174,7 +5176,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         int panelIndex=gizmo::panel(zone);
         if(panelIndex>=0){
             step(79,"ZONA",lowpoly::panelNames[panelIndex],[panelIndex](int d){
-                int next=(panelIndex+20+(d<0?-1:1))%20;selectViewportPiece(gizmo::byPanel[next]);
+                constexpr int count=int(std::size(gizmo::byPanel));
+                int next=(panelIndex+count+(d<0?-1:1))%count;selectViewportPiece(gizmo::byPanel[next]);
             });
             auto edit=modelExtra.zones.count(zone)?modelExtra.zones.at(zone):creator::Transform{};
             static const char* axes[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ANCHO X","ALTO Y","PROF. Z"};
@@ -6041,7 +6044,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.39 Tailor",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.40 Anatomy",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

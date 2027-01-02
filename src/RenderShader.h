@@ -6,7 +6,7 @@ Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); Sampl
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;float glow:TEXCOORD5;float4 specks:TEXCOORD6;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<980))?v.c:v.c*packTint.xyz; o.irisTint=1;o.specks=0;
+o.c=(v.ui>0.5||v.mat==990||(v.mat>=1100&&v.mat<1145))?v.c:v.c*packTint.xyz; o.irisTint=1;o.specks=0;
 if(v.mat>=1510&&v.mat<=1520){
     float3 base=floor(v.c/65536);
     float3 tail=v.c-65536*base;
@@ -164,7 +164,7 @@ float3 skyColor(float3 ray){
     sky+=star*smoothstep(.04,.37,ray.y)*(1-daylight())*smoothstep(.035,.05,moonDistance);
     return sky;
 }
-static const uint panelFont[24]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,5994u,23470u,29351u,9367u,29874u,31118u,25230u,5101u};
+static const uint panelFont[30]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,5994u,23470u,29351u,9367u,31597u,11117u,24557u,23213u,9389u,30863u,29874u,31118u,25230u,5101u};
 )"
 R"(float4 PS(P p):SV_TARGET {
   if(p.mat==-20000)return float4(skyColor(normalize(p.c)),1);
@@ -205,8 +205,8 @@ R"(float4 PS(P p):SV_TARGET {
   }
 
   // Body-space guide lines are part of the white surface, with pixel-width antialiasing.
-  if(p.mat>=960 && p.mat<980){
-    int zone=(int)p.mat-960;
+  if(p.mat>=1100 && p.mat<1145){
+    int zone=(int)p.mat-1100;
     float3 q=float3(p.fabric,p.c.b);
     float3 fw=max(fwidth(q),.0001);
     float dy=min(abs(q.y),abs(q.y-1));
@@ -226,10 +226,11 @@ R"(float4 PS(P p):SV_TARGET {
     float jac=qdx.x*qdy.y-qdx.y*qdy.x;
     float2 diff=q.xy-float2(sign(q.x)*.46,.5);
     float2 px=float2(diff.x*qdy.y-diff.y*qdy.x,qdx.x*diff.y-qdx.y*diff.x)/(abs(jac)>1.e-10?jac:1);
-    int2 cell=(int2)floor(px/2.55+float2(3.5,2.5));
-    if(abs(jac)>1.e-10 && fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<7 && cell.y<5 && cell.x!=3){
-        int digit=20+(q.x>=0?1:0)+(q.z>=0?2:0);
-        uint bits=panelFont[cell.x<3?zone:digit];
+    int2 cell=(int2)floor(px/2.55+float2(zone>=26?5.5:3.5,2.5));
+    if(abs(jac)>1.e-10 && fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<(zone>=26?11:7) && cell.y<5 && cell.x%4!=3){
+        int digit=26+(q.x>=0?1:0)+(q.z>=0?2:0);
+        int glyph=zone>=26?(cell.x<3?0:cell.x<7?zone-26:digit):(cell.x<3?zone:digit);
+        uint bits=panelFont[glyph];
         if(((bits>>(cell.y*3+2-cell.x%4))&1u)!=0u)coverage=1;
     }
     return float4(lerp(p.c.r*float3(.98,.97,.94),float3(.11,.23,.26),coverage),1);

@@ -244,6 +244,11 @@ inline int partOf(int b){
     if(b>=8&&b<=13)return 10;
     return 4;
 }
-inline constexpr auto& parts=lowpoly::panelBones;
+// Animation tracks only accept the legacy rig keys, never anatomical masks.
+inline constexpr auto parts=[]{
+    std::array<int,20> result{};
+    for(size_t i=0;i<result.size();++i)result[i]=lowpoly::panelBones[i];
+    return result;
+}();
 inline constexpr auto& partNames=lowpoly::panelNames;
 }

@@ -266,9 +266,9 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
             if(version=="F4"){
                 for(int& x:e.facial.tint)if(!(more>>x)||x<0||x>0xffffff)return false;
                 for(int& x:e.facial.opacity)if(!(more>>x)||x<0||x>10)return false;
-                size_t n;if(!(more>>e.hiddenZones>>n)||n>48)return false;
+                size_t n;if(!(more>>e.hiddenZones>>n)||n>64)return false;
                 while(n--){
-                    size_t index;if(!(more>>index)||index<20000||index>=20048||e.zones.count(index))return false;
+                    size_t index;if(!(more>>index)||index<20000||index>=20064||e.zones.count(index))return false;
                     for(int j=0;j<9;++j){
                         float& x=e.zones[index].values[j];
                         if(!(more>>x)||!std::isfinite(x)||(j<3?std::abs(x)>2:j<6?std::abs(x)>360:x<.15f||x>4))return false;

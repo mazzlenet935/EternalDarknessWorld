@@ -30,10 +30,14 @@ inline bool intersect(Vec o,Vec d,Vec a,Vec b,Vec c,float& depth,Vec* weights=nu
 enum Target:size_t {HeadZone=20000,TorsoZone,RightArmZone,LeftArmZone,RightLegZone,LeftLegZone,
     BrowZone,LashZone,WhiteZone,IrisZone,NoseZone,EarZone,MouthZone,ChinZone,HairZone,ClothZone,LinerZone,
     LidZone,EarInkZone,NeckZone,HipZone,ShoulderL,ShoulderR,ForeL,ForeR,PalmL,PalmR,
-    ThumbL,ThumbR,ShinL,ShinR,FootL,FootR};
-inline bool native(size_t id){return (id>=HeadZone&&id<=FootR)||(id>=20040&&id<20046);}
+    ThumbL,ThumbR,ShinL,ShinR,FootL,FootR,
+    ElbowL,ElbowR,KneeL,KneeR,ChestL,ChestR,GluteL,
+    GluteR=20046,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone};
+inline bool native(size_t id){return id>=HeadZone&&id<=FaceZone;}
 inline constexpr size_t byPanel[]={HeadZone,NeckZone,TorsoZone,HipZone,LeftArmZone,ForeL,PalmL,RightArmZone,ForeR,PalmR,
-    LeftLegZone,ShinL,FootL,RightLegZone,ShinR,FootR,ShoulderL,ShoulderR,ThumbL,ThumbR};
+    LeftLegZone,ShinL,FootL,RightLegZone,ShinR,FootR,ShoulderL,ShoulderR,ThumbL,ThumbR,
+    ElbowL,ElbowR,KneeL,KneeR,ChestL,ChestR,GluteL,GluteR,WristL,WristR,AnkleL,AnkleR,ToesL,ToesR,IndexL,IndexR,MiddleL,MiddleR,RingFingerL,RingFingerR,LittleL,LittleR,SocketL,SocketR,FaceZone};
+static_assert(std::size(byPanel)==std::size(lowpoly::panelBones)&&FaceZone-HeadZone<64);
 inline int panel(size_t id){
     for(int i=0;i<int(std::size(byPanel));++i)if(byPanel[i]==id)return i;
     return -1;
@@ -77,35 +81,35 @@ inline Vec applyZone(Vec p,Vec center,const creator::Transform& edit,float weigh
     q=blank::rotate({q.x*a[6],q.y*a[7],q.z*a[8]},{a[3],a[4],a[5]});
     return blank::mix(p,blank::add(center,blank::add(q,{16*a[0],16*a[1],16*a[2]})),weight);
 }
+// Sample the same bind-space ownership field for skin and fitted clothing.
+// Interpolation across the nearest grid cell feathers only the shared seam.
+// All edits use the unmodified point so stacking edits cannot move a boundary.
 inline Vec bodyEdit(Vec p,int bone,size_t body,const creator::Extras& e){
-    auto h=lowpoly::collars[body];
-    for(auto& [id,edit]:e.zones){
+    Vec bind=p;
+    std::array<int,8> owners{};
+    std::array<float,8> weights{};
+    bool ready=false;
+    for(const auto& [id,edit]:e.zones){
         int i=panel(id);if(i<0)continue;
-        int b=lowpoly::panelBones[i];
-        bool left=p.x>0;
-        if(b==42||b==43)b=b==42?15:21;
-        if(b==44||b==45)b=b==44?17:23;
-        auto q=lowpoly::panelCoords(p,lowpoly::panelBones[i],body);
-        float w=anatomy::ease((q.y+.12f)/.24f)*anatomy::ease((1.12f-q.y)/.24f);
-        if(b==4||b==33)w*=1-anatomy::ease((std::abs(p.x)-h.socket+.18f)/.36f)*anatomy::ease((p.y-24.7f)/.55f);
-        if(id==HeadZone)w=anatomy::ease((p.y-h.skull)/.36f);
-        if(id==NeckZone)w=anatomy::ease((p.y-h.neck)/.25f)*anatomy::ease((h.skull-p.y)/.25f);
-        if(!w)continue;
-        if(b>=15&&b<=23){
-            if(left!=(b<20))continue;
-            w*=anatomy::ease((std::abs(p.x)-h.socket+.18f)/.36f);
-            if(b==17||b==23){
-                float thumb=anatomy::ease((-.49f-p.z)/.26f)*anatomy::ease((p.y-15.4f)/.3f);
-                w*=i>=18?thumb:1-thumb;
+        if(!ready){
+            float step=(bone>=15&&bone<=25&&bind.y<18.f)?.125f:.25f;
+            auto origin=[step](float v){return (std::floor(v/step-.5f)+.5f)*step;};
+            Vec base{origin(bind.x),origin(bind.y),origin(bind.z)};
+            Vec f=blank::mul(blank::sub(bind,base),1.f/step);
+            for(int j=0;j<8;++j){
+                Vec sample{base.x+(j&1?step:0),base.y+(j&2?step:0),base.z+(j&4?step:0)};
+                owners[j]=lowpoly::panelKey(bone,sample,body);
+                weights[j]=(j&1?f.x:1-f.x)*(j&2?f.y:1-f.y)*(j&4?f.z:1-f.z);
             }
-        }else if(b>=36){
-            if(left!=(b<39)||(bone>=15&&bone<=23))continue;
-            w*=anatomy::ease(std::abs(p.x)/.27f);
-        }else if(bone>=15&&bone<=23)continue;
-        Vec pivot=blank::bones[b].pivot;
-        if(id==NeckZone)pivot.y=(h.neck+h.skull)*.5f;
-        if(i>=18){pivot.z=-1;pivot.y=16.4f;}
-        p=applyZone(p,pivot,edit,w);
+            ready=true;
+        }
+        int key=lowpoly::panelBones[i];
+        float w=0;
+        for(int j=0;j<8;++j)if(owners[j]==key)w+=weights[j];
+        if(w<=0)continue;
+        Vec pivot{};
+        lowpoly::panelCoords({0,0,0},key,body,&pivot);
+        p=blank::add(p,blank::sub(applyZone(bind,pivot,edit,anatomy::ease(w)),bind));
     }
     return p;
 }

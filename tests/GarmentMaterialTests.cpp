@@ -76,6 +76,12 @@ int main(int argc,char** argv){
             }
             if(channels!=3)return 76;
         }
+        for(auto name:{"TUNICA JADE","CHALECO VIAJERO","KIMONO LUNAR","INTERIOR - CAMISETA"}){
+            float hem=100;
+            for(auto& t:original::fit(part(0,name),body))if(t.bone==4||t.bone==33)
+                for(auto point:t.points)hem=std::min(hem,anatomy::rest(t.bone,point).y);
+            if(std::abs(hem-lowpoly::waistY)>.16f)return 101;
+        }
         // A second strip used to cover the opening but protruded through the shell.
         auto singleInseam=[&](const auto& mesh){
             for(float x:{-.1f,.01f,.1f}){

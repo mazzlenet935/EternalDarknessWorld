@@ -288,7 +288,7 @@ struct DressForm{
 };
 inline bool usesBone(int s,int b){
     if(s==Shirt)return b==4||b==15||b==16||b==21||b==22;
-    if(s==Legs)return b==33||b==36||b==37||b==39||b==40;
+    if(s==Legs)return b==4||b==33||b==36||b==37||b==39||b==40;
     if(s==Hands)return b==17||b==23;
     if(s==Feet)return b==38||b==41;
     return s==Cap&&b==10;
@@ -370,6 +370,8 @@ inline Surface panels(const lowpoly::Mesh& mesh,int shape){
                 n=m;std::copy_n(out,m,q);
             };
             n=3;
+            if(shape==Shirt&&!sleeve)clip([](Vec p){return p.y-lowpoly::waistY;});
+            if(shape==Legs)clip([](Vec p){return lowpoly::waistY-p.y;});
             if(shape==Cap)clip([&](Vec p){return p.y-(chin+.67f*(crown-chin));});
             clip([&](Vec p){return (back?1.f:-1.f)*(shape==Feet?p.x*side-1.8f:shape==Hands?p.x*side-3.9f:p.z);});
             for(int i=0;i<n;++i){
@@ -389,7 +391,7 @@ inline Surface panels(const lowpoly::Mesh& mesh,int shape){
                     k.v=40+(p.z*(back?1.f:-1.f)-1.55f)*17;
                 }else{
                     k.u=u+dir*p.x*4.8f;
-                    k.v=shape==Shirt?4+(30-p.y)*5:4+(20-p.y)*4;
+                    k.v=shape==Shirt?4+(30-p.y)*5:4+(lowpoly::waistY-p.y)*3.4f;
                 }
                 k.u=std::clamp(k.u,.05f,W-.05f);k.v=std::clamp(k.v,.05f,H-.05f);
             }
