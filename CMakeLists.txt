@@ -153,7 +153,7 @@ if(WIN32)
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/identity" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/identity"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/rpg" "$<TARGET_FILE_DIR:EternalDarknessWorld>/assets/rpg")
   if(MSVC)
-    target_compile_options(EternalDarknessWorld PRIVATE /W4 /EHsc /utf-8)
+    target_compile_options(EternalDarknessWorld PRIVATE /W4 /EHsc /utf-8 /bigobj)
   endif()
 endif()
 
