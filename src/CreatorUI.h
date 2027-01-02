@@ -83,7 +83,13 @@ inline constexpr int naturalSkin=[]{
     for(int i=1;i<materials::count;++i)if(std::string_view(materials::profiles[i].name)=="PIEL")return i;
     return 0;
 }();
-static_assert(naturalSkin>0 && materials::surfaceCount<=256);
+static_assert(naturalSkin>0 && materials::surfaceCount<256);
+inline float lipCoordinate(uint16_t atlas,float lip){
+    // Two independent coordinates in the exact 24 integer bits of a float.
+    int tile=int(std::lround(atlas*(8191.f/65535.f)));
+    int mask=std::clamp(int(std::lround(lip*128.f))+1024,0,2047);
+    return float(tile*2048+mask);
+}
 // One exact float attribute carries the surface layer and portrait ink
 // opacity. Slot 15 identifies ordinary skin without a portrait atlas.
 inline float skinCode(int material,int ink=15){

@@ -48,7 +48,7 @@ inline Vec deform(Vec q,const Appearance& a,int bone=-1){
     // Shared continuous warp on absolute bind positions, applied to body, clothes, hair
     // and skeletal pivots. The neutral setting is exactly the original mesh.
     float y=q.y;float build=a.morph[Build];
-    float shoulder=region(y,28.f,8.f),waist=region(y,21.f,5.f),hips=region(y,17.f,7.f),head=anatomy::ease((y-lowpoly::jaw(q,a.body)+.08f)/.68f);
+    float shoulder=region(y,28.f,8.f),waist=region(y,21.f,5.f),hips=region(y,17.f,7.f),head=anatomy::ease(lowpoly::headWeight(q,a.body));
     shoulder*=1-anatomy::ease((y-lowpoly::neckBase(q,a.body)+.25f)/.65f);
     float arm=region(y,21.f,12.f)*std::clamp((std::abs(q.x)-2.7f)/2.5f,0.f,1.f),leg=std::clamp((17.f-y)/7.f,0.f,1.f);
     // Arm shafts share the shoulder translation, never the changing torso radius.
@@ -68,7 +68,7 @@ inline Vec bindPivot(int id,const Appearance& a){
     Vec p=blank::bones[id].pivot;
     switch(id){
         case 7:return {0,lowpoly::neckBase({},a.body),.21f};
-        case 10:return {0,lowpoly::jaw({},a.body)-.20f,.19f};
+        case 8:case 9:case 10:return {0,lowpoly::jaw({},a.body)-.20f,.19f};
         case 15:case 21:p=s.shoulder;break;
         case 16:case 22:p=s.elbow;break;
         case 17:case 23:p=s.wrist;break;
@@ -141,10 +141,15 @@ inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appe
     const auto& s=shapes[a.body];
     float x=std::abs(rest.x),y=rest.y;
     if((bone==4||bone==7||bone==10)&&y>29.f){
-        float jaw=lowpoly::jaw(rest,a.body);
-        float collar=lowpoly::neckBase(rest,a.body);
-        if(y>jaw-.34f)return blend(7,10,.5f+(y-jaw)/.68f);
-        if(x<1.64f)return blend(4,7,(.5f+(y-collar)/.82f)*anatomy::ease((1.64f-x)/.55f));
+        float head=lowpoly::headWeight(rest,a.body);
+        if(head>=1)return point(m,10,anatomy::local(10,rest),a);
+        if(x<1.64f||head>0){
+            float neck=(.5f+(y-lowpoly::neckBase(rest,a.body))/.82f)*anatomy::ease((1.64f-x)/.55f);
+            if(neck>=1)return blend(7,10,head);
+            Vec base=blend(4,7,neck);
+            if(head<=0)return base;
+            return blank::mix(base,point(m,10,anatomy::local(10,rest),a),anatomy::ease(head));
+        }
     }
     if(bone==4||bone==7||bone==15||bone==21){
         int arm=rest.x>=0?15:21;

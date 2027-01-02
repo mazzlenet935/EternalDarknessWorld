@@ -84,7 +84,23 @@ inline int find(std::string_view name){
 }
 // A local animation layer over existing clips. FK includes all fingers,
 // toe chains and eyes, even when the source clip drives only their parents.
-inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const appearance::Appearance& look){
+// Bind-space centers measured at each web and fingertip. Mirror only X.
+inline Vec fingerPivot(size_t body,int digit,int segment,bool left){
+    struct Axis {float x,z,tx,ty,tz;};
+    static constexpr Axis axes[4][5]={
+        {{3.73f,-1.16f,3.66f,16.27f,-1.43f},{3.89f,-1.14f,3.87f,15.35f,-.92f},{4.05f,-.4f,3.87f,15.24f,-.53f},{3.84f,.14f,3.74f,15.24f,.11f},{3.58f,.59f,3.57f,15.49f,.63f}},
+        {{3.51f,-.98f,3.53f,15.96f,-1.34f},{3.91f,-.53f,4.1f,14.63f,-.61f},{3.93f,-.11f,4.18f,14.38f,-.1f},{3.88f,.31f,4.17f,14.53f,.37f},{3.77f,.66f,3.91f,15.14f,.72f}},
+        {{3.27f,-.96f,3.24f,15.97f,-1.3f},{3.62f,-.51f,3.76f,14.63f,-.61f},{3.67f,-.08f,3.82f,14.42f,-.11f},{3.59f,.32f,3.83f,14.53f,.36f},{3.44f,.66f,3.6f,15.14f,.71f}},
+        {{3.49f,-1.15f,3.5f,16.3f,-1.44f},{3.87f,-.67f,4.07f,14.65f,-.65f},{3.89f,-.26f,4.14f,14.42f,-.13f},{3.9f,.22f,4.14f,14.56f,.34f},{3.77f,.53f,3.87f,15.21f,.66f}}
+    };
+    const auto& a=axes[body][digit];
+    float root=digit?lowpoly::fingerLine(body,digit):17.25f;
+    constexpr float along[]={0,.45f,.76f,1};
+    Vec v=blank::mix({a.x,root,a.z},{a.tx,a.ty,a.tz},along[segment]);
+    if(!left)v.x=-v.x;
+    return v;
+}
+inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const appearance::Appearance& look,bool bindSpace=false){
     Palette delta{},out{};
     for(size_t i=0;i<count;++i){
         const auto& j=joints[i];const auto& p=pose[i];
@@ -96,11 +112,7 @@ inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const app
         else if((i>=13&&i<=32)||(i>=37&&i<=56)){
             int first=i<33?13:37;
             int digit=(int(i)-first)/4;
-            auto& cuts=lowpoly::digits[look.body];
-            origin.x=(first==13?1.f:-1.f)*s.wrist.x;
-            origin.z=digit==0?cuts.thumb-.28f:digit==1?cuts.web[0]-.20f:
-                     digit==4?cuts.web[2]+.16f:(cuts.web[digit-2]+cuts.web[digit-1])*.5f;
-            if(digit)origin.y+=cuts.knuckle-16.35f;
+            origin=fingerPivot(look.body,digit,(int(i)-first)%4,first==13);
         }
         else if((i>=10&&i<=12)||(i>=34&&i<=36)||(i>=57&&i<=59)||(i>=62&&i<=64))
             origin=appearance::bindPivot(j.driver,look);
@@ -108,7 +120,7 @@ inline Palette evaluate(const lowpoly::Matrices& base,const Pose& pose,const app
             const auto& foot=joints[i<62?59:64];
             origin=blank::add(origin,blank::sub(appearance::bindPivot(foot.driver,look),foot.pivot));
         }
-        Vec pivot=appearance::deform(origin,look,j.driver);
+        Vec pivot=bindSpace?origin:appearance::deform(origin,look,j.driver);
         blank::Affine local{blank::rotate({p.scale.x,0,0},p.rotation),
             blank::rotate({0,p.scale.y,0},p.rotation),blank::rotate({0,0,p.scale.z},p.rotation),{}};
         local.t=blank::sub(blank::add(pivot,p.position),blank::vector(local,pivot));
@@ -133,13 +145,15 @@ struct Grip {
             float amount=hand==12?left:-right;
             for(int digit=0;digit<5;++digit){
                 int first=hand+1+4*digit;
+                if(!digit)p[first].rotation.x=std::abs(amount)*18.f;
                 p[first].rotation.z=amount*(digit?20.f:9.f);
                 p[first+1].rotation.z=amount*(digit?23.f:12.f);
                 p[first+2].rotation.z=amount*(digit?13.f:7.f);
             }
         }
         appearance::Appearance look;look.body=body;
-        delta=evaluate(lowpoly::Matrices{},p,look);
+        // Grip runs before stature and morphs are applied to the mesh.
+        delta=evaluate(lowpoly::Matrices{},p,look,true);
     }
     Vec bend(int bone,Vec local,size_t body=0)const{
         if((bone!=17&&bone!=23)||(bone==17?left:right)<=0)return local;
@@ -147,14 +161,19 @@ struct Grip {
         if(v.y>17.25f)return local;
         int first=bone==17?13:37;
         auto at=[&](int start){
-            float u=std::clamp((joints[start].pivot.y+(start==first?0.f:lowpoly::fingerLine(body)-16.35f)-v.y)/(joints[start].pivot.y-joints[start+1].pivot.y)+.5f,0.f,3.f);
-            int k=int(u);
+            int digit=(start-first)/4;
+            Vec root=fingerPivot(body,digit,0,bone==17);
+            Vec axis=blank::sub(fingerPivot(body,digit,3,bone==17),root);
+            Vec d=blank::sub(v,root);
+            float t=(d.x*axis.x+d.y*axis.y+d.z*axis.z)/(axis.x*axis.x+axis.y*axis.y+axis.z*axis.z);
+            int k=t<.25f?0:t<.61f?1:2;
+            float weight=anatomy::ease((t-(k==0?0.f:k==1?.33f:.65f))/(k==0?.16f:.23f));
             Vec a=k?blank::point(delta[start+k-1],v):v;
-            return blank::mix(a,blank::point(delta[start+k],v),anatomy::ease(u-k));
+            return blank::mix(a,blank::point(delta[start+k],v),weight);
         };
         int digit=lowpoly::handDigit(v,body);
         if(digit<0)return local;
-        float root=digit?lowpoly::fingerLine(body):17.25f;
+        float root=digit?lowpoly::fingerLine(body,digit):17.25f;
         float influence=anatomy::ease((root-v.y)/.32f);
         return anatomy::local(bone,blank::mix(v,at(first+4*digit),influence));
     }

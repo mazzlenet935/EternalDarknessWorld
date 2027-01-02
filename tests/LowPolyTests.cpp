@@ -44,6 +44,25 @@ int main(int argc,char** argv){
             check(edw::lowpoly::panelKey(10,{0,34.8f,-2},id)==70,"forehead zone");
             const auto& rig=edw::appearance::shapes[id];
             using namespace edw::lowpoly;
+            for(auto& t:c.sections[id]){
+                auto p=edw::anatomy::rest(t.bone,edw::blank::mul(edw::blank::add(t.points[0],edw::blank::add(t.points[1],t.points[2])),1.f/3));
+                if((id==1||id==3)&&p.y>25&&p.y<27.7f&&std::abs(p.x)>2.41f)
+                    check(panelKey(t.bone,p,id)!=4,"torso patch inside upper arm");
+                if(t.feature==edw::portrait::LipSurface){
+                    auto h=edw::portrait::heads[id];
+                    for(int i=0;i<3;++i){
+                        auto bind=edw::anatomy::rest(t.bone,t.points[i]);
+                        auto verify=[](uint16_t atlas,float local){
+                            float pair=edw::creator::lipCoordinate(atlas,local);
+                            float tile=std::floor(pair/2048.f);
+                            check(std::abs(tile/8191.f-atlas/65535.f)<.000062f,"lip atlas discontinuity");
+                            check(std::abs((pair-2048*tile-1024)/128-local)<.004f,"lip mask distortion");
+                        };
+                        verify(t.uv[i].u,(bind.x-h.center)/(.413f*h.scale));
+                        verify(t.uv[i].v,(bind.y-h.mouth+.007f)/(.150f*h.scale));
+                    }
+                }
+            }
             auto eye=orbit(id);
             check(panelKey(10,eye,id)==68,"orbit center");
             eye.y-=.49f;
@@ -224,6 +243,23 @@ int main(int argc,char** argv){
         blank::Pose pose{};pose[4].rotation.x=32;pose[10].rotation.y=55;
         pose[10].rotation.x=-25;pose[36].rotation.x=-68;pose[37].rotation.x=110;
         auto matrices=appearance::transforms(pose,look);
+        constexpr float chinY[]={31.2f,31.7f,31.2f,31.9f};
+        Vec chin{0,chinY[body],-1.8f};
+        auto jawPoint=appearance::surfacePoint(matrices,7,anatomy::local(7,chin),look);
+        check(joints::distance2(jawPoint,appearance::point(matrices,10,anatomy::local(10,chin),look))<1e-9f,"rigid chin during head turn");
+        check(lowpoly::headWeight({0,lowpoly::neckBase({},body),0},body)==0,"collar stays with torso");
+        zora::Grip closed;closed.build(1,1,body);
+        for(int digit=0;digit<5;++digit){
+            auto curl=[&](int bone){
+                Vec end=zora::fingerPivot(body,digit,3,bone==17);
+                check(lowpoly::handDigit(end,body)==digit,"finger aligned with tip");
+                Vec bent=anatomy::rest(bone,closed.bend(bone,anatomy::local(bone,end),body));
+                check(std::abs(bent.x)<std::abs(end.x),"finger curls inward");
+                return bent;
+            };
+            Vec l=curl(17),r=curl(23);
+            check(std::abs(l.x+r.x)+std::abs(l.y-r.y)+std::abs(l.z-r.z)<.0001f,"mirrored grip");
+        }
         zora::crouch(matrices,look,32);
         zora::Pose extra{};
         extra[zora::find("mixamorig:LeftHandIndex1")].rotation.z=40;

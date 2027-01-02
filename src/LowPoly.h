@@ -64,10 +64,10 @@ namespace edw::appearance {
 // Mesh storage stays relative to the original bone origins (anatomy::rest).
 struct Landmarks {Vec shoulder,elbow,wrist,hip,knee,ankle;};
 inline constexpr Landmarks shapes[]={
-    {{3.59f,28.62f,.42f},{3.71f,23.12f,.12f},{3.76f,17.9f,.05f},{1.71f,18.94f,-.06f},{1.77f,10.77f,-.25f},{1.62f,2.42f,.15f}},
-    {{3.10f,29.03f,.53f},{3.39f,23.32f,.04f},{3.75f,17.9f,-.06f},{1.65f,20.78f,-.24f},{1.59f,12.14f,-.19f},{1.24f,2.4f,.17f}},
-    {{3.34f,28.32f,.73f},{3.52f,22.91f,.11f},{3.71f,17.9f,-.04f},{1.79f,19.19f,.32f},{1.68f,11.38f,.15f},{1.44f,2.36f,.44f}},
-    {{3.22f,29.24f,.41f},{3.37f,23.38f,-.08f},{3.76f,17.9f,-.08f},{1.68f,21.38f,-.29f},{1.61f,12.54f,-.28f},{1.21f,2.41f,.13f}}
+    {{3.59f,28.62f,.42f},{3.71f,23.12f,.12f},{3.76f,18.61f,.05f},{1.71f,18.94f,-.06f},{1.77f,10.77f,-.25f},{1.62f,2.42f,.15f}},
+    {{3.10f,29.03f,.53f},{3.39f,23.32f,.04f},{3.75f,18.61f,-.06f},{1.65f,20.78f,-.24f},{1.59f,12.14f,-.19f},{1.24f,2.4f,.17f}},
+    {{3.34f,28.32f,.73f},{3.52f,22.91f,.11f},{3.71f,18.61f,-.04f},{1.79f,19.19f,.32f},{1.68f,11.38f,.15f},{1.44f,2.36f,.44f}},
+    {{3.22f,29.24f,.41f},{3.37f,23.38f,-.08f},{3.76f,18.61f,-.08f},{1.68f,21.38f,-.29f},{1.61f,12.54f,-.28f},{1.21f,2.41f,.13f}}
 };
 static_assert(std::size(shapes)==lowpoly::bodyCount);
 }
@@ -105,9 +105,18 @@ inline float legLine(Vec p,size_t id){
     // Inguinal crease rises diagonally toward the iliac crest. The rear
     // fold is lowest under the seat and turns up along the outer thigh.
     float u=std::clamp((x-.16f)/2.67f,0.f,1.f);
-    float front=crotchY[id]+.08f+(waistY-crotchY[id]+.06f)*(.72f*u+.28f*anatomy::ease(u));
-    float rear=crotchY[id]-.82f+.86f*anatomy::ease(std::abs(x-1.38f)/2.f);
-    return front+(rear-front)*anatomy::ease((p.z+.78f)/1.04f);
+    float front=crotchY[id]-.32f+.36f*anatomy::ease((x-.17f)/.74f)+(waistY-crotchY[id]+.06f)*(.72f*u+.28f*anatomy::ease(u));
+    float rear=crotchY[id]-.74f+.48f*anatomy::ease(std::abs(x-1.42f)/2.f);
+    rear-=.32f*anatomy::ease((x-1.95f)/1.18f);
+    float crease=front+(rear-front)*anatomy::ease((p.z+.78f)/1.04f);
+    return crease-.32f*(1-anatomy::ease(x/.43f));
+}
+inline float seatTop(Vec p){
+    float u=(std::abs(p.x)-1.45f)/1.95f;
+    return waistY+anatomy::ease((p.z-.10f)/.92f)*std::max(0.f,.90f*(1-u*u));
+}
+inline float seatDivide(Vec p){
+    return p.z-.05f-.43f*(1-anatomy::ease(std::abs(p.x)/.62f));
 }
 inline Vec chestCenter(size_t id){
     return {collars[id].socket*.49f,id==0?26.8f:id==3?28.05f:id==2?27.2f:27.82f,-1.8f};
@@ -120,8 +129,10 @@ inline float chestLine(Vec p,size_t id){
 }
 inline float armEdge(Vec p,size_t id){
     auto c=appearance::shapes[id].shoulder;
-    return collars[id].socket+.19f*std::clamp((c.y-p.y)/1.05f,0.f,1.f)
-        -.24f*std::clamp((p.y-c.y)/(collars[id].neck-c.y),0.f,1.f);
+    // Midpoints of the empty axillary channels in the bind meshes.
+    constexpr float channel[]={3.00f,2.27f,2.64f,2.32f};
+    return collars[id].socket+(channel[id]-collars[id].socket)*std::clamp((c.y-p.y)/1.05f,0.f,1.f)
+        -.38f*std::clamp((p.y-c.y)/(collars[id].neck-c.y),0.f,1.f);
 }
 // Digit valleys measured on each prepared bind mesh, from medial to lateral.
 struct Digits{float knuckle,thumb,web[3],ball,toes[6];};
@@ -132,15 +143,20 @@ inline constexpr Digits digits[]={
     {16.42f,-.96f,{-.44f,-.01f,.405f},-2.29f,{.62f,1.19f,1.425f,1.64f,1.85f,2.14f}}
 };
 inline float toeLine(size_t id){return digits[id].ball;}
-inline float fingerLine(size_t id){return digits[id].knuckle;}
+inline float fingerLine(size_t id,int digit=1){
+    // Ring and little fingers separate from the palm above the index web.
+    constexpr float ring[]={16.36f,16.22f,16.22f,16.57f};
+    constexpr float little[]={16.36f,16.39f,16.39f,16.65f};
+    return digit==4?little[id]:digit==3?ring[id]:digits[id].knuckle;
+}
 inline float thumbEdge(Vec p,size_t id){
     return p.z-digits[id].thumb+(id==0?.20f:.14f)*(16.6f-p.y);
 }
 inline int handDigit(Vec p,size_t id){
-    if(thumbEdge(p,id)<0&&p.y>(id?15.55f:16.26f))return 0;
-    if(p.y>=fingerLine(id))return -1;
+    if(p.y<17.38f&&thumbEdge(p,id)<0&&p.y>(id?15.55f:16.26f))return 0;
     auto& w=digits[id].web;
-    return 1+(p.z>w[0])+(p.z>w[1])+(p.z>w[2]);
+    int digit=1+(p.z>w[0])+(p.z>w[1])+(p.z>w[2]);
+    return p.y>=fingerLine(id,digit)?-1:digit;
 }
 // Rounded caps follow the outside of each hinge, narrowing on its fold.
 inline float hingeHalf(Vec p,Vec center,int kind){
@@ -156,8 +172,26 @@ inline float neckBase(Vec p,size_t id){
 }
 inline float jaw(Vec p,size_t id){
     constexpr float nape[]={32.22f,32.65f,31.95f,32.96f};
-    float front=anatomy::ease((-p.z-.24f)/1.05f);
-    return nape[id]-(id==0?1.28f:1.04f)*front-.44f*anatomy::ease((std::abs(p.x)-.65f)/.75f);
+    constexpr float drop[]={1.28f,1.34f,1.13f,1.42f};
+    float front=anatomy::ease((-p.z-.52f)/.58f);
+    float flare=anatomy::ease((std::abs(p.x)-.56f)/.52f);
+    return nape[id]-std::max(drop[id]*front,.68f*flare)-.26f*anatomy::ease((p.z-.72f)/.43f);
+}
+// The jaw projects in front of the throat. Give it the full cranial
+// transform even where the chin is lower than the upper cervical joint.
+inline float headWeight(Vec p,size_t id){
+    float base=collars[id].neck+.55f;
+    float vertical=std::clamp((p.y-base)/(jaw({},id)-base-.14f),0.f,1.f);
+    if(vertical>=1.f)return 1.f;
+    constexpr float chin[]={31.04f,31.45f,31.01f,31.74f};
+    float forward=std::clamp((-p.z-.62f)/.44f,0.f,1.f);
+    float side=std::clamp((std::abs(p.x)-.67f)/.51f,0.f,1.f);
+    float rim=std::clamp((p.y-chin[id]+.48f)/.48f,0.f,1.f);
+    return std::max(vertical,std::max(rim*forward,side*anatomy::ease((p.y-base)/.55f)));
+}
+inline float shoulderLine(Vec p,size_t id){
+    auto s=appearance::shapes[id].shoulder;
+    return s.y-1.35f-.64f*std::clamp((std::abs(p.x)-s.x+.45f)/1.1f,0.f,1.f);
 }
 inline float hairline(Vec p,size_t id){
     float temple=anatomy::ease((std::abs(p.x)-1.05f)/1.34f);
@@ -187,18 +221,18 @@ inline int panelKey(int b,Vec p,size_t id){
     if(p.y>=neckBase(p,id))return 7;
     bool arm=p.y>=25?std::abs(p.x)>armEdge(p,id):b>=15&&b<=25;
     if(arm){
-        if(p.y>=r.shoulder.y-1.05f)return 42+side;
+        if(p.y>=shoulderLine(p,id))return 42+side;
         if(p.y>r.elbow.y+hingeHalf(p,r.elbow,0))return 15+6*side;
         if(p.y>=r.elbow.y-hingeHalf(p,r.elbow,0))return 46+side;
-        if(p.y>r.wrist.y+.32f)return 16+6*side;
-        if(p.y>=r.wrist.y-.32f)return 54+side;
+        if(p.y>r.wrist.y+.23f)return 16+6*side;
+        if(p.y>=r.wrist.y-.23f)return 54+side;
         int digit=handDigit(p,id);
         if(digit==0)return 44+side;
         if(digit>0)return 58+2*digit+side;
         return 17+6*side;
     }
-    if(p.y>=waistY)return chestLine(p,id)<0?50+side:4;
-    if(p.y>=legLine(p,id))return p.z>.05f?52+side:33;
+    if(p.y>=seatTop(p))return chestLine(p,id)<0?50+side:4;
+    if(p.y>=legLine(p,id))return seatDivide(p)>0?52+side:33;
     if(p.y>r.knee.y+hingeHalf(p,r.knee,1))return 36+3*side;
     if(p.y>=r.knee.y-hingeHalf(p,r.knee,1))return 48+side;
     if(p.y>r.ankle.y+hingeHalf(p,r.ankle,2))return 37+3*side;
@@ -220,24 +254,24 @@ inline Vec panelCoords(Vec p,int b,size_t id,Vec* pivot=nullptr){
     if(b==36||b==39){high=r.hip;high.y=18;low=r.knee;width=1.37f;}
     if(b==37||b==40){high=r.knee;low=r.ankle;width=.94f;}
     if(b==38||b==41){high=low=r.ankle;low.y=0;low.z+=.85f;width=.86f;}
-    if(b==15||b==21)high.y=r.shoulder.y-1.05f;
-    if(b==42||b==43){high=low=r.shoulder;high.y=h.neck;low.y=r.shoulder.y-1.05f;width=.86f;}
+    if(b==15||b==21)high.y=shoulderLine(p,id);
+    if(b==42||b==43){high=low=r.shoulder;high.y=h.neck;low.y=shoulderLine(p,id);width=.86f;}
     if(b==44||b==45){high=low=r.wrist;low.y=15.55f;high.z=low.z=-.99f;width=.36f;}
-    if(b==4)low.y=waistY;
+    if(b==4)low.y=seatTop(p);
     if(b==33){low.y=legLine(p,id);high.y=waistY;}
     if(b==36||b==39){high.y=legLine(p,id);low.y+=hingeHalf(p,r.knee,1);}
     if(b==37||b==40){high.y-=hingeHalf(p,r.knee,1);low.y+=hingeHalf(p,r.ankle,2);}
     if(b==15||b==21)low.y+=hingeHalf(p,r.elbow,0);
-    if(b==16||b==22){high.y-=hingeHalf(p,r.elbow,0);low.y+=.32f;}
-    if(b==17||b==23){high.y-=.32f;low.y=fingerLine(id);}
+    if(b==16||b==22){high.y-=hingeHalf(p,r.elbow,0);low.y+=.23f;}
+    if(b==17||b==23){high.y-=.23f;low.y=fingerLine(id);}
     auto joint=[&](Vec center,float radius,float w){
         high=low=center;high.y+=radius;low.y-=radius;width=w;
     };
     if(b==46||b==47)joint(r.elbow,hingeHalf(p,r.elbow,0),.75f);
     if(b==48||b==49)joint(r.knee,hingeHalf(p,r.knee,1),1.15f);
     if(b==50||b==51)joint(chestCenter(id),1.32f,1.1f);
-    if(b==52||b==53){high=low=r.hip;high.y=waistY;low.y=legLine(p,id);width=1.6f;high.z=low.z=1;}
-    if(b==54||b==55)joint(r.wrist,.32f,.53f);
+    if(b==52||b==53){high=low=r.hip;high.y=seatTop(p);low.y=legLine(p,id);width=1.6f;high.z=low.z=1;}
+    if(b==54||b==55)joint(r.wrist,.23f,.53f);
     if(b==56||b==57)joint(r.ankle,hingeHalf(p,r.ankle,2),.72f);
     if(b==58||b==59||b>=72){
         int j=b>=72?(b-70)/2:0;
@@ -249,7 +283,7 @@ inline Vec panelCoords(Vec p,int b,size_t id,Vec* pivot=nullptr){
     if(b>=60&&b<=67){
         int j=(b-60)/2;auto& w=digits[id].web;
         float z=j==0?w[0]-.2f:j==3?w[2]+.16f:(w[j-1]+w[j])*.5f;
-        joint({r.wrist.x,fingerLine(id)-.85f,z},.85f,.25f);
+        joint({r.wrist.x,fingerLine(id,j+1)-.85f,z},.85f,.25f);
     }
     if(b==68||b==69)joint(orbit(id),.385f,.61f);
     if(b==70)joint({0,h.skull+1.975f,-1.4f},1.975f,h.width);
@@ -274,8 +308,8 @@ inline std::string panelId(int b,Vec q){
 inline Mesh sectionBody(const Mesh& raw,size_t id){
     const auto& rig=appearance::shapes[id];
     auto h=collars[id];
-    std::array<float,26> cuts{waistY,rig.elbow.y-.45f,rig.elbow.y+.45f,rig.knee.y-.62f,rig.knee.y+.62f,
-        rig.wrist.y-.32f,rig.wrist.y+.32f,rig.ankle.y-.36f,rig.ankle.y+.36f,fingerLine(id),h.skull+3.95f,15.55f,rig.shoulder.y-1.05f,25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
+    std::array<float,29> cuts{fingerLine(id,3),fingerLine(id,4),17.38f,waistY,rig.elbow.y-.45f,rig.elbow.y+.45f,rig.knee.y-.62f,rig.knee.y+.62f,
+        rig.wrist.y-.23f,rig.wrist.y+.23f,rig.ankle.y-.36f,rig.ankle.y+.36f,fingerLine(id),h.skull+3.95f,15.55f,rig.shoulder.y-1.05f,25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
     std::sort(cuts.begin(),cuts.end());
     struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;FaceUV uv;std::array<signed char,3> ear;};
     Mesh result;
@@ -319,8 +353,11 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 if(lateral==8)return c.p.y-hairline(c.p,id);
                 if(lateral==9)return cheek(c.p);
                 if(lateral==10)return thumbEdge(c.p,id);
+                if(lateral==19)return c.p.y-seatTop(c.p);
+                if(lateral==20)return seatDivide(c.p);
                 if(lateral==17)return c.p.x+armEdge(c.p,id);
                 if(lateral==18)return c.p.x-armEdge(c.p,id);
+                if(lateral==21)return c.p.y-shoulderLine(c.p,id);
                 if(lateral>=11){
                     int k=(lateral-11)/2;
                     Vec center=k==0?rig.elbow:k==1?rig.knee:rig.ankle;
@@ -364,8 +401,8 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 emit(ring,n);return;
             }
             if(mid<rig.wrist.y&&arm){
-                if(mid>=(id?15.55f:16.26f)&&!split(ring,n,0,10,emit)){emit(ring,n);return;}
-                if(mid<fingerLine(id))for(float z:digits[id].web)if(!split(ring,n,z,2,emit))break;
+                if(mid<17.38f&&mid>=(id?15.55f:16.26f)&&!split(ring,n,0,10,emit)){emit(ring,n);return;}
+                if(mid<fingerLine(id,4))for(float z:digits[id].web)if(!split(ring,n,z,2,emit))break;
             }else if(mid<rig.ankle.y-.36f){
                 auto toes=[&](Ring& part,int count){
                     bool left=part[0].p.x>0;
@@ -378,13 +415,14 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 bool instep=split(ring,n,toeLine(id),2,toes);
                 if(!instep){toes(ring,n);return;}
             }
-            else if(mid>=17&&mid<waistY){
+            else if(!arm&&mid>=17&&mid<25.f){
                 auto pelvis=[&](Ring& part,int count){
                     // A curved boundary can intersect a clipped quad more than
                     // twice. Work on convex triangles to avoid folded fans.
                     for(int k=2;k<count;++k){
                         Ring tri{part[0],part[k-1],part[k]};int size=3;
-                        if(split(tri,size,0,3,emit))split(tri,size,.05f,2,emit);
+                        if(mid>=waistY)split(tri,size,0,19,emit);
+                        else if(split(tri,size,0,3,emit))split(tri,size,0,20,emit);
                         emit(tri,size);
                     }
                 };
@@ -393,9 +431,12 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 auto chest=[&](Ring& part,int count){
                     split(part,count,0,4,emit);emit(part,count);
                 };
-                if(split(ring,n,0,17,emit)){
+                auto cap=[&](Ring& part,int count){
+                    split(part,count,0,21,emit);emit(part,count);
+                };
+                if(split(ring,n,0,17,cap)){
                     split(ring,n,0,1,chest);
-                    if(split(ring,n,0,18,chest)){emit(ring,n);return;}
+                    if(split(ring,n,0,18,chest)){cap(ring,n);return;}
                     chest(ring,n);return;
                 }
             }else if(mid>=h.neck){

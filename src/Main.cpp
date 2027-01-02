@@ -1867,7 +1867,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
             bool needZone=direct.collecting||(originalFace&&t.region==1)||(extra&&(extra->hiddenZones||extra->hiddenDigits||!extra->zones.empty()));
             size_t zone=skinMesh?(needZone?gizmo::target(t,bodyChoice,originalFace,style):gizmo::none):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
-            if(extra&&gizmo::hidden(*extra,zone)&&zone!=gizmo::WhiteZone)continue;
+            // Removing the mouth hides its interior and paint, never the surrounding face.
+            if(extra&&gizmo::hidden(*extra,zone)&&zone!=gizmo::WhiteZone&&
+               (zone!=gizmo::MouthZone||t.feature==portrait::Oral))continue;
             if((first&&!procedural::armBone(t.bone))||hiddenLeg(t.bone))continue;
             if(direct.collecting){
                 size_t firstVertex=v.size()-direct.base;
@@ -1965,7 +1967,8 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             t.feature==portrait::Lash?style.color[portrait::Lashes]:-1;
                     bool paint=style.color[portrait::Lips]>=0||style.color[portrait::LowerLip]>=0||
                                style.color[portrait::LipEdge]>=0||style.type[portrait::PaintKind]!=0;
-                    if(t.feature==portrait::LipSurface&&paint){
+                    if(t.feature==portrait::LipSurface&&paint&&style.opacity[portrait::Style::LipAlpha]&&
+                       !(extra&&gizmo::hidden(*extra,gizmo::MouthZone))){
                         int upper=dye(portrait::Lips,0xad4359),lower=dye(portrait::LowerLip,upper);
                         int edge=dye(portrait::LipEdge,upper);
                         // Encode a lit skin channel and three five-bit makeup channels.
@@ -1974,9 +1977,17 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                             return float((lit<<15)|(((upper>>(shift+3))&31)<<10)|
                                          (((lower>>(shift+3))&31)<<5)|((edge>>(shift+3))&31));
                         };
-                        v.push_back({q.x,q.y,q.z,channel(skin.x,16),channel(skin.y,8),channel(skin.z,0),0,
-                            1450.f+style.type[portrait::PaintKind]+5*(10-style.opacity[portrait::Style::LipAlpha]),(bind.x-h.center)/(.413f*h.scale),
-                            (bind.y-h.mouth+.007f)/(.150f*h.scale)});
+                        float cheek=portrait::fall(std::abs(bind.x-h.center)/h.scale-1.24f,.93f)*
+                                    portrait::fall((bind.y-h.y)/h.scale+.61f,.6f);
+                        Vec base=blank::mix(skin,creator::rgb(style.tint[portrait::Style::Blush]),cheek*style.opacity[portrait::Style::Blush]*.088f);
+                        float code=1450.f+style.type[portrait::PaintKind]+5*(10-style.opacity[portrait::Style::LipAlpha]);
+                        float u=(bind.x-h.center)/(.413f*h.scale),w=(bind.y-h.mouth+.007f)/(.150f*h.scale);
+                        if(skinMaterial){
+                            code+=(materials::surfaceIndex[skinMaterial]+1)/256.f;
+                            u=creator::lipCoordinate(t.uv[i].u,u);
+                            w=creator::lipCoordinate(t.uv[i].v,w);
+                        }
+                        v.push_back({q.x,q.y,q.z,channel(base.x,16),channel(base.y,8),channel(base.z,0),0,code,u,w});
                         continue;
                     }
                     if(t.feature==portrait::Skin||t.feature==portrait::Ear||t.feature==portrait::LipSurface){
@@ -6083,7 +6094,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.43 Dermis",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.44 Seam",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

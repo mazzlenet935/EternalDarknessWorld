@@ -23,10 +23,16 @@ if((v.mat>=1800&&v.mat<1930)||(v.mat>=1300&&v.mat<1430)||(v.mat>=1230&&v.mat<=12
     o.irisTint=(v.c-256.0*hi)/255.0;
     o.c=hi/255.0;
 }
-if(v.mat>=1450&&v.mat<=1504){
+if(v.mat>=1450&&v.mat<1505){
+    // Unpack before interpolation. The UV follows the same atlas as the cheeks.
+    if(frac(v.mat)>0){
+        float2 tile=floor(v.fabric/2048.0);
+        o.specks.xy=tile/8191.0;
+        o.specks.zw=(v.fabric-tile*2048.0-1024.0)/128.0;
+    }
     float3 skin=floor(v.c/32768.0);
     o.irisTint=v.c-32768.0*skin;
-    o.c=skin*packTint.xyz/255.0;
+    o.c=skin/255.0;
 }
 o.glow=max(0.0,-v.ui);o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
@@ -251,19 +257,20 @@ R"(float4 PS(P p):SV_TARGET {
   float focus=p.glow;
   int sid=-1;
   int codeMat=(int)p.mat;
-  if(codeMat>=4096 && codeMat<8192){
-    int layer=(codeMat-4096)/16;
+  bool paintedSkin=codeMat>=1450 && codeMat<=1504 && frac(p.mat)>0;
+  if(paintedSkin || (codeMat>=4096 && codeMat<8192)){
+    int layer=paintedSkin?(int)round(frac(p.mat)*256)-1:(codeMat-4096)/16;
     int inkLevel=codeMat&15;
     bool facial=inkLevel!=15;
     // Apply the finish before freckles and portrait ink. Keep eye, brow,
     // hair and garment shaders independent of the character's skin.
     if(eye.w>.5){
-      float2 texUV=facial?p.fabric*2.5:p.fabric;
+      float2 texUV=paintedSkin?p.specks.xy*2.5:(facial?p.fabric*2.5:p.fabric);
       bool natural=layer==clothMap[62];
       float3 finished=finishSurface(layer,texUV,p.c,p.world,natural?.06:.55);
       color=lerp(p.c,finished,natural?.55:1.0);
     }
-    codeMat=facial?1510+inkLevel:2000;
+    if(!paintedSkin)codeMat=facial?1510+inkLevel:2000;
   }
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
@@ -276,7 +283,7 @@ R"(float4 PS(P p):SV_TARGET {
     float3 rem=p.irisTint-1024.0*upper;
     float3 lower=floor(rem/32.0);
     float3 border=rem-32.0*lower;
-    float2 uv=p.fabric;
+    float2 uv=paintedSkin?p.specks.zw:p.fabric;
     float x=abs(uv.x);
     float arch=exp(-55.0*(x-.27)*(x-.27));
     float width=codeMat==1453?.86:codeMat==1454?1.09:1;
@@ -298,7 +305,7 @@ R"(float4 PS(P p):SV_TARGET {
     float gloss=exp(-55*(y+.36)*(y+.36)-10*x*x);
     lipstick*=.76+.22*curve-.29*exp(-95*y*y);
     lipstick+=.16*gloss*(.78+.22*cos(uv.x*110));
-    color=lerp(p.c,lipstick,mask*opacity);
+    color=lerp(color*packTint.xyz,lipstick,mask*opacity);
   }else if(codeMat>=1300 && codeMat<1430){
     int slot=(codeMat-1300)%65;
     float2 pos=p.fabric;
