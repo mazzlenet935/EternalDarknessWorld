@@ -35,6 +35,18 @@ int main(int argc,char** argv){
     if(original::flowerClearance(16.f,.64f)<1.f||original::flowerClearance(10.f,.64f)!=0)return 83;
     std::filesystem::path root=argv[1];
     identity::Catalog bank(root/"assets/identity");library::Catalog lib;lib.rememberBank(bank);
+    for(int mat:{0,creator::naturalSkin,materials::count-1}){
+        creator::Snapshot before,after;
+        before.extra.skinMaterial=mat;
+        before.extra.rgb=0x845624;
+        std::stringstream stream;
+        if(!creator::writeModel(stream,before)||!creator::readModel(stream,after,bank)||
+           after.extra.skinMaterial!=mat||after.extra.rgb!=before.extra.rgb)return 101;
+        if(mat){
+            int base=4096+16*materials::surfaceIndex[mat];
+            if(creator::skinCode(mat)!=base+15||creator::skinCode(mat,7)!=base+7)return 102;
+        }else if(creator::skinCode(mat)!=0||creator::skinCode(mat,7)!=1517)return 103;
+    }
     original::append(bank);original::appendExpansion(bank);original::appendHeraldry(bank);original::appendTailoring(bank);
     lib.refresh(root,bank);std::set<size_t> ids;
     std::set<int> surfaceLayers;

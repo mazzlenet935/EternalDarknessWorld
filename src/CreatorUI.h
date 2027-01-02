@@ -6,6 +6,7 @@
 #include <map>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 namespace edw::creator {
 inline constexpr float railRight=-.70f, panelLeft=.45f, headerBottom=.84f, footerTop=-.57f;
 inline constexpr float sliderX=.30f, sliderW=.61f;
@@ -78,11 +79,22 @@ struct Transform {
 inline constexpr int anchors[]={0,10,4,21,15,39,36};
 inline constexpr const char* anatomy[]={"ROOT / TODO","CABEZA","CUERPO","BRAZO DERECHO","BRAZO IZQUIERDO","PIERNA DERECHA","PIERNA IZQUIERDA"};
 inline constexpr size_t actionCount=14;
+inline constexpr int naturalSkin=[]{
+    for(int i=1;i<materials::count;++i)if(std::string_view(materials::profiles[i].name)=="PIEL")return i;
+    return 0;
+}();
+static_assert(naturalSkin>0 && materials::surfaceCount<=256);
+// One exact float attribute carries the surface layer and portrait ink
+// opacity. Slot 15 identifies ordinary skin without a portrait atlas.
+inline float skinCode(int material,int ink=15){
+    if(material<=0||material>=materials::count)return ink==15?0.f:1510.f+ink;
+    return float(4096+16*materials::surfaceIndex[material]+ink);
+}
 struct Extras {
     std::array<size_t,actionCount> actions{};
     int glutes=0,muscle=0,fat=0,chestType=0,chestGap=0;
     std::string race;
-    int skin=-1;
+    int skin=-1,skinMaterial=0;
     std::vector<Layer> layers;
     int rgb=-1,chest=0,eyeY=0,eyeGap=0,eyeSize=0;
     std::array<Transform,7> body{};
@@ -188,7 +200,7 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
     out<<std::setprecision(9)<<e.rgb<<' '<<e.chest<<' '<<e.eyeY<<' '<<e.eyeGap<<' '<<e.eyeSize<<' '<<e.blink<<' '<<e.glint<<' '<<e.hairTone<<' '<<e.legs<<' '<<e.eyeTint<<' '<<e.hairRGB<<' '<<e.eyeRGB<<' '<<e.clothRGB<<' '<<e.glutes;
     for(auto id:e.actions)out<<' '<<id;
     out<<' '<<e.muscle<<' '<<e.fat<<' '<<e.chestType<<' '<<e.chestGap<<' '<<e.clothSecondaryRGB;
-    bool styled=e.facial!=portrait::Style{}||e.hiddenZones||e.hiddenDigits||!e.zones.empty();
+    bool styled=e.skinMaterial||e.facial!=portrait::Style{}||e.hiddenZones||e.hiddenDigits||!e.zones.empty();
     if(e.eyesConfigured||e.chibi||e.portraitMode||styled)out<<' '<<e.eyesConfigured<<' '<<e.chibi;
     if(e.portraitMode||styled)out<<' '<<e.portraitMode;
     if(styled){
@@ -208,6 +220,7 @@ inline bool writeModel(std::ostream& out,const Snapshot& m){
             out<<' '<<index;
             for(float x:zone.values)out<<' '<<x;
         }
+        if(e.skinMaterial)out<<" SM "<<e.skinMaterial;
     }
     out<<'\n';
     for(auto& b:e.body){for(auto v:b.values)out<<v<<' ';out<<'\n';}
@@ -280,6 +293,10 @@ inline bool readModel(std::istream& in,Snapshot& model,const identity::Catalog& 
                         float& x=e.zones[index].values[j];
                         if(!(more>>x)||!std::isfinite(x)||(j<3?std::abs(x)>2:j<6?std::abs(x)>360:x<.15f||x>4))return false;
                     }
+                }
+                if((more>>std::ws)&&!more.eof()){
+                    std::string token;
+                    if(!(more>>token>>e.skinMaterial)||token!="SM"||e.skinMaterial<0||e.skinMaterial>=materials::count)return false;
                 }
             }
         }

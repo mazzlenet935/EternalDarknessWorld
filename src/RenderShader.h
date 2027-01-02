@@ -7,7 +7,7 @@ struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD
 struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;float glow:TEXCOORD5;float4 specks:TEXCOORD6;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=(v.ui>0.5||v.mat==990||(v.mat>=1100&&v.mat<1154))?v.c:v.c*packTint.xyz; o.irisTint=1;o.specks=0;
-if(v.mat>=1510&&v.mat<=1520){
+if((v.mat>=1510&&v.mat<=1520)||(v.mat>=4096&&v.mat<8192&&((int)v.mat&15)<11)){
     float3 base=floor(v.c/65536);
     float3 tail=v.c-65536*base;
     o.c=base/255;
@@ -251,6 +251,20 @@ R"(float4 PS(P p):SV_TARGET {
   float focus=p.glow;
   int sid=-1;
   int codeMat=(int)p.mat;
+  if(codeMat>=4096 && codeMat<8192){
+    int layer=(codeMat-4096)/16;
+    int inkLevel=codeMat&15;
+    bool facial=inkLevel!=15;
+    // Apply the finish before freckles and portrait ink. Keep eye, brow,
+    // hair and garment shaders independent of the character's skin.
+    if(eye.w>.5){
+      float2 texUV=facial?p.fabric*2.5:p.fabric;
+      bool natural=layer==clothMap[62];
+      float3 finished=finishSurface(layer,texUV,p.c,p.world,natural?.06:.55);
+      color=lerp(p.c,finished,natural?.55:1.0);
+    }
+    codeMat=facial?1510+inkLevel:2000;
+  }
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
   bool irisOnly=codeMat>=1800&&codeMat<1930;
@@ -336,7 +350,7 @@ R"(  }else if(codeMat==1224){
     float radius=.06+.09*n;
     float aa=clamp(length(fwidth(grid))*.45,.01,.15);
     float dots=(1-smoothstep(radius-aa,radius+aa,length(frac(grid)-center)))*step(.54,n);
-    color=lerp(p.c,p.specks.rgb,dots*p.specks.a);
+    color=lerp(color,p.specks.rgb,dots*p.specks.a);
     color=lerp(color,p.irisTint,ink*(codeMat-1510)*.1)*packTint.xyz;
     if(focus>=1)focus=(focus-1)*ink;
   }else if(codeMat>=1230&&codeMat<=1240){
@@ -371,6 +385,8 @@ R"(  }else if(codeMat==1224){
     float rings=(1-smoothstep(.08,.49,fwidth(phase)))*pow(.5+.5*cos(6.283185*phase),5);
     float split=(1-smoothstep(.001,.014,abs(xy.y+.31*xy.x+.007*sin(xy.x*24))))*smoothstep(.45,.9,xy.x);
     color*=1.13-.22*rings-.32*split-.16*smoothstep(.92,1.03,r)+.045*sin(phase*3.14);
+  }else if(codeMat==2000){
+    // Already shaded in bind-space coordinates above.
   }else if(eye.w>.5 && sid>=0){
     color=finishSurface(sid,p.fabric,p.c,p.world,codeMat>=1200 ? .51 : (sid>=69 || codeMat>=1032 ? .87 : .25));
   }else if(p.mat>=1200 && p.mat<1216){
