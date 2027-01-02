@@ -115,10 +115,11 @@ inline Mesh load(const std::filesystem::path& file){
     return result;
 }
 using Matrices=std::array<blank::Affine,blank::boneCount>;
+inline Vec modelPoint(Vec q){return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};}
 inline Vec point(const Matrices& matrices,int bone,Vec local){
     // ECC vertices use 1/16 of the rig's authored coordinates and are bone-local.
     Vec q=blank::point(matrices[bone],blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)));
-    return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
+    return lowpoly::modelPoint(q);
 }
 inline Vec normal(const Matrices& matrices,int bone,Vec n){
     Vec q=blank::vector(matrices[bone],n);return unit({-q.x,q.y,-q.z});

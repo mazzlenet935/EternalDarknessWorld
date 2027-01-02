@@ -96,7 +96,7 @@ inline lowpoly::Matrices transforms(const blank::Pose& pose,const Appearance& ap
 }
 inline Vec point(const lowpoly::Matrices& matrices,int bone,Vec local,const Appearance& a){
     Vec q=blank::point(matrices[bone],deform(blank::add(blank::bones[bone].pivot,blank::mul(local,16.f)),a,bone));
-    return {-q.x*blank::modelScale,(q.y+.2f)*blank::modelScale,-q.z*blank::modelScale};
+    return lowpoly::modelPoint(q);
 }
 // Both halves of a joint use the same rest-space weights, including fitted clothes.
 inline Vec surfacePoint(const lowpoly::Matrices& m,int bone,Vec local,const Appearance& a){

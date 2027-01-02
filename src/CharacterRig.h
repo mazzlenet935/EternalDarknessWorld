@@ -1,6 +1,6 @@
 #pragma once
 #include "EASEditor.h"
-#include "Appearance.h"
+#include "ZoraRig.h"
 namespace edw::character {
 // character(3).fbx 6100. LimbNode hierarchy and rest positions (cm).
 // Keep the animation channel IDs shared with the weighted EDW meshes.
@@ -103,8 +103,12 @@ inline void install(eas::Draft& d,const appearance::Appearance& look,bool neutra
         r.aliases[b]=j.name;r.parent[b]=j.parent;
         if(b<eas::base)continue;
         int anchor=b<=44?10:b<65?17:b<85?23:b<87?38:41;
+        if(b>=45&&b<85){
+            int k=(b-45)%20;
+            r.rest[b]=appearance::deform(zora::fingerPivot(look.body,k/4,k%4,b<65),look,anchor);
+            r.bound[b]=true;continue;
+        }
         Vec delta=blank::sub(j.bind,source(anchor));
-        if(anchor==17||anchor==23)delta=blank::rotate(delta,{0,0,anchor==17?90.f:-90.f});
         delta.z=-delta.z;
         Vec p=blank::add(appearance::bindPivot(anchor,look),blank::mul(delta,anchor==10?.34f:.20f));
         r.rest[b]=appearance::deform(p,look);r.bound[b]=true;

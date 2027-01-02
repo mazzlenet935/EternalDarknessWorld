@@ -48,6 +48,8 @@ struct Plane {
     }
 };
 struct Draft {
+    std::array<uint64_t,2> hiddenAreas{};
+    bool areaHidden(int id)const{return id>=20000&&id<20073&&(hiddenAreas[(id-20000)/64]&(uint64_t(1)<<((id-20000)%64)));}
     Plane plane;
     identity::Motion motion;
     Rig rig;

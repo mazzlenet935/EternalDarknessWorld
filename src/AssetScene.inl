@@ -250,8 +250,8 @@ static Vec labPanelPoint(float x,float y){
 }
 static int labBodyRow(float x,float y){
     auto p=labPanelPoint(x,y);
-    if(!eal::rigged||p.y<42||p.y>=282||p.x<6||p.x>=260)return -1;
-    return eas::parts[2*int((p.y-42)/30)+(p.x>=133)];
+    if(!eal::rigged||p.y<42||p.y>=252||p.x<6||p.x>=260)return -1;
+    return studioZones::row(2*int((p.y-42)/30)+(p.x>=133));
 }
 static int labObjectRow(float x,float y){
     auto p=labPanelPoint(x,y);
@@ -306,7 +306,7 @@ static bool labRelease(float x,float y){
     if(labRow>=0){
         int i=labRow;labRow=-1;
         int b=labBodyRow(x,y),target=labObjectRow(x,y);auto p=labPanelPoint(x,y);
-        if(b>=0)labParent(i,-2-b);
+        if(b>=0)labParent(i,-2-studioZones::driver(b));
         else if(target>=0&&target!=i)labParent(i,target);
         else if(p.y>=582&&p.y<=630)labParent(i,-1);
         return true;

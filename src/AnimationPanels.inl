@@ -11,15 +11,29 @@ auto tabs=[&](bool left,float width,const char* one,const char* two,const char* 
 };
 if(id==dock::Library){
     tabs(true,86,"HUESOS","PARTES","MALLAS");
+    if(editor.left==1&&eas::draft){
+        for(int j=0;j<studioZones::pageSize;++j){
+            int z=studioZones::row(j);if(z<0)break;
+            int b=studioZones::driver(z);
+            bool hidden=eas::draft->areaHidden(z)||eas::draft->rig.hidden[b];
+            button(eal::active?6+127*(j%2):10,eal::active?42+30*(j/2):44+j*29,eal::active?124:245,27,
+                std::string(hidden?"+ ":"")+studioZones::label(studioZones::page*studioZones::pageSize+j),[z,b](HWND){
+                if(eal::active)labPick(-1);
+                if(eas::draft->areaHidden(z)||eas::draft->rig.hidden[b]){
+                    easRecord();int k=z-int(gizmo::HeadZone);
+                    eas::draft->hiddenAreas[k/64]&=~(uint64_t(1)<<(k%64));
+                    eas::draft->rig.hidden[b]=false;eas::draft->dirty=true;
+                }
+                easSelect(z,true);
+            },editor.part==z);
+        }
+        int py=eal::active?253:456;
+        button(6,py,40,27,"<",[](HWND){studioZones::page=(studioZones::page+studioZones::pages-1)%studioZones::pages;});
+        label(47,py,172,27,"ZONAS "+std::to_string(studioZones::page+1)+" / "+std::to_string(studioZones::pages),cyan,true,1.5f);
+        button(220,py,40,27,">",[](HWND){studioZones::page=(studioZones::page+1)%studioZones::pages;});
+    }
     if(eal::active&&editor.left==1){
-        if(eal::rigged)for(int j=0;j<int(std::size(eas::parts));++j){
-            int b=eas::parts[j];bool hidden=labRig.rig.hidden[b];
-            button(6+127*(j%2),42+30*(j/2),124,28,std::string(hidden?"+ ":"")+eas::partNames[j],[b](HWND){
-                labPick(-1);
-                if(labRig.rig.hidden[b]){labRecord();labRig.rig.hidden[b]=false;}
-                easSelect(b,true);
-            },editor.part==b);
-        }else label(6,58,254,40,"SIN ESQUELETO",muted,true);
+        if(!eal::rigged)label(6,58,254,40,"SIN ESQUELETO",muted,true);
         labFirst=std::clamp(labFirst,0,std::max(0,int(labObjects.size())-7));
         button(6,284,40,35,"<",[](HWND){labFirst-=7;});
         label(47,284,172,35,"OBJETOS / "+std::to_string(labObjects.size()),cyan,true,1.55f);
@@ -42,16 +56,6 @@ if(id==dock::Library){
         return;
     }
     if(editor.left==1){
-        for(int j=0;j<int(std::size(eas::parts));++j){
-            int b=eas::parts[j];
-            bool hidden=eas::draft&&eas::draft->rig.hidden[b];
-            button(10,44+j*29,245,27,std::string(hidden?"+ ":"")+char(65+j)+"  "+eas::partNames[j],[b](HWND){
-                if(eas::draft&&eas::draft->rig.hidden[b]){
-                    easRecord();eas::draft->rig.hidden[b]=false;eas::draft->dirty=true;
-                }
-                easSelect(b,true);
-            },editor.part==b);
-        }
         label(10,520,245,25,"DEL  /  QUITAR PARTE",muted,true);
         label(10,550,245,25,"+  /  RESTAURAR",muted,true);
         return;

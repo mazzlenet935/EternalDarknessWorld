@@ -30,7 +30,7 @@ static void labMenu(HWND hwnd,int which){
     };
     auto separator=[&]{AppendMenuW(menu,MF_SEPARATOR,0,nullptr);};
     if(which==0){
-        item(1,L"Cambiar modelo...");separator();
+        eterUI::items(menu,eterUI::Asset);item(1,L"Cambiar modelo...");separator();
         item(2,L"Abrir esqueleto...\tCtrl+O",false,eal::rigged);
         item(3,L"Guardar esqueleto...\tCtrl+S",false,eal::rigged);
         separator();item(4,L"Cerrar EAL\tEsc");
@@ -61,7 +61,7 @@ static void labMenu(HWND hwnd,int which){
     ClientToScreen(hwnd,&pt);
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,hwnd,nullptr);
     DestroyMenu(menu);
-    if(!id)return;
+    if(!id||eterUI::action(hwnd,id,eterUI::Asset))return;
     if(id==1){labChoose(hwnd);return;}
     if(id==2||id==3){labRigFile(hwnd,id==3);return;}
     if(id==4){animationWorkspace(false);return;}

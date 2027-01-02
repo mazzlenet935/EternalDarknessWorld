@@ -81,10 +81,11 @@ static void easTool(int index){
     eas::edit.tool=index;if(index&&(!eal::active||eal::selected<0))eas::camera.bones=true;
 }
 static void easSelect(int b,bool part){
+    int area=b;if(part)b=studioZones::driver(b);
     auto& a=eas::state;auto& e=eas::edit;
     if(!eas::draft||b<0||b>=eas::draft->rig.count||eas::draft->rig.deleted[b])return;
     if(eal::active)eal::selected=-1;
-    a.bone=b;e.clear();e.part=part?b:-1;eas::camera.selected=true;
+    a.bone=b;e.clear();e.part=part?area:-1;eas::camera.selected=true;
     if(!part){
         e.left=0;
         for(int p=eas::draft->rig.parent[b];p>=0;p=eas::draft->rig.parent[p])a.folded[p]=false;
@@ -180,7 +181,9 @@ static void easDelete(){
             if(!studioAudio::save())easTell("ERROR AL GUARDAR AUDIO");
         }
     }else if(!eal::active&&e.key>=0){easRecord();d.remove(a.bone,e.channel,e.key);}
-    else if(e.part>=0){easRecord();d.rig.hidden[e.part]=true;d.dirty=true;eas::camera.selected=false;}
+    else if(e.part>=0){easRecord();if(gizmo::native(e.part)){
+        int z=e.part-int(gizmo::HeadZone);d.hiddenAreas[z/64]|=uint64_t(1)<<(z%64);
+    }else if(e.part<d.rig.count)d.rig.hidden[e.part]=true;d.dirty=true;eas::camera.selected=false;}
     else if(eas::camera.selected&&e.left==0){
         if(!a.bone){easTell("LA RAIZ ESTA PROTEGIDA");return;}
         easRecord();d.rig.erase(a.bone);d.dirty=true;a.bone=0;eas::camera.selected=false;a.tree();
@@ -370,8 +373,8 @@ static bool easContext(HWND hwnd,int mx,int my){
         }else if(e.left==1){
             if(eal::active)return false;
             int j=int((local-44)/29);
-            if(local<44||j>=int(std::size(eas::parts))||rig.deleted[eas::parts[j]])return false;
-            easSelect(eas::parts[j],true);
+            int z=studioZones::row(j);if(local<44||z<0||rig.deleted[studioZones::driver(z)])return false;
+            easSelect(z,true);
         }else return false;
     }else if(panel==dock::Viewport&&eas::camera.bones){
         int hit=-1;float best=10;
