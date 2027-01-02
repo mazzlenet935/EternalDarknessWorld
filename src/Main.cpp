@@ -952,6 +952,9 @@ struct ClothFilter {
 static adaptive::Stats adaptiveFrame;
 static adaptive::FittedCache sharedFitted;
 struct DirectEdit {
+    bool collecting=false;
+    size_t nativeSelection=gizmo::none;
+    std::vector<gizmo::EyeFace> eyes;
     size_t selected=gizmo::none,base=0;
     gizmo::Tool tool=gizmo::Select;
     size_t pendingPick=gizmo::none;int pickX=0,pickY=0;bool pickGesture=false;
@@ -966,7 +969,7 @@ struct DirectEdit {
     creator::Layer initial{},otherInitial{};
     size_t other=gizmo::none;
     bool iris=false;
-    void clear(){selected=gizmo::none;pendingPick=gizmo::none;pickGesture=false;handles.clear();dragging=false;}
+    void clear(){nativeSelection=gizmo::none;selected=gizmo::none;pendingPick=gizmo::none;pickGesture=false;handles.clear();dragging=false;}
 };
 static DirectEdit direct;
 static bool eyeMirror=false;
@@ -1795,6 +1798,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
             if(originalFace&&skinMesh&&t.feature==portrait::Iris)continue;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
+            if(direct.collecting){
+                size_t firstVertex=v.size()-direct.base;
+                size_t target=skinMesh?gizmo::target(t,bodyChoice,originalFace,style):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
+                auto& ranges=direct.ranges;
+                if(!ranges.empty()&&ranges.back().id==target&&ranges.back().last==firstVertex)ranges.back().last+=3;
+                else ranges.push_back({firstVertex,firstVertex+3,target,{}});
+            }
             if(editingSkin)easSkinFaces.emplace_back(v.size(),eas::partOf(t.bone));
             float layerGlow=skinMesh?0.f:labSurface(hair?10:t.bone);
             for(size_t i=0;i<3;++i){
@@ -1856,6 +1866,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     auto bind=anatomy::rest(t.bone,t.points[i]);
                     if(t.feature==portrait::Sclera){
                         auto uv=portrait::eyeUV(bind,bodyChoice,style,gaze);
+                        if(direct.collecting){
+                            if(!i)direct.eyes.push_back({v.size()-direct.base,{}});
+                            direct.eyes.back().uv[i]=uv;
+                        }
                         int white=dye(portrait::Whites,0xffffff),iris=dye(portrait::Irises,0xffffff);
                         auto pair=[&](int shift){return float(((white>>shift)&255)*256+((iris>>shift)&255));};
                         float code=1300.f+irisSlot+(style.color[portrait::Irises]>=0?65.f:0.f);
@@ -2835,7 +2849,7 @@ static constexpr const char* chapterNames[]={"ORIGEN","ANATOMIA","ROSTRO","ROSTR
 static constexpr int chapterRows[]={5,5,8,5,5,5};
 static constexpr const char* portraitPages[]={"CEJAS / PESTANAS","OJOS / IRIS","NARIZ","OREJAS","BOCA","BARBILLA"};
 static int portraitPage=0;
-static int portraitChannel=0;
+static int portraitChannel=0,makeupTab=0;
 static int chapterOf(EC id){
     for(int i=0;i<int(std::size(chapters));++i)for(int j=0;j<chapterRows[i];++j)if(chapters[i][j]==id)return i;
     return 0;
@@ -3273,7 +3287,23 @@ static void selectViewportPiece(size_t id){
     }
     auto oldZoom=previewZoom,oldX=panX,oldY=panY,oldPitch=previewPitch,oldYaw=previewYaw;
     bool close=faceFocus;
-    selectInstalled(id);if(iris)section=EC::Iris;hits.clear();
+    if(gizmo::native(id)){
+        using namespace gizmo;
+        if(id<=LeftLegZone){
+            switchECC(id==HeadZone?EC::Head:id==TorsoZone?EC::Body:id>=RightLegZone?EC::Legs:EC::Rig);
+            regionIndex=id-HeadZone+1;legAdjust=id>=RightLegZone;
+        }else if(id==HairZone||id==ClothZone||id==LinerZone){
+            switchECC(id==HairZone?EC::Hair:id==ClothZone?EC::Clothes:EC::Makeup);
+            if(id==LinerZone)makeupTab=0;
+        }else{
+            switchECC(EC::Portrait);
+            portraitPage=id<=LashZone?0:id<=IrisZone?1:id==NoseZone?2:id==EarZone?3:id==MouthZone?4:5;
+            portraitChannel=id==LashZone||id==IrisZone?1:0;
+        }
+        direct.nativeSelection=id;
+        dock::layout.show(dock::Inspector);saveError.clear();
+    }else{selectInstalled(id);if(iris)section=EC::Iris;}
+    hits.clear();
     previewZoom=oldZoom;panX=oldX;panY=oldY;previewPitch=oldPitch;previewYaw=oldYaw;faceFocus=close;
 }
 static void pageECC(int d){
@@ -3705,6 +3735,37 @@ static bool inECC(float x,float y){
     auto r=dock::layout.get(dock::Viewport);float px=(x+1)*683,py=(1-y)*372;
     return !r.folded&&dock::layout.at(px,py)==dock::Viewport&&py>=r.y+26&&py<r.y+r.h-32;
 }
+static size_t viewportTarget(float x,float y){
+    auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&direct.vp));
+    auto unproject=[&](float z){
+        XMFLOAT3 p;XMStoreFloat3(&p,XMVector3TransformCoord(XMVectorSet(x,y,z,1),inverse));
+        return Vec{p.x,p.y,p.z};
+    };
+    auto origin=unproject(0);
+    return gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)),&direct.eyes);
+}
+static void lightViewport(std::vector<Vertex>& v){
+    if(direct.points.empty()||direct.trial||eal::studio()||animalPreview>=0)return;
+    size_t hover=!direct.dragging&&inECC(mouseX,mouseY)?viewportTarget(mouseX,mouseY):gizmo::none;
+    size_t selected=direct.nativeSelection;
+    if(layerPanel&&direct.selected!=gizmo::none){
+        selected=direct.selected;
+        if(selected<modelExtra.layers.size()&&section==EC::Iris&&modelExtra.layers[selected].iris)selected+=irisHit;
+    }
+    if(hover==gizmo::none&&selected==gizmo::none)return;
+    float pulse=.34f+.16f*std::sin(identityClock*6.28f);
+    auto glow=[&](size_t id){return (id<1024?id&~rightHit:id)==selected?pulse:id==hover?.26f:0.f;};
+    for(auto& r:direct.ranges){
+        if(r.last>direct.points.size())continue;
+        float strength=glow(r.id);
+        if(r.id==gizmo::WhiteZone){
+            // Encode separate iris and white strengths on their shared surface.
+            float iris=glow(gizmo::IrisZone);
+            if(iris>0||strength>0)strength=1+std::round(strength*255)*256+std::round(iris*255);
+        }
+        if(strength>0)for(size_t j=r.first;j<r.last;++j)v[direct.base+j].ui=-strength;
+    }
+}
 static void endDock(){
     if(dock::layout.drag>=0){dock::layout.drag=-1;dock::persist();}
 }
@@ -3718,7 +3779,10 @@ static void tryAvatar(std::vector<Vertex>& v,const World& mannequin,const lowpol
             return;
         }
     }
+    direct.eyes.clear();
+    direct.collecting=workshop::modern&&!eal::studio();
     avatar(v,mannequin,false,catalog,true);
+    direct.collecting=false;
     if(eal::studio())return;
     direct.points.reserve(v.size()-direct.base);
     for(size_t i=direct.base;i<v.size();++i)direct.points.push_back({v[i].x,v[i].y,v[i].z});
@@ -3822,15 +3886,9 @@ static void creatorClick(HWND hwnd,int mx,int my){
                 }
             }
             if(!direct.points.empty()){
-                auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&direct.vp));
-                auto unproject=[&](float z){
-                    XMFLOAT3 p;XMStoreFloat3(&p,XMVector3TransformCoord(XMVectorSet(x,y,z,1),inverse));
-                    return Vec{p.x,p.y,p.z};
-                };
-                auto origin=unproject(0);
-                auto id=gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)));
-                if(editableHit(id)||sewing.installed(id)){
-                    if(direct.tool==gizmo::Select){
+                auto id=viewportTarget(x,y);
+                if(gizmo::native(id)||editableHit(id)||sewing.installed(id)){
+                    if(gizmo::native(id)||direct.tool==gizmo::Select){
                         direct.pendingPick=id;direct.pickGesture=true;direct.pickX=mx;direct.pickY=my;
                     }else{selectViewportPiece(id);return;}
                 }
@@ -4148,7 +4206,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         if(mode==Mode::Creator&&eal::active&&labRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
         if(mode==Mode::Creator&&eal::editing()&&easRelease(1366.f*GET_X_LPARAM(lp)/std::max(1u,width),744.f*GET_Y_LPARAM(lp)/std::max(1u,height))){ReleaseCapture();return 0;}
         eas::state.scrubbing=false;direct.dragging=false;scrubRow=-1;if(dock::layout.drag>=0){endDock();ReleaseCapture();return 0;}if(commandOpen||campMenu||radialPage||(worldEdit.wand&&mode==Mode::Playing&&!inventoryOpen))return 0;if(mode==Mode::Build){buildEvents.push_back({1,GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});ReleaseCapture();return 0;}mineHeld=leftAimHeld=false;if(mode==Mode::Playing&&!inventoryOpen)mouseUpLeft=true;if(mode==Mode::Playing&&inventoryOpen){rpgUp(hwnd,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));if(!captured)ReleaseCapture();return 0;}if(mode==Mode::Creator){
-        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(editableHit(direct.pendingPick)||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
+        if(direct.pickGesture&&gizmo::clickGesture(GET_X_LPARAM(lp),GET_Y_LPARAM(lp),direct.pickX,direct.pickY)&&(gizmo::native(direct.pendingPick)||editableHit(direct.pendingPick)||sewing.installed(direct.pendingPick))){auto id=direct.pendingPick;selectViewportPiece(id);}
         direct.pickGesture=false;direct.pendingPick=gizmo::none;previewDrag=false;dragSlider=-1;wheelDragging=false;ReleaseCapture();}return 0;
     case WM_CAPTURECHANGED:labRow=labAxis=labDrag=-1;eas::edit.release();eas::state.scrubbing=false;direct.dragging=false;direct.pickGesture=false;direct.pendingPick=gizmo::none;scrubRow=-1;endDock();cancelHands();if(inventoryOpen){floatingBag.dragging=false;rpgPressed=false;}if(mode==Mode::Build)buildRotating=false;if(mode==Mode::Playing){leftAimHeld=rightAimHeld=mineHeld=placeHeld=false;leftAimPulse=rightAimPulse=0;}if(mode==Mode::Creator){previewDrag=false;dragSlider=-1;wheelDragging=false;}return 0;
     case WM_MOUSEWHEEL:
@@ -4754,7 +4812,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
         }
     };
     if(section==EC::Portrait||section==EC::Makeup){
-        static int makeupTab=0;
+
         int page=section==EC::Makeup?6+makeupTab:portraitPage;
         if(section==EC::Makeup){
             for(int j=0;j<2;++j)button(1006+171*j,76,169,26,j?"LABIAL":"DELINEADO",[j](HWND){makeupTab=j;portraitChannel=0;},j==makeupTab);
@@ -5742,7 +5800,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.36 Liner",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.37 Focus",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);
@@ -6744,7 +6802,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
             if(mode==Mode::Tailor){
                 XMStoreFloat4x4(&atelier::matrix,view*projection);atelier::ui(v,aspect);
             }else if(mode==Mode::Library){libraryUI(v,aspect,renderer,catalog);}
-            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eal::editing())easHoverSkin(v);creatorUI(v,aspect,catalog);}
+            else if(creating){XMStoreFloat4x4(&direct.vp,view*projection);if(eal::editing())easHoverSkin(v);else lightViewport(v);creatorUI(v,aspect,catalog);}
             else if(mode==Mode::Build){buildHud(v,aspect);}
             else if(mode==Mode::Paused&&renderPanel){drawRenderPanel(v,aspect);}
             else if(mode==Mode::Paused){

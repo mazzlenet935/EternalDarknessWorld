@@ -4,7 +4,7 @@ inline constexpr const char* shader=R"(
 cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; float4 reliefParams; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
-struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;nointerpolation float glow:TEXCOORD5;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
 o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.irisTint=1;
 if((v.mat>=1300&&v.mat<1430)||(v.mat>=1230&&v.mat<=1240)){
@@ -18,7 +18,7 @@ if(v.mat>=1450&&v.mat<=1454){
     o.irisTint=v.c-32768.0*skin;
     o.c=skin*packTint.xyz/255.0;
 }
-o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
+o.glow=max(0.0,-v.ui);o.world=v.p; o.mat=v.mat; o.fabric=v.fabric; o.fog=v.ui>0.5?0:saturate((distance(v.p,eye.xyz)-24)/(abs(v.mat-990.0)<.5?640.0:75.0)); return o;}
 float pixelNoise(float2 p) {return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453);}
 // Quadratic B-spline reconstruction from the nine surrounding pattern
 // samples. Threshold the continuous field rather than blurring the dyes.
@@ -236,6 +236,7 @@ R"(float4 PS(P p):SV_TARGET {
   if(p.mat==-12){float4 art=libraryArt.Sample(rpgSampler,p.c.xy);art.rgb+=float3(.42,1,1)*max(0,p.c.z-1);return art;}
   if(p.mat<-.5){float4 art=rpgArt.Sample(rpgSampler,float3(p.c.xy,-p.mat-1));art.a*=p.c.z;if(p.mat==-8)art.rgb+=float3(.42,1,1)*p.fabric.x;return art;}
   float3 color=p.c;float alpha=1;
+  float focus=p.glow;
   int sid=-1;
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
@@ -298,6 +299,11 @@ R"(float4 PS(P p):SV_TARGET {
       float shine=min(length((pos-float2(.38,.45))*float2(.85,1))-.21,
                       length(pos-float2(-.57,-.28))-.065);
       dye=lerp(dye,float3(.88,.94,1),1-smoothstep(-.012,.012,shine));
+    }
+    if(focus>=1){
+      float pairValue=focus-1;
+      float whiteFocus=floor(pairValue/256);
+      focus=lerp(whiteFocus,pairValue-256*whiteFocus,mask)/255;
     }
     color=lerp(p.c,dye,mask)*packTint.xyz;
 )"
@@ -487,6 +493,7 @@ R"(  }else if(p.mat>989.5&&p.mat<990.5){
     else if(id==10){color*=.55+.55*n+.38*grain;}
     else color*=.86+.23*n;
   }
+  if(focus>0)color=lerp(color,float3(.32,1,.91),saturate(focus));
   if(solar.w>.5){
     float3 lightColor=lerp(float3(.38,.47,.71),float3(1.06,1.03,.98),daylight());
     lightColor+=twilight()*float3(.31,.06,-.08);

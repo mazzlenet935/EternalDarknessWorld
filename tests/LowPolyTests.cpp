@@ -1,3 +1,4 @@
+#include "ViewportTools.h"
 #include "Chibi.h"
 #include "Portrait.h"
 #include "SecondaryMotion.h"
@@ -9,6 +10,28 @@ int main(int argc,char** argv){
     if(argc!=2)return 1;
     edw::lowpoly::Catalog c(argv[1]);
     check(edw::lowpoly::load(std::filesystem::path(argv[1])/"male.bin").size()==11500,"male source triangle count");
+    {
+        using namespace edw::gizmo;
+        std::vector<edw::Vec> pts{{0,0,2},{1,0,2},{0,1,2}};
+        std::vector<Range> ranges{{0,3,WhiteZone,{}}};
+        EyeFace triangle{};
+        triangle.uv={edw::Vec{0,0,0},edw::Vec{2,0,0},edw::Vec{0,2,0}};
+        std::vector<EyeFace> eyes{triangle};
+        check(pick(pts,ranges,{.2f,.2f,0},{0,0,1},&eyes)==IrisZone,"iris center");
+        check(pick(pts,ranges,{.8f,.1f,0},{0,0,1},&eyes)==WhiteZone,"eye white");
+        pts.insert(pts.end(),{{0,0,1},{1,0,1},{0,1,1}});
+        check(pick(pts,ranges,{.2f,.2f,0},{0,0,1},&eyes)==none,"occluded iris");
+        ranges.push_back({3,6,LashZone,{}});
+        check(pick(pts,ranges,{.2f,.2f,0},{0,0,1},&eyes)==LashZone,"foreground eyelash");
+        check(clickGesture(1,1,0,0)&&!clickGesture(8,1,0,0),"orbit gesture");
+        for(size_t id=0;id<c.sections.size();++id){
+            std::map<size_t,int> counts;
+            for(auto& t:c.sections[id])++counts[target(t,id,id!=0,{})];
+            for(size_t i=HeadZone;i<=LeftLegZone;++i)check(counts[i]>0,"body pick zone");
+            if(id)for(auto zone:{BrowZone,LashZone,WhiteZone,NoseZone,EarZone,MouthZone,ChinZone,LinerZone})
+                check(counts[zone]>0,"portrait pick zone");
+        }
+    }
     for(size_t id=1;id<c.bodies.size();++id){
         // Verify the asset and check exact preservation of imported faces.
         const auto mesh=edw::lowpoly::load(std::filesystem::path(argv[1])/
