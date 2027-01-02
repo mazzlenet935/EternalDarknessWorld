@@ -279,12 +279,15 @@ struct Rig {
     }
     Vec chest(Vec p,int size,bool female,int type=0,int gap=0,float mobile=1.f,size_t body=lowpoly::age25)const{
         if(p.z>=0||(!female&&!size)||body==lowpoly::age16)return p;
-        const float center=female?(body==lowpoly::age35?28.05f:27.82f):26.8f;
+        // Legacy callers pass only the sex flag. Keep the profile origin
+        // and the anatomical boundary on the same base mesh.
+        const size_t shape=female?(body==lowpoly::age35?lowpoly::age35:lowpoly::age25):0;
+        const float center=lowpoly::chestCenter(shape).y;
         Vec sample=p;
         sample.y=(p.y-(center-25.f)/16.f)*1.45f+.043f;
         auto& profile=morphology::profiles[std::clamp(type,0,morphology::count-1)];
         float u=(morphology::chestAxis(p.x)-(.091f+profile.spread+.004f*gap))/profile.width;
-        float envelope=anatomy::ease(-lowpoly::chestLine(anatomy::rest(4,p),body)/.29f);
+        float envelope=anatomy::ease(-lowpoly::chestLine(anatomy::rest(4,p),shape)/.29f);
         float w=envelope*morphology::chestWeight(sample,type,gap);
         // Redistribute the built-in projection instead of stacking a second peak.
         float original=envelope*morphology::chestWeight(sample,0,0);
