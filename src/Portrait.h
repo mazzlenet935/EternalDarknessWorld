@@ -16,6 +16,9 @@ struct Style {
     std::array<int,Dyes> color{-1,-1,-1,-1,-1,-1,-1,-1};
     int texture=0;
     int liner=-1,linerStrength=10;
+    enum Paint {LidInk,EarInk,Blush,Freckles,LipAlpha,PaintCount};
+    std::array<int,PaintCount> tint{0x6a2313,0x6a2313,0xe97478,0x804626,0};
+    std::array<int,PaintCount> opacity{10,10,0,0,10};
     bool operator==(const Style&)const=default;
     float amount(int field)const{return shape[field]*.1f;}
 };

@@ -73,15 +73,21 @@ static_assert(std::size(shapes)==lowpoly::bodyCount);
 }
 namespace edw::lowpoly {
 // Bind-space panels. The letter is shared by EAS, tailoring and mannequin labels.
-inline constexpr int panelBones[]={10,7,4,33,15,16,17,21,22,23,36,37,38,39,40,41};
-inline constexpr const char* panelNames[]={"CRANEO","CUELLO","TORSO","CADERA","BRAZO IZQ","ANTEBRAZO IZQ","MANO IZQ","BRAZO DER","ANTEBRAZO DER","MANO DER","MUSLO IZQ","PANTORRILLA IZQ","PIE IZQ","MUSLO DER","PANTORRILLA DER","PIE DER"};
+inline constexpr int panelBones[]={10,7,4,33,15,16,17,21,22,23,36,37,38,39,40,41,42,43,44,45};
+inline constexpr const char* panelNames[]={"CRANEO","CUELLO","TORSO","CADERA","BRAZO IZQ","ANTEBRAZO IZQ","PALMA IZQ","BRAZO DER","ANTEBRAZO DER","PALMA DER","MUSLO IZQ","PANTORRILLA IZQ","PIE IZQ","MUSLO DER","PANTORRILLA DER","PIE DER","HOMBRO IZQ","HOMBRO DER","PULGAR IZQ","PULGAR DER"};
 inline int panelIndex(int b){
-    for(int i=0;i<16;++i)if(panelBones[i]==b)return i;
+    for(int i=0;i<int(std::size(panelBones));++i)if(panelBones[i]==b)return i;
     return -1;
 }
 struct Collar {float socket,neck,skull,width;};
 inline constexpr Collar collars[]={{2.92f,30.5f,31.65f,1.73f},{2.43f,30.7f,31.55f,2.54f},
     {2.62f,29.95f,30.98f,2.85f},{2.37f,30.85f,31.7f,2.4f}};
+// 42..45 are panel keys only, never skeleton indices.
+inline int panelKey(int b,Vec p,size_t id){
+    if((b==15||b==21)&&p.y>=appearance::shapes[id].shoulder.y-1.05f)return b==15?42:43;
+    if((b==17||b==23)&&p.z<-.63f&&p.y>15.55f)return b==17?44:45;
+    return b;
+}
 inline Vec panelCoords(Vec p,int b,size_t id){
     const auto& r=appearance::shapes[id];auto h=collars[id];
     Vec high{0,h.neck,0},low{0,20,0};float width=h.socket;
@@ -94,9 +100,12 @@ inline Vec panelCoords(Vec p,int b,size_t id){
     if(b==36||b==39){high=r.hip;high.y=18;low=r.knee;width=1.37f;}
     if(b==37||b==40){high=r.knee;low=r.ankle;width=.94f;}
     if(b==38||b==41){high=low=r.ankle;low.y=0;low.z+=.85f;width=.86f;}
+    if(b==15||b==21)high.y=r.shoulder.y-1.05f;
+    if(b==42||b==43){high=low=r.shoulder;high.y=h.neck;low.y=r.shoulder.y-1.05f;width=.86f;}
+    if(b==44||b==45){high=low=r.wrist;low.y=15.55f;high.z=low.z=-.99f;width=.36f;}
     float y=(p.y-low.y)/(high.y-low.y);
     auto mid=blank::mix(low,high,std::clamp(y,0.f,1.f));
-    if((b>=21&&b<=23)||b>=39)mid.x=-mid.x;
+    if((b>=21&&b<=23)||(b>=39&&b<=41)||b==43||b==45)mid.x=-mid.x;
     return {(p.x-mid.x)/width,y,p.z-mid.z};
 }
 inline std::string panelId(int b,Vec q){
@@ -108,7 +117,7 @@ inline std::string panelId(int b,Vec q){
 inline Mesh sectionBody(const Mesh& raw,size_t id){
     const auto& rig=appearance::shapes[id];
     auto h=collars[id];
-    std::array<float,13> cuts{25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
+    std::array<float,15> cuts{15.55f,rig.shoulder.y-1.05f,25.f,h.neck,h.skull,rig.ankle.y,rig.knee.y,15.6f,rig.wrist.y,18.f,20.f,rig.hip.y,rig.elbow.y,26.f,rig.shoulder.y};
     std::sort(cuts.begin(),cuts.end());
     struct Corner{Vec p,n;unsigned char joint;std::array<unsigned char,3> tint;FaceUV uv;std::array<signed char,3> ear;};
     Mesh result;
@@ -142,8 +151,8 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                 result.push_back(f);
             }
         };
-        auto split=[&](Ring& ring,int& n,float plane,bool lateral,auto& output){
-            auto coord=[&](const Corner& c){return lateral?c.p.x:c.p.y;};
+        auto split=[&](Ring& ring,int& n,float plane,int lateral,auto& output){
+            auto coord=[&](const Corner& c){return lateral==2?c.p.z:lateral?c.p.x:c.p.y;};
             bool lo=false,hi=false;
             for(int j=0;j<n;++j){lo|=coord(ring[j])<plane;hi|=coord(ring[j])>plane;}
             if(!hi)return false;
@@ -158,7 +167,7 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
                     float w=(plane-coord(a))/(coord(b)-coord(a));
                     Corner cut=w<=.5f?a:b;
                     cut.p=blank::mix(a.p,b.p,w);
-                    (lateral?cut.p.x:cut.p.y)=plane;
+                    (lateral==2?cut.p.z:lateral?cut.p.x:cut.p.y)=plane;
                     cut.n=unit(blank::mix(a.n,b.n,w));
                     for(int axis=0;axis<3;++axis)cut.ear[axis]=static_cast<signed char>(std::lround(a.ear[axis]+w*(b.ear[axis]-a.ear[axis])));
                     cut.uv.u=uint16_t(std::lround(a.uv.u+w*(int(b.uv.u)-a.uv.u)));
@@ -171,6 +180,8 @@ inline Mesh sectionBody(const Mesh& raw,size_t id){
         };
         auto band=[&](Ring& ring,int n){
             float y=0;for(int j=0;j<n;++j)y+=ring[j].p.y;
+            if(y>=15.55f*n&&y<rig.wrist.y*n&&t.bone>=15&&t.bone<=25)
+                split(ring,n,-.63f,2,emit);
             if(y>=25*n&&y<h.neck*n){
                 if(split(ring,n,-h.socket,true,emit))split(ring,n,h.socket,true,emit);
             }

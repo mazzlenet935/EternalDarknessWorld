@@ -4,16 +4,26 @@ inline constexpr const char* shader=R"(
 cbuffer Scene : register(b0) { row_major float4x4 vp; float4 eye; float4 packTint; uint4 tiles[2]; float4 solar; float4 reliefParams; };
 Texture2DArray rpgArt : register(t0); Texture2D libraryArt : register(t1); SamplerState rpgSampler : register(s0);
 struct V {float3 p:POSITION;float3 c:COLOR;float ui:TEXCOORD0;float mat:TEXCOORD1;float2 fabric:TEXCOORD2;};
-struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;nointerpolation float glow:TEXCOORD5;};
+struct P {float4 p:SV_POSITION;float3 c:COLOR;float fog:TEXCOORD0;float3 world:TEXCOORD1;nointerpolation float mat:TEXCOORD2;float2 fabric:TEXCOORD3;nointerpolation float3 irisTint:TEXCOORD4;float glow:TEXCOORD5;float4 specks:TEXCOORD6;};
 P VS(V v) {P o; o.p=v.ui>0.5&&v.ui<1.5?float4(v.p,1):mul(float4(v.p,1),vp);
-o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<976))?v.c:v.c*packTint.xyz; o.irisTint=1;
-if((v.mat>=1300&&v.mat<1430)||(v.mat>=1230&&v.mat<=1240)){
+o.c=(v.ui>0.5||v.mat==990||(v.mat>=960&&v.mat<980))?v.c:v.c*packTint.xyz; o.irisTint=1;o.specks=0;
+if(v.mat>=1510&&v.mat<=1520){
+    float3 base=floor(v.c/65536);
+    float3 tail=v.c-65536*base;
+    o.c=base/255;
+    float3 lineRGB=floor(tail/256);
+    o.irisTint=lineRGB/255;
+    tail-=256*lineRGB;
+    o.specks.rgb=floor(tail/16)/15;
+    o.specks.a=fmod(tail.x,16)/15;
+}
+if((v.mat>=1800&&v.mat<1930)||(v.mat>=1300&&v.mat<1430)||(v.mat>=1230&&v.mat<=1240)){
     // Each channel carries two exact 8-bit values for iris or liner.
     float3 hi=floor(v.c/256.0);
     o.irisTint=(v.c-256.0*hi)/255.0;
     o.c=hi/255.0;
 }
-if(v.mat>=1450&&v.mat<=1454){
+if(v.mat>=1450&&v.mat<=1504){
     float3 skin=floor(v.c/32768.0);
     o.irisTint=v.c-32768.0*skin;
     o.c=skin*packTint.xyz/255.0;
@@ -154,7 +164,7 @@ float3 skyColor(float3 ray){
     sky+=star*smoothstep(.04,.37,ray.y)*(1-daylight())*smoothstep(.035,.05,moonDistance);
     return sky;
 }
-static const uint panelFont[20]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,29874u,31118u,25230u,5101u};
+static const uint panelFont[24]={23530u,27566u,14627u,27502u,31143u,18855u,15203u,23533u,29847u,10825u,23469u,31012u,23549u,24573u,11114u,18862u,5994u,23470u,29351u,9367u,29874u,31118u,25230u,5101u};
 )"
 R"(float4 PS(P p):SV_TARGET {
   if(p.mat==-20000)return float4(skyColor(normalize(p.c)),1);
@@ -195,14 +205,20 @@ R"(float4 PS(P p):SV_TARGET {
   }
 
   // Body-space guide lines are part of the white surface, with pixel-width antialiasing.
-  if(p.mat>=960 && p.mat<976){
+  if(p.mat>=960 && p.mat<980){
     int zone=(int)p.mat-960;
     float3 q=float3(p.fabric,p.c.b);
     float3 fw=max(fwidth(q),.0001);
     float dy=min(abs(q.y),abs(q.y-1));
     float dist=min(abs(q.x)/fw.x,min(dy/fw.y,abs(q.z)/fw.z));
     float armhole=abs(p.c.g)/max(.0001,fwidth(p.c.g));
-    if(zone==2||zone==4||zone==7)dist=min(dist,armhole);
+    if(zone==2||zone==4||zone==7||zone==16||zone==17)dist=min(dist,armhole);
+    if(zone==6||zone==9||zone==18||zone==19){
+        float seam=zone>=18?q.z-.36:q.z+.57;
+        float base=zone>=18?q.y:q.y-.319;
+        if(base>=0)dist=min(dist,abs(seam)/fw.z);
+        if(seam<0)dist=min(dist,abs(base)/fw.y);
+    }
     float coverage=1-smoothstep(.35,1.12,dist);
     // Same quadrant order as panelId. Hide labels before they overlap at distance.
     // Invert the surface-to-screen Jacobian so glyphs stay upright on either side.
@@ -212,7 +228,7 @@ R"(float4 PS(P p):SV_TARGET {
     float2 px=float2(diff.x*qdy.y-diff.y*qdy.x,qdx.x*diff.y-qdx.y*diff.x)/(abs(jac)>1.e-10?jac:1);
     int2 cell=(int2)floor(px/2.55+float2(3.5,2.5));
     if(abs(jac)>1.e-10 && fw.x<.046 && fw.y<.061 && all(cell>=0) && cell.x<7 && cell.y<5 && cell.x!=3){
-        int digit=16+(q.x>=0?1:0)+(q.z>=0?2:0);
+        int digit=20+(q.x>=0?1:0)+(q.z>=0?2:0);
         uint bits=panelFont[cell.x<3?zone:digit];
         if(((bits>>(cell.y*3+2-cell.x%4))&1u)!=0u)coverage=1;
     }
@@ -241,7 +257,11 @@ R"(float4 PS(P p):SV_TARGET {
   int codeMat=(int)p.mat;
   if(codeMat>=1001 && codeMat<1134)sid=clothMap[codeMat-1000];
   if(codeMat>=1200 && codeMat<1216)sid=stockMap[codeMat-1200];
-  if(codeMat>=1450 && codeMat<=1454){
+  bool irisOnly=codeMat>=1800&&codeMat<1930;
+  if(irisOnly)codeMat-=500;
+  if(codeMat>=1450 && codeMat<=1504){
+    float opacity=1-.1*floor((codeMat-1450)/5.0);
+    codeMat=1450+(codeMat-1450)%5;
     float3 upper=floor(p.irisTint/1024.0);
     float3 rem=p.irisTint-1024.0*upper;
     float3 lower=floor(rem/32.0);
@@ -268,7 +288,7 @@ R"(float4 PS(P p):SV_TARGET {
     float gloss=exp(-55*(y+.36)*(y+.36)-10*x*x);
     lipstick*=.76+.22*curve-.29*exp(-95*y*y);
     lipstick+=.16*gloss*(.78+.22*cos(uv.x*110));
-    color=lerp(p.c,lipstick,mask);
+    color=lerp(p.c,lipstick,mask*opacity);
   }else if(codeMat>=1300 && codeMat<1430){
     int slot=(codeMat-1300)%65;
     float2 pos=p.fabric;
@@ -300,6 +320,7 @@ R"(float4 PS(P p):SV_TARGET {
                       length(pos-float2(-.57,-.28))-.065);
       dye=lerp(dye,float3(.88,.94,1),1-smoothstep(-.012,.012,shine));
     }
+    if(irisOnly)clip(mask-.5);
     if(focus>=1){
       float pairValue=focus-1;
       float whiteFocus=floor(pairValue/256);
@@ -309,6 +330,19 @@ R"(float4 PS(P p):SV_TARGET {
 )"
 R"(  }else if(codeMat==1224){
     color=portraitArt.Sample(rpgSampler,p.fabric).rgb*packTint.xyz;
+  }else if(codeMat>=1510&&codeMat<=1520){
+    float3 tex=portraitArt.Sample(rpgSampler,p.fabric).rgb;
+    float ink=(1-smoothstep(139.0,198.0,tex.r*255))*saturate((tex.r-tex.b)*5);
+    float2 grid=p.fabric*106;
+    float2 cell=floor(grid);
+    float n=pixelNoise(cell);
+    float2 center=.22+.56*float2(pixelNoise(cell+19),pixelNoise(cell+83));
+    float radius=.06+.09*n;
+    float aa=clamp(length(fwidth(grid))*.45,.01,.15);
+    float dots=(1-smoothstep(radius-aa,radius+aa,length(frac(grid)-center)))*step(.54,n);
+    color=lerp(p.c,p.specks.rgb,dots*p.specks.a);
+    color=lerp(color,p.irisTint,ink*(codeMat-1510)*.1)*packTint.xyz;
+    if(focus>=1)focus=(focus-1)*ink;
   }else if(codeMat>=1230&&codeMat<=1240){
     float3 art=portraitArt.Sample(rpgSampler,p.fabric).rgb;
     float ink=(1-smoothstep(139.0,198.0,art.r*255.0))*saturate((art.r-art.b)*5);

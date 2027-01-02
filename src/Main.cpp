@@ -87,6 +87,7 @@
 using Microsoft::WRL::ComPtr;
 using namespace DirectX;
 using namespace edw;
+static std::vector<unsigned char> portraitInk;
 struct Vertex { float x,y,z,r,g,b,ui; float material=0; float fabricU=0,fabricV=0; };
 struct Color {float r,g,b;};
 static graphics::Settings renderOptions;
@@ -291,6 +292,10 @@ public:
         ComPtr<IWICBitmapScaler> scaler;ck(factory->CreateBitmapScaler(&scaler));ck(scaler->Initialize(frame.Get(),tw,th,WICBitmapInterpolationModeFant));
         ComPtr<IWICFormatConverter> convert;ck(factory->CreateFormatConverter(&convert));ck(convert->Initialize(scaler.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
         std::vector<BYTE> pixels(size_t(tw)*th*4);ck(convert->CopyPixels(nullptr,tw*4,UINT(pixels.size()),pixels.data()));
+        if(portrait){
+            portraitInk.resize(size_t(tw)*th);
+            for(size_t j=0;j<portraitInk.size();++j)portraitInk[j]=pixels[j*4]<178&&pixels[j*4]>pixels[j*4+2]+30;
+        }
         if(iris)*iris=std::move(pixels);else uploadImage(pixels,tw,th,portrait);iw=w0;ih=h0;return true;
       }catch(...){return false;}
     }
@@ -991,6 +996,10 @@ struct ClothFilter {
 static adaptive::Stats adaptiveFrame;
 static adaptive::FittedCache sharedFitted;
 struct DirectEdit {
+    struct FaceSample{size_t first;const lowpoly::Triangle* face;size_t target;};
+    std::vector<FaceSample> samples;
+    creator::Transform before{};
+    std::vector<lowpoly::FaceUV> texels;
     bool collecting=false;
     size_t nativeSelection=gizmo::none;
     std::vector<gizmo::EyeFace> eyes;
@@ -1220,6 +1229,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
         if(!preview&&(detail||first)&&(w.leftAttack.active()||w.rightAttack.active()))
             grip.build(w.leftAttack.weight(),w.rightAttack.weight());
         auto deformPart=[&](int bone,Vec point,bool hair,bool torso,bool rigid=false){
+            if(extra&&!extra->zones.empty()){
+                Vec bind=anatomy::rest(bone,point);
+                bind=gizmo::bodyEdit(bind,bone,bodyChoice,*extra);
+                size_t part=hair?gizmo::HairZone:gizmo::ClothZone;
+                if(hair&&extra->zones.count(part))bind=gizmo::applyZone(bind,blank::bones[hair?10:33].pivot,extra->zones.at(part),1);
+                point=anatomy::local(bone,bind);
+            }
             if(torso&&!hair&&!rigid)point=helpers.apply(bone,point);
             if(hair&&bone==10)return windFlex(dynamics.hair(point),std::clamp((.31f-point.y)/.65f,0.f,1.f),.35f);
             if(!rigid&&(bone==17||bone==23))point=grip.bend(bone,point);
@@ -1837,9 +1853,13 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
             bool editingSkin=preview&&skinMesh&&eal::editing()&&eas::draft;
             if(originalFace&&skinMesh&&t.feature==portrait::Iris)continue;
             if(editingSkin&&eas::draft->rig.hidden[eas::partOf(t.bone)])continue;
+            bool needZone=direct.collecting||(originalFace&&t.region==1)||(extra&&(extra->hiddenZones||!extra->zones.empty()));
+            size_t zone=skinMesh?(needZone?gizmo::target(t,bodyChoice,originalFace,style):gizmo::none):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
+            if(extra&&gizmo::hidden(*extra,zone)&&zone!=gizmo::WhiteZone)continue;
             if(direct.collecting){
                 size_t firstVertex=v.size()-direct.base;
-                size_t target=skinMesh?gizmo::target(t,bodyChoice,originalFace,style):size_t(hair?gizmo::HairZone:gizmo::ClothZone);
+                size_t target=zone;
+                if(originalFace&&skinMesh&&t.region==1)direct.samples.push_back({firstVertex,&t,zone});
                 auto& ranges=direct.ranges;
                 if(!ranges.empty()&&ranges.back().id==target&&ranges.back().last==firstVertex)ranges.back().last+=3;
                 else ranges.push_back({firstVertex,firstVertex+3,target,{}});
@@ -1858,6 +1878,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     auto shaped=portrait::deform(bind,bodyChoice,t.feature,style,t.ear[i]);
                     if(t.feature==portrait::Brow)shaped=forehead.fit(shaped,portrait::heads[bodyChoice].scale);
                     local=anatomy::local(joint,shaped);
+                }
+                if(extra&&!extra->zones.empty()){
+                    if(originalFace&&skinMesh&&t.region==1)
+                        local=anatomy::local(joint,gizmo::faceEdit(anatomy::rest(joint,local),bodyChoice,zone,*extra));
+                    if(zone==gizmo::ClothZone&&extra->zones.count(zone))
+                        local=anatomy::local(joint,gizmo::applyZone(anatomy::rest(joint,local),blank::bones[33].pivot,extra->zones.at(zone),1));
                 }
                 Vec originalPoint=local;
                 local=deformPart(joint,local,hair,!hair);
@@ -1905,6 +1931,10 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     auto bind=anatomy::rest(t.bone,t.points[i]);
                     if(t.feature==portrait::Sclera){
                         auto uv=portrait::eyeUV(bind,bodyChoice,style,gaze);
+                        if(extra&&extra->zones.count(gizmo::IrisZone)){
+                            auto& a=extra->zones.at(gizmo::IrisZone).values;
+                            uv=blank::rotate({(uv.x-a[0]*42)/a[6],(uv.y-a[1]*36)/a[7],0},{-a[3],-a[4],-a[5]});uv.z=0;
+                        }
                         if(direct.collecting){
                             if(!i)direct.eyes.push_back({v.size()-direct.base,{}});
                             direct.eyes.back().uv[i]=uv;
@@ -1912,6 +1942,9 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                         int white=dye(portrait::Whites,0xffffff),iris=dye(portrait::Irises,0xffffff);
                         auto pair=[&](int shift){return float(((white>>shift)&255)*256+((iris>>shift)&255));};
                         float code=1300.f+irisSlot+(style.color[portrait::Irises]>=0?65.f:0.f);
+                        bool noIris=extra&&gizmo::hidden(*extra,gizmo::IrisZone),noWhite=extra&&gizmo::hidden(*extra,gizmo::WhiteZone);
+                        if(noIris)uv={3,3,0};
+                        if(noWhite)code+=500;
                         v.push_back({q.x,q.y,q.z,pair(16),pair(8),pair(0),0,code,uv.x,uv.y});
                         continue;
                     }
@@ -1930,18 +1963,34 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                                          (((lower>>(shift+3))&31)<<5)|((edge>>(shift+3))&31));
                         };
                         v.push_back({q.x,q.y,q.z,channel(skin.x,16),channel(skin.y,8),channel(skin.z,0),0,
-                            1450.f+style.type[portrait::PaintKind],(bind.x-h.center)/(.413f*h.scale),
+                            1450.f+style.type[portrait::PaintKind]+5*(10-style.opacity[portrait::Style::LipAlpha]),(bind.x-h.center)/(.413f*h.scale),
                             (bind.y-h.mouth+.007f)/(.150f*h.scale)});
                         continue;
                     }
-                    if(t.feature==portrait::Skin&&(style.liner>=0||style.linerStrength!=10)&&
-                       t.ear[0]==std::array<signed char,3>{}&&t.ear[1]==std::array<signed char,3>{}&&t.ear[2]==std::array<signed char,3>{}){
-                        int liner=style.liner<0?0x6a2313:style.liner;
+                    if(t.feature==portrait::Skin||t.feature==portrait::Ear||t.feature==portrait::LipSurface){
+                        using Paint=portrait::Style;
+                        bool lid=zone==gizmo::LidZone,ear=zone==gizmo::EarZone;
+                        int inkColor=ear?style.tint[Paint::EarInk]:lid?style.tint[Paint::LidInk]:style.liner<0?0x6a2313:style.liner;
+                        int alpha=ear?(style.earLines?style.opacity[Paint::EarInk]:0):lid?style.opacity[Paint::LidInk]:style.linerStrength;
+                        float x=std::abs(bind.x-h.center)/h.scale,y=(bind.y-h.y)/h.scale;
+                        float cheek=bind.z<-.5f&&!ear&&!lid?portrait::fall(x-1.24f,.93f)*portrait::fall(y+.61f,.6f):0;
+                        Vec baseColor=blank::mix(skin,creator::rgb(style.tint[Paint::Blush]),cheek*style.opacity[Paint::Blush]*.088f);
+                        float dots=(bind.z<-.5f&&!ear&&!lid)?portrait::fall(y+.55f,.56f)*portrait::fall(x-.85f,1.34f):0;
                         auto packLine=[&](float base,int shift){
-                            return float((int(std::clamp(base*light,0.f,1.f)*255+.5f)<<8)|((liner>>shift)&255));
+                            int a=int(std::clamp(base*light,0.f,1.f)*255+.5f);
+                            int freckles=(style.tint[Paint::Freckles]>>(shift+4))&15;
+                            return float((a<<16)|(((inkColor>>shift)&255)<<8)|(freckles<<4)|int(dots*style.opacity[Paint::Freckles]*1.5f+.5f));
                         };
-                        v.push_back({q.x,q.y,q.z,packLine(skin.x,16),packLine(skin.y,8),packLine(skin.z,0),0,
-                            1230.f+style.linerStrength,t.uv[i].u/65535.f,t.uv[i].v/65535.f});
+                        float u=t.uv[i].u/65535.f,w=t.uv[i].v/65535.f;
+                        size_t line=ear?gizmo::EarInkZone:gizmo::LinerZone;
+                        if(extra&&!lid&&extra->zones.count(line)){
+                            auto& a=extra->zones.at(line).values;
+                            Vec center=ear?Vec{.956f,.92f,0}:Vec{u>.5f?.73f:.27f,.57f,0};
+                            auto uv=blank::rotate({(u-center.x-a[0]) /a[6],(w-center.y+a[1])/a[7],0},{-a[3],-a[4],-a[5]});
+                            u=center.x+uv.x;w=center.y+uv.y;
+                        }
+                        v.push_back({q.x,q.y,q.z,packLine(baseColor.x,16),packLine(baseColor.y,8),packLine(baseColor.z,0),0,
+                            1510.f+alpha,u,w});
                         continue;
                     }
                     if(ink>=0)shadeColor=material(creator::rgb(ink));
@@ -1965,7 +2014,12 @@ static void renderAvatar(std::vector<Vertex>&v,const World& w,bool first,const l
                     int code=piece.cells[f.cell];ClothFilter filter(piece,f.cell);
                     if(!code&&!filter.key)continue;
                     auto point=[&](const tailor::Point& u){
-                        auto base=original::local(u.joint,u.p);
+                        auto bind=u.p;
+                        if(extra&&extra->zones.count(20040+shape)){
+                            Vec pivot=blank::bones[shape==tailor::Cap?10:shape==tailor::Shirt?4:33].pivot;
+                            bind=gizmo::applyZone(bind,pivot,extra->zones.at(20040+shape),1);
+                        }
+                        auto base=original::local(u.joint,bind);
                         auto local=blank::add(deformPart(u.joint,base,false,true),blank::mul(tailor::fitting(u,piece),1.f/16.f));
                         if(shape==tailor::Skirt){
                             static const auto skirt=original::fitted("SASTRERIA",3,0,original::ink);
@@ -2889,6 +2943,7 @@ static constexpr int chapterRows[]={5,5,8,5,5,5};
 static constexpr const char* portraitPages[]={"CEJAS / PESTANAS","OJOS / IRIS","NARIZ","OREJAS","BOCA","BARBILLA"};
 static int portraitPage=0;
 static int portraitChannel=0,makeupTab=0;
+static bool shadowEdit=false;
 static int chapterOf(EC id){
     for(int i=0;i<int(std::size(chapters));++i)for(int j=0;j<chapterRows[i];++j)if(chapters[i][j]==id)return i;
     return 0;
@@ -2900,7 +2955,7 @@ static float panX=0,panY=0;
 static bool rotatingECC=false;
 static void switchECC(EC id){
     bool keepEye=(section==EC::Eyes||section==EC::Iris)&&(id==EC::Eyes||id==EC::Iris);
-    direct.clear();section=id;subIndex=0;layerPanel=false;secondaryColor=false;
+    shadowEdit=false;direct.clear();section=id;subIndex=0;layerPanel=false;secondaryColor=false;
     if(!keepEye)layerIndex=0;
     if(workshop::modern)focusSection(id);
     legAdjust=false;
@@ -3268,7 +3323,7 @@ static void selectInstalled(size_t index){
         switchECC(EC::Clothes);
         auto ids=sewing.installedIds();
         layerPage=(modelExtra.layers.size()+size_t(std::find(ids.begin(),ids.end(),index)-ids.begin()))/6;
-        direct.selected=index;direct.tool=gizmo::Select;layerPanel=showLayers=true;
+        direct.selected=index;direct.nativeSelection=20040+index-tailor::Inventory::pickBase;direct.tool=gizmo::Select;layerPanel=showLayers=true;
         dock::layout.show(dock::Inspector);saveError.clear();return;
     }
     if(index>=modelExtra.layers.size())return;
@@ -3328,9 +3383,12 @@ static void selectViewportPiece(size_t id){
     bool close=faceFocus;
     if(gizmo::native(id)){
         using namespace gizmo;
-        if(id<=LeftLegZone){
-            switchECC(id==HeadZone?EC::Head:id==TorsoZone?EC::Body:id>=RightLegZone?EC::Legs:EC::Rig);
-            regionIndex=id-HeadZone+1;legAdjust=id>=RightLegZone;
+        if(gizmo::panel(id)>=0){
+            switchECC(id==HeadZone?EC::Head:id==TorsoZone?EC::Body:EC::Rig);
+            regionIndex=id<=LeftLegZone?id-HeadZone+1:2;
+        }else if(id==LidZone||id==EarInkZone){
+            switchECC(EC::Portrait);portraitPage=id==LidZone?1:3;portraitChannel=0;
+            shadowEdit=true;
         }else if(id==HairZone||id==ClothZone||id==LinerZone){
             switchECC(id==HairZone?EC::Hair:id==ClothZone?EC::Clothes:EC::Makeup);
             if(id==LinerZone)makeupTab=0;
@@ -3592,7 +3650,7 @@ static void rpgPortrait(std::vector<Vertex>& v,const lowpoly::Catalog& catalog,b
     if(account)scale=std::min(.52f*aspect/std::max(.01f,maxX-minX),.80f/std::max(.01f,maxY-minY));
     for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];
         if(account){p.x=-.37f+(p.x-(minX+maxX)*.5f)*scale/aspect;p.y=-.46f+(p.y-minY)*scale;}
-        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1230||p.material>1240)&&(p.material<1300||p.material>=1430)&&(p.material<1450||p.material>1454))p.material=0;v.push_back(p);}
+        else{p.x=rpgX(804+(p.x-(minX+maxX)*.5f)*scale);p.y=rpgY(664-(p.y-minY)*scale);}p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1230||p.material>1240)&&(p.material<1300||p.material>=1430)&&(p.material<1450||(p.material>1520&&(p.material<1800||p.material>=1930))))p.material=0;v.push_back(p);}
 }
 static void drawRpg(std::vector<Vertex>& v,const World& world,const lowpoly::Catalog& catalog,float aspect,bool art){
     const size_t firstVertex=v.size();
@@ -3781,7 +3839,32 @@ static size_t viewportTarget(float x,float y){
         return Vec{p.x,p.y,p.z};
     };
     auto origin=unproject(0);
-    return gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)),&direct.eyes);
+    size_t index=0;Vec bary{};
+    auto id=gizmo::pick(direct.points,direct.ranges,origin,lowpoly::unit(blank::sub(unproject(1),origin)),&direct.eyes,&index,&bary);
+    if(id==gizmo::IrisZone&&gizmo::hidden(modelExtra,id))id=gizmo::WhiteZone;
+    if(id==gizmo::WhiteZone&&gizmo::hidden(modelExtra,id))return gizmo::none;
+    if(!gizmo::native(id))return id;
+    auto it=std::lower_bound(direct.samples.begin(),direct.samples.end(),index,[](const auto& item,size_t key){return item.first<key;});
+    if(it==direct.samples.end()||it->first!=index)return id;
+    auto& t=*it->face;
+    if(id==gizmo::HeadZone||id==gizmo::EarZone||id==gizmo::MouthZone||id==gizmo::NoseZone||id==gizmo::ChinZone){
+        if(t.feature==portrait::Oral)return id;
+        if((id==gizmo::EarZone||id==gizmo::HeadZone)&&portraitInk.size()==2048*2048&&index+2<direct.texels.size()){
+            auto* uv=direct.texels.data()+index;
+            int u=int((uv[0].u*bary.x+uv[1].u*bary.y+uv[2].u*bary.z)/32);
+            int v=int((uv[0].v*bary.x+uv[1].v*bary.y+uv[2].v*bary.z)/32);
+            if(portraitInk[std::clamp(v,0,2047)*2048+std::clamp(u,0,2047)]){
+                if(id==gizmo::EarZone&&modelExtra.facial.earLines&&modelExtra.facial.opacity[portrait::Style::EarInk])return gizmo::EarInkZone;
+                if(id==gizmo::HeadZone&&modelExtra.facial.linerStrength)return gizmo::LinerZone;
+            }
+        }
+        if(id!=gizmo::EarZone){
+            auto rest=edw::anatomy::rest(t.bone,blank::add(blank::mul(t.points[0],bary.x),blank::add(blank::mul(t.points[1],bary.y),blank::mul(t.points[2],bary.z))));
+            for(auto part:{gizmo::NoseZone,gizmo::MouthZone,gizmo::ChinZone})if(gizmo::mask(part,rest,look.body)>.5f)return part;
+            return gizmo::HeadZone;
+        }
+    }
+    return id;
 }
 static void lightViewport(std::vector<Vertex>& v){
     if(direct.points.empty()||direct.trial||eal::studio()||animalPreview>=0)return;
@@ -3804,6 +3887,25 @@ static void lightViewport(std::vector<Vertex>& v){
         }
         if(strength>0)for(size_t j=r.first;j<r.last;++j)v[direct.base+j].ui=-strength;
     }
+    for(auto& sample:direct.samples){
+        auto id=sample.target;
+        auto& t=*sample.face;
+        if(id==gizmo::EarZone||id==gizmo::LidZone){
+            float line=glow(id==gizmo::EarZone?gizmo::EarInkZone:gizmo::LidZone);
+            if(line>0)for(int i=0;i<3;++i)v[direct.base+sample.first+i].ui=-1-line;
+            continue;
+        }
+        if(t.feature==portrait::Oral||!(id==gizmo::HeadZone||id==gizmo::NoseZone||id==gizmo::ChinZone||id==gizmo::MouthZone))continue;
+        for(int i=0;i<3;++i){
+            auto& a=v[direct.base+sample.first+i];
+            auto bind=anatomy::rest(t.bone,t.points[i]);
+            float value=0;
+            for(auto z:{gizmo::HeadZone,gizmo::NoseZone,gizmo::MouthZone,gizmo::ChinZone})
+                value=std::max(value,glow(z)*gizmo::mask(z,bind,look.body));
+            if(id==gizmo::HeadZone&&glow(gizmo::LinerZone)>0)value=1+glow(gizmo::LinerZone);
+            a.ui=-value;
+        }
+    }
 }
 static void endDock(){
     if(dock::layout.drag>=0){dock::layout.drag=-1;dock::persist();}
@@ -3818,11 +3920,16 @@ static void tryAvatar(std::vector<Vertex>& v,const World& mannequin,const lowpol
             return;
         }
     }
-    direct.eyes.clear();
+    direct.samples.clear();direct.eyes.clear();
     direct.collecting=workshop::modern&&!eal::studio();
     avatar(v,mannequin,false,catalog,true);
     direct.collecting=false;
     if(eal::studio())return;
+    direct.texels.resize(v.size()-direct.base);
+    for(auto& sample:direct.samples)for(int j=0;j<3;++j){
+        auto& a=v[direct.base+sample.first+j];
+        direct.texels[sample.first+j]={uint16_t(std::clamp(a.fabricU,0.f,1.f)*65535),uint16_t(std::clamp(a.fabricV,0.f,1.f)*65535)};
+    }
     direct.points.reserve(v.size()-direct.base);
     for(size_t i=direct.base;i<v.size();++i)direct.points.push_back({v[i].x,v[i].y,v[i].z});
 }
@@ -3835,8 +3942,19 @@ static void removeFeature(size_t index,bool iris){
     modelExtra.layers.erase(modelExtra.layers.begin()+index);
 }
 static void eraseSelected(){
+    if(gizmo::native(direct.nativeSelection)&&direct.nativeSelection<20040&&!direct.dragging){
+        remember();auto id=direct.nativeSelection;
+        if(id==gizmo::LidZone)modelExtra.facial.opacity[portrait::Style::LidInk]=0;
+        else if(id==gizmo::EarInkZone)modelExtra.facial.earLines=false;
+        else if(id==gizmo::LinerZone)modelExtra.facial.linerStrength=0;
+        else if(id==gizmo::EarZone)modelExtra.facial.type[portrait::EarKind]=4;
+        else if(id==gizmo::HairZone)look.hair=0;
+        else if(id==gizmo::ClothZone)look.cloth=0;
+        else modelExtra.hiddenZones|=uint64_t(1)<<(id-gizmo::HeadZone);
+        direct.clear();direct.points.clear();hits.clear();saveError="ZONA QUITADA / CTRL Z";return;
+    }
     if(layerPanel&&animalPreview<0&&sewing.installed(direct.selected)){
-        remember();sewing.detach(direct.selected);
+        remember();modelExtra.zones.erase(direct.nativeSelection);sewing.detach(direct.selected);
         saveError=atelier::save()?"PRENDA RETIRADA / CTRL Z":"ERROR AL GUARDAR SASTRERIA";
         layerPanel=false;direct.clear();direct.points.clear();hits.clear();return;
     }
@@ -3904,7 +4022,7 @@ static void creatorClick(HWND hwnd,int mx,int my){
         }
         if(eas::state.active){easViewportDown(hwnd,px,py);return;}
         if(animalPreview<0&&!direct.trial){
-            if(gizmo::transforms(direct.tool)&&layerPanel&&direct.selected<modelExtra.layers.size()){
+            if(gizmo::transforms(direct.tool)&&(gizmo::native(direct.nativeSelection)||(layerPanel&&direct.selected<modelExtra.layers.size()))){
                 float best=81;const gizmo::Handle* handle=nullptr;
                 for(auto& h:direct.handles){
                     float d=gizmo::distance2(h,px,py);
@@ -3912,6 +4030,10 @@ static void creatorClick(HWND hwnd,int mx,int my){
                 }
                 if(handle){
                     auto target=*handle;
+                    if(gizmo::native(direct.nativeSelection)){
+                        remember();direct.handle=target;direct.x=px;direct.y=py;direct.dragging=true;
+                        direct.before=modelExtra.zones[direct.nativeSelection];SetCapture(hwnd);return;
+                    }
                     if(target.owner!=gizmo::none&&(target.owner%256!=direct.selected||(target.owner&rightHit)||(!modelExtra.layers[direct.selected].side&&modelExtra.layers[direct.selected].face&&modelExtra.layers[direct.selected].slot<2))){
                         auto tool=direct.tool;selectViewportPiece(target.owner);direct.tool=tool;
                     }
@@ -4112,12 +4234,14 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 else if(wp==VK_LEFT||wp==VK_RIGHT){libraryAudio.stop();libraryView.move(wp==VK_LEFT?-1:1);libraryHits.clear();}
             }
             else if(mode==Mode::Creator&&direct.dragging){
-                if(wp==VK_ESCAPE&&direct.selected<modelExtra.layers.size()){
+                if(wp==VK_ESCAPE&&gizmo::native(direct.nativeSelection)){
+                    modelExtra.zones[direct.nativeSelection]=direct.before;direct.dragging=false;ReleaseCapture();
+                }else if(wp==VK_ESCAPE&&direct.selected<modelExtra.layers.size()){
                     modelExtra.layers[direct.selected]=direct.initial;if(direct.other<modelExtra.layers.size())modelExtra.layers[direct.other]=direct.otherInitial;direct.dragging=false;ReleaseCapture();
                 }
             }
             else if(mode==Mode::Creator&&wp==VK_DELETE)eraseSelected();
-            else if(mode==Mode::Creator&&layerPanel&&!keys[VK_CONTROL]&&(wp=='W'||wp=='E'||wp=='R'||wp=='Q')){
+            else if(mode==Mode::Creator&&(layerPanel||gizmo::native(direct.nativeSelection))&&!keys[VK_CONTROL]&&(wp=='W'||wp=='E'||wp=='R'||wp=='Q')){
                 direct.tool=wp=='Q'?gizmo::Select:wp=='W'?gizmo::Move:wp=='E'?gizmo::Rotate:gizmo::Scale;direct.handles.clear();
             }
             else if(wp==VK_RETURN&&mode==Mode::Creator)finishCreator(hwnd,true);
@@ -4315,6 +4439,16 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             return 0;
         }
         if(direct.dragging){
+            if((wp&MK_LBUTTON)&&gizmo::native(direct.nativeSelection)){
+                auto h=direct.handle;
+                float dx=(mouseX+1)*683-direct.x,dy=(1-mouseY)*372-direct.y;
+                float amt=(dx*h.dx+dy*h.dy)/std::max(.01f,std::hypot(h.dx,h.dy))*(keys[VK_SHIFT]?.2f:1.f);
+                auto& zone=modelExtra.zones[direct.nativeSelection];zone=direct.before;auto& a=zone.values;
+                if(direct.tool==gizmo::Move)a[h.axis]=std::clamp(a[h.axis]+amt*h.units,-2.f,2.f);
+                if(direct.tool==gizmo::Rotate)a[3+h.axis]=std::remainder(a[3+h.axis]+amt*1.15f,360.f);
+                if(direct.tool==gizmo::Scale)a[6+h.axis]=std::clamp(a[6+h.axis]*std::exp(amt*.012f),.15f,4.f);
+                return 0;
+            }
             if(!(wp&MK_LBUTTON)||direct.selected>=modelExtra.layers.size()){direct.dragging=false;ReleaseCapture();return 0;}
             float px=(mouseX+1)*683,py=(1-mouseY)*372;
             float dx=px-direct.x,dy=py-direct.y;
@@ -4420,27 +4554,17 @@ static void eccMenu(HWND hwnd,int which){
     dock::persist();
 }
 static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
-    if(!gizmo::transforms(direct.tool)||!layerPanel||direct.trial||animalPreview>=0||direct.selected>=modelExtra.layers.size())return;
-    size_t other=otherEye(direct.selected);
-    for(auto& range:direct.ranges)if(range.id<1024&&range.last<=direct.points.size()){
-        size_t owner=range.id%256;
-        if(owner!=direct.selected&&owner!=other)continue;
-        bool iris=section==EC::Iris&&modelExtra.layers[owner].iris;
-        if(bool(range.id&irisHit)!=iris)continue;
-        Vec lo=direct.points[range.first],hi=lo;
-        for(size_t i=range.first;i<range.last;++i){
-            auto p=direct.points[i];
-            lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
-            hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
-        }
-        auto center=blank::mix(lo,hi,.5f);
+    bool native=gizmo::native(direct.nativeSelection);
+    if(!gizmo::transforms(direct.tool)||direct.trial||animalPreview>=0||(!native&&(!layerPanel||direct.selected>=modelExtra.layers.size())))return;
+    size_t other=native?gizmo::none:otherEye(direct.selected);
+    auto draw=[&](gizmo::Range range,Vec center){
         auto project=[](Vec p){
             XMFLOAT3 out;XMStoreFloat3(&out,XMVector3TransformCoord(XMVectorSet(p.x,p.y,p.z,1),XMLoadFloat4x4(&direct.vp)));
             return Vec{(out.x+1)*683,(1-out.y)*372,out.z};
         };
         auto c=project(center);
         if(!direct.dragging){direct.cx=c.x;direct.cy=c.y;}
-        if(!(c.z>=0&&c.z<=1&&c.x>=r.x&&c.x<r.x+r.w&&c.y>r.y+26&&c.y<r.y+r.h-32))continue;
+        if(!(c.z>=0&&c.z<=1&&c.x>=r.x&&c.x<r.x+r.w&&c.y>r.y+26&&c.y<r.y+r.h-32))return;
         auto point=[](float x,float y){return Vec{x/683-1,1-y/372,0};};
         auto segment=[&](float x,float y,float a,float b,Color color,float size){
             float len=std::max(.001f,std::hypot(a,b)),u=-b*size/len,w=a*size/len;
@@ -4464,7 +4588,7 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
             }else{
                 auto diff=blank::sub(project(blank::add(center,range.axes[i])),c);
                 float pixels=std::hypot(diff.x,diff.y);
-                float unit=.1f/std::max(1.f,pixels);
+                float unit=(native?.075f:.1f)/std::max(1.f,pixels);
                 if(pixels<3.f||pixels<.25f*std::abs(range.axes[i].z)*372.f){
                     diff={-.72f,.72f,0};unit=.002f;
                 }
@@ -4485,6 +4609,35 @@ static void drawDirectTools(std::vector<Vertex>& v,dock::Box r){
             }
         }
         rect(v,(c.x-4)/683-1,1-(c.y-4)/372,8.f/683,8.f/372,{1,.87f,.54f});
+    };
+    auto key=direct.nativeSelection;
+    if(sewing.installed(direct.selected))key=direct.selected;
+    if(key==gizmo::IrisZone)key=gizmo::WhiteZone;
+    if(key==gizmo::EarInkZone)key=gizmo::EarZone;
+    if(key==gizmo::LinerZone)key=gizmo::WhiteZone;
+    Vec sum{};int count=0;
+    for(auto& range:direct.ranges)if(range.last<=direct.points.size()&&range.first<range.last){
+        if(native){
+            if(range.id==key)for(size_t i=range.first;i<range.last;++i){sum=blank::add(sum,direct.points[i]);++count;}
+            continue;
+        }
+        if(range.id>=1024)continue;
+        size_t owner=range.id%256;
+        if(owner!=direct.selected&&owner!=other)continue;
+        bool iris=section==EC::Iris&&modelExtra.layers[owner].iris;
+        if(bool(range.id&irisHit)!=iris)continue;
+        Vec lo=direct.points[range.first],hi=lo;
+        for(size_t i=range.first;i<range.last;++i){
+            auto p=direct.points[i];
+            lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+            hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+        }
+        draw(range,blank::mix(lo,hi,.5f));
+    }
+    if(count){
+        gizmo::Range range{0,0,direct.nativeSelection,{}};
+        range.axes={Vec{.075f,0,0},Vec{0,.075f,0},Vec{0,0,-.075f}};
+        draw(range,blank::mul(sum,1.f/count));
     }
 }
 static float labDistance=1e9f;
@@ -4660,9 +4813,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     if(!eal::studio()&&id==dock::Viewport&&animalPreview<0){
         if(direct.trial){
             fill(390,69,410,29,panel);label(390,69,410,29,"VISTA PREVIA / CLIC PARA APLICAR",gold,true);
-        }else if(layerPanel&&sewing.installed(direct.selected)){
-            button(350,68,450,27,"DEL / QUITAR PRENDA DE SASTRERIA",[](HWND){eraseSelected();});
-        }else if(layerPanel&&direct.selected<modelExtra.layers.size()){
+        }else if(gizmo::native(direct.nativeSelection)||(layerPanel&&direct.selected<modelExtra.layers.size())){
             const char* tools[]={"W  MOVER","E  ROTAR","R  ESCALAR"};
             for(int i=0;i<3;++i)button(222+143*i,68,139,27,tools[i],[i](HWND){direct.tool=gizmo::Tool(i);direct.handles.clear();},int(direct.tool)==i);
             button(651,68,141,27,"DEL BORRAR",[](HWND){eraseSelected();});
@@ -4855,7 +5006,8 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
 
         int page=section==EC::Makeup?6+makeupTab:portraitPage;
         if(section==EC::Makeup){
-            for(int j=0;j<2;++j)button(1006+171*j,76,169,26,j?"LABIAL":"DELINEADO",[j](HWND){makeupTab=j;portraitChannel=0;},j==makeupTab);
+            static const char* tabs[]={"DELINEADO","LABIAL","RUBOR","PECAS"};
+            for(int j=0;j<4;++j)button(1006+85*j,76,84,26,tabs[j],[j](HWND){makeupTab=j;portraitChannel=0;direct.clear();},j==makeupTab);
         }else label(1006,78,340,24,portraitPages[page],gold,true);
         if(modelExtra.chibi||!lowpoly::femaleBody(look.body)){
             label(1006,123,340,25,"REQUIERE CABEZA PORTRAIT",muted,true);
@@ -4868,6 +5020,30 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             return;
         }
         using namespace portrait;
+        if(page>=8||(shadowEdit&&(page==1||page==3))){
+            int paint=page==1?Style::LidInk:page==3?Style::EarInk:page==8?Style::Blush:Style::Freckles;
+            auto& face=modelExtra.facial;
+            bool ear=paint==Style::EarInk;
+            if(page<6)label(1006,110,340,25,ear?"SOMBRA DE OREJA":"SOMBRA DE PARPADO",cyan,true);
+            step(151,"OPACIDAD",std::to_string(ear&&!face.earLines?0:face.opacity[paint]*10)+"%",[paint,ear](int d){
+                auto& f=modelExtra.facial;int& a=f.opacity[paint];
+                if(ear&&!f.earLines){f.earLines=true;a=0;}
+                a=std::clamp(a+d,0,10);
+            });
+            fill(1006,204,160,27,material(creator::rgb(face.tint[paint])));
+            wheel(1260,274,77,[paint,ear](int color){
+                auto& f=modelExtra.facial;f.tint[paint]=color;
+                if(ear)f.earLines=true;
+                if(!f.opacity[paint])f.opacity[paint]=7;
+            });
+            button(1006,253,160,27,"QUITAR",[paint](HWND){remember();modelExtra.facial.opacity[paint]=0;});
+            button(1006,385,340,28,"RESTABLECER",[paint,ear](HWND){
+                remember();auto& f=modelExtra.facial;f.tint[paint]=Style{}.tint[paint];f.opacity[paint]=Style{}.opacity[paint];
+                if(ear)f.earLines=true;
+            });
+            if(page<6)button(1006,436,340,28,"< VOLVER",[](HWND){shadowEdit=false;direct.clear();});
+            return;
+        }
         static constexpr int controls[8][6]={
             {BrowHeight,BrowTilt,BrowGap,BrowThickness,LashLength,LashGap},
             {EyeWidth,EyeHeight,EyeGap,EyeTilt,IrisSize,IrisAspect},
@@ -4915,24 +5091,29 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
                 auto& n=modelExtra.facial.texture;
                 do{n=(n+(d<0?64:1))%65;}while(!irisAvailable[n]);
             });
-            label(1006,478,179,22,"ARRASTRA PNG",cyan,true);
+            label(1006,450,179,22,"ARRASTRA PNG",cyan,true);
+            button(1006,480,174,28,"SOMBRA PARPADO",[](HWND){selectViewportPiece(gizmo::LidZone);});
         }
         if(page==3){
             button(1006,327,340,29,style.earLines?"LINEAS DE SOMBRA / SI":"LINEAS DE SOMBRA / NO",[](HWND){
                 remember();auto& lines=modelExtra.facial.earLines;lines=!lines;
             },style.earLines);
+            button(1006,366,340,29,"EDITAR SOMBRA",[](HWND){selectViewportPiece(gizmo::EarInkZone);});
         }
         static constexpr int channels[][3]={{Brows,Lashes,-1},{Whites,Irises,-1},{-1,-1,-1},{-1,-1,-1},
                                               {-1,-1,-1},{-1,-1,-1},{-1,-1,-1},{Lips,LowerLip,LipEdge}};
         static constexpr const char* colors[]={"CEJAS","PESTANAS","ESCLEROTICA","IRIS","SUPERIOR","","INFERIOR","BORDE"};
         if(page==6){
-            step(119,"INTENSIDAD",std::to_string(style.linerStrength),[](int d){
+            step(119,"OPACIDAD",std::to_string(style.linerStrength*10)+"%",[](int d){
                 auto& n=modelExtra.facial.linerStrength;n=std::clamp(n+d,0,10);
             });
             button(1006,175,176,28,"COLOR ORIGINAL",[](HWND){remember();modelExtra.facial.liner=-1;});
             fill(1006,211,176,23,material(creator::rgb(style.liner<0?0x6a2313:style.liner)));
             wheel(1265,243,68,[](int color){modelExtra.facial.liner=color;});
         }
+        if(page==7)step(147,"OPACIDAD",std::to_string(style.opacity[Style::LipAlpha]*10)+"%",[](int d){
+            int& a=modelExtra.facial.opacity[Style::LipAlpha];a=std::clamp(a+d,0,10);
+        });
         if(channels[page][0]>=0){
             int count=page==7?3:2;
             portraitChannel=std::clamp(portraitChannel,0,count-1);
@@ -4950,6 +5131,7 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
             for(int i:channels[page])if(i>=0)face.color[i]=-1;
             if(page==1)face.texture=0;
             if(page==3)face.earLines=true;
+            if(page==7)face.opacity[Style::LipAlpha]=10;
             if(page==6){face.liner=-1;face.linerStrength=10;}
         });
         button(1006,563,340,29,"TONO DE PIEL",[](HWND){switchECC(EC::Skin);});
@@ -4987,6 +5169,25 @@ static void creatorUI(std::vector<Vertex>& v,float aspect,const lowpoly::Catalog
     }
     if(section==EC::Rig||section==EC::Head||section==EC::Body||(section==EC::Legs&&legAdjust)){
         size_t k=section==EC::Head?1:section==EC::Body?2:section==EC::Legs?(regionIndex==6?6:5):regionIndex;
+        size_t zone=direct.nativeSelection;
+        if(!gizmo::native(zone)&&k==1)zone=gizmo::HeadZone;
+        int panelIndex=gizmo::panel(zone);
+        if(panelIndex>=0){
+            step(79,"ZONA",lowpoly::panelNames[panelIndex],[panelIndex](int d){
+                int next=(panelIndex+20+(d<0?-1:1))%20;selectViewportPiece(gizmo::byPanel[next]);
+            });
+            auto edit=modelExtra.zones.count(zone)?modelExtra.zones.at(zone):creator::Transform{};
+            static const char* axes[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ANCHO X","ALTO Y","PROF. Z"};
+            for(int j=0;j<9;++j)step(114+j*35,axes[j],num(edit.values[j]),[j,zone](int d){
+                auto& a=modelExtra.zones[zone].values[j];
+                a=std::clamp(a+d*(j<3?.005f:j<6?3.f:.025f),j<3?-2.f:j<6?-360.f:.15f,j<3?2.f:j<6?360.f:4.f);
+            });
+            button(1006,439,340,28,"RESTABLECER ZONA",[zone](HWND){
+                remember();modelExtra.zones.erase(zone);modelExtra.hiddenZones&=~(uint64_t(1)<<(zone-gizmo::HeadZone));
+            });
+            button(1006,479,340,28,"MOSTRAR ZONAS OCULTAS",[](HWND){remember();modelExtra.hiddenZones=0;});
+            return;
+        }
         if(section==EC::Legs)button(1006,79,340,27,"< TIPOS DE PIERNAS",[](HWND){legAdjust=false;});
         else label(1007,79,330,28,creator::anatomy[k],white);
         const char* fields[]={"POS X","POS Y","POS Z","ROT X","ROT Y","ROT Z","ANCHO X","ALTO Y","PROF. Z"};
@@ -5725,7 +5926,7 @@ static void libraryModel(std::vector<Vertex>& v,const library::Entry& e,const lo
  float scale=std::min(.47f*aspect/std::max(.01f,hiX-loX),.59f/std::max(.01f,hiY-loY));
  static std::vector<size_t> order;order.clear();for(size_t i=0;i+2<mesh.size();i+=3){if(face&&(mesh[i].y<loY||mesh[i+1].y<loY||mesh[i+2].y<loY))continue;order.push_back(i);}
  std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return mesh[a].z+mesh[a+1].z+mesh[a+2].z<mesh[b].z+mesh[b+1].z+mesh[b+2].z;});
- for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1230||p.material>1240)&&(p.material<1300||p.material>=1430)&&(p.material<1450||p.material>1454))p.material=0;v.push_back(p);}
+ for(auto i:order)for(size_t j=0;j<3;++j){auto p=mesh[i+j];p.x=.70f+(p.x-(loX+hiX)*.5f)*scale/aspect;p.y=.20f+(p.y-(loY+hiY)*.5f)*scale;p.z=0;p.ui=1;if(p.material!=1223.f&&p.material!=1224.f&&(p.material<1230||p.material>1240)&&(p.material<1300||p.material>=1430)&&(p.material<1450||(p.material>1520&&(p.material<1800||p.material>=1930))))p.material=0;v.push_back(p);}
 }
 #include "DebugGallery.inl"
 static void libraryUI(std::vector<Vertex>& v,float aspect,Renderer& renderer,const lowpoly::Catalog& catalog){
@@ -5840,7 +6041,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         commands::smoothCommands=true;
         WNDCLASSW wc{};wc.lpfnWndProc=wnd;wc.hInstance=instance;wc.lpszClassName=L"EDWGenesis";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);if(!RegisterClassW(&wc))throw std::runtime_error("Window registration failed");
         RECT r{0,0,LONG(width),LONG(height)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.37 Focus",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
+        HWND hwnd=CreateWindowW(wc.lpszClassName,L"Eternal Darkness World | 0.1.38 Sculpt",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,nullptr);
         if(!hwnd)throw std::runtime_error("Window creation failed");
         identityCatalog=std::make_unique<identity::Catalog>(gameDirectory/L"assets"/L"identity");chooseWound();
         assetLibrary.rememberBank(*identityCatalog);

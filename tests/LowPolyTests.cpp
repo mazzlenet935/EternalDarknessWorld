@@ -27,8 +27,17 @@ int main(int argc,char** argv){
         for(size_t id=0;id<c.sections.size();++id){
             std::map<size_t,int> counts;
             for(auto& t:c.sections[id])++counts[target(t,id,id!=0,{})];
-            for(size_t i=HeadZone;i<=LeftLegZone;++i)check(counts[i]>0,"body pick zone");
-            if(id)for(auto zone:{BrowZone,LashZone,WhiteZone,NoseZone,EarZone,MouthZone,ChinZone,LinerZone})
+            for(auto zone:byPanel)check(counts[zone]>0,"body pick zone");
+            edw::creator::Extras edits;
+            edits.zones[HeadZone].values[0]=.1f;
+            auto h=edw::lowpoly::collars[id];
+            edw::Vec neck{0,(h.neck+h.skull)*.5f,0};
+            check(bodyEdit(neck,10,id,edits).x==0,"skull displaced neck");
+            edits.zones.clear();edits.zones[NeckZone].values[0]=.1f;
+            check(bodyEdit(neck,7,id,edits).x>1&&bodyEdit({0,h.skull+.4f,0},10,id,edits).x==0,"neck isolation");
+            edits.zones.clear();edits.zones[ThumbL].values[0]=.1f;
+            check(bodyEdit({3.7f,16.4f,0},17,id,edits).x==3.7f&&bodyEdit({3.7f,16.4f,-1},17,id,edits).x>4,"thumb isolation");
+            if(id)for(auto zone:{BrowZone,LashZone,WhiteZone,NoseZone,EarZone,MouthZone,ChinZone,LidZone})
                 check(counts[zone]>0,"portrait pick zone");
         }
     }

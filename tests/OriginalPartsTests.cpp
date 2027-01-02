@@ -20,7 +20,7 @@ int main(int argc,char** argv){
       float y=anatomy::rest(t.bone,blank::sub(t.points[k],t.shellOffset[k])).y;
       bottom=std::min(bottom,y);top=std::max(top,y);
      }
-     if(std::abs(bottom-12.85f)>.005f||std::abs(top-22.25f)>.005f)return 12;
+     if(std::abs(bottom-12.85f)>.005f||std::abs(top-23.12f)>.005f)return 12;
     }
     for(auto& t:ts){if(t.bone<0||size_t(t.bone)>=blank::boneCount)return 5;for(auto q:t.points)if(!std::isfinite(q.x)||!std::isfinite(q.y)||!std::isfinite(q.z)||std::abs(q.x)>4||std::abs(q.y)>4||std::abs(q.z)>4)return 6;}
    }

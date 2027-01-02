@@ -545,8 +545,8 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(underwear(p)){
         if(!p.fittedSlot)return p.style==31?HemRange{24,28.4f}:HemRange{19.7f,30};
-        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {lo+3.75f,22.25f+(hi-19.f)*.25f};}
-        return {p.style==30?18.1f:p.style==31?15.95f:12.65f,22.25f};
+        if(p.style>=33){auto [lo,hi]=innerEdges(p.style,v);return {std::min(21.86f,lo+4.14f),23.36f+(hi-19.f)*.25f};}
+        return {p.style==30?18.55f:p.style==31?16.35f:13.05f,23.36f};
     }
     if(flower(p)&&p.fittedSlot==0)return {23.2f,29.14f};
     if(p.fittedSlot==0)return {(b==16||b==22)?-100.f:19.65f,30.f};
@@ -557,7 +557,7 @@ inline HemRange pattern(const Part& p,int b,Vec v){
     }
     if(p.fittedSlot==14)return flower(p)?HemRange{19.18f,21.45f}:HemRange{19.25f,20.6f};
     if(p.fittedSlot==1){
-        if(!flower(p)&&!heraldic(p))return {p.style==1?12.85f:2.3f,22.25f};
+        if(!flower(p)&&!heraldic(p))return {p.style==1?12.85f:2.3f,23.12f};
         if(b==36||b==39){
             if(flower(p))return {-100,11.65f};
             if(heraldic(p))return p.name.ends_with("MUSLERAS")?HemRange{10.9f,100}:HemRange{-100,11.2f};
@@ -1132,7 +1132,7 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
             emitSurface(middle,p.garmentColor,0);
         }else if(waistTrim){
             emitSurface(cut(surface,false,.72f),q.color,q.channel);
-            auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-21.53f;});
+            auto belt=clipBy(surface,[](const CutVertex& v){return v.p.y-v.offset.y-22.40f;});
             size_t firstBelt=out.size();
             emitSurface(belt,leather,1);
             for(size_t j=firstBelt;j<out.size();++j)out[j].materialPreset=4;
@@ -1272,6 +1272,44 @@ inline std::vector<Triangle> fit(const Part& p,const lowpoly::Mesh& body,bool un
         if(!hideRear)mountedHeart(raised,out,4,0,27.15f,.84f,1);
     }
     if(umbral(p)&&p.fittedSlot==14)mountedHeart(raised,out,33,0,20.15f,.64f,-1,.12f);
+    // A continuous saddle between the two leg openings. Sample the fitted
+    // shell along both inner edges instead of extending a skirt down the legs.
+    if(p.fittedSlot==1&&!identity::armor(p)&&!out.empty()){
+        float base=22.f;
+        for(auto& t:body)if(t.bone==33||t.bone==4||t.bone==36||t.bone==39)
+            for(auto v:t.points){
+                Vec q=anatomy::rest(t.bone,v);
+                if(std::abs(q.x)<.16f&&q.y>16.6f)base=std::min(base,q.y);
+            }
+        base=std::clamp(base-.14f,17.52f,20.f);
+        float width=underwear(p)&&p.style>=35?.39f:.53f;
+        std::array<Vec,9> last{};
+        for(int row=0;row<=24;++row){
+            float angle=pi*row/24;
+            float y=base+1.58f*(1-std::sin(angle));
+            float back=-std::cos(angle);
+            float z=back*(back<0?1.35f:1.75f);
+            std::array<Vec,9> strip{};
+            for(int j=0;j<=8;++j){
+                float x=width*(j-4)*.25f*(1+.38f*back*back);
+                Vec q{x,y+.07f*x*x,z};
+                // Match each end to the anterior/posterior contour at this height.
+                float depth=0;
+                for(auto& t:body)if(t.bone==33||t.bone==4||t.bone==36||t.bone==39){
+                    auto a=anatomy::rest(t.bone,t.points[0]),b=anatomy::rest(t.bone,t.points[1]),c=anatomy::rest(t.bone,t.points[2]);
+                    if(y<std::min({a.y,b.y,c.y})||y>std::max({a.y,b.y,c.y}))continue;
+                    b=blank::sub(b,a);c=blank::sub(c,a);
+                    float det=b.x*c.y-b.y*c.x;if(std::abs(det)<1.e-7f)continue;
+                    float u=((x-a.x)*c.y-(y-a.y)*c.x)/det,w=((y-a.y)*b.x-(x-a.x)*b.y)/det;
+                    if(u>=0&&w>=0&&u+w<=1)depth=std::max(depth,(a.z+b.z*u+c.z*w)*(back<0?-1:1));
+                }
+                if(depth>.2f)q.z=back*(depth+clearance(p,q,under)*16+.025f);
+                strip[j]=q;
+                if(row&&j)raised.quad(33,last[j-1],last[j],strip[j],strip[j-1],p.garmentColor);
+            }
+            last=strip;
+        }
+    }
     for(auto& [k,e]:edges)addHem(e);
     out.insert(out.end(),raised.part.triangles.begin(),raised.part.triangles.end());
     return out;

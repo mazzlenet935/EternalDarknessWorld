@@ -212,17 +212,20 @@ static void station(std::vector<Vertex>& v,int id,Vec base,bool editor){
         for(int i=0;i<3;++i){
             int joint=lowpoly::vertexBone(t.bone,t.joints[i]);
             posed[i]=at(p[i],joint);
-            p[i]=lowpoly::panelCoords(p[i],t.bone,id-1);
+        }
+        int panelKey=lowpoly::panelKey(t.bone,blank::mul(blank::add(p[0],blank::add(p[1],p[2])),1.f/3),id-1);
+        for(int i=0;i<3;++i){
+            p[i]=lowpoly::panelCoords(p[i],panelKey,id-1);
         }
         auto n=lowpoly::unit(lowpoly::cross(blank::sub(posed[1],posed[0]),blank::sub(posed[2],posed[0])));
         float light=.73f+.23f*std::abs(n.z)+.06f*std::abs(n.y);
         face(posed[0],posed[1],posed[2],shade({.98f,.97f,.94f},light),-1);
         if(!editor||guides)for(int k=0;k<3;++k){
             auto& vertex=v[v.size()-3+k];
-            if(editor){picks.back().bone=t.bone;picks.back().panel[k]=p[k];}
+            if(editor){picks.back().bone=panelKey;picks.back().panel[k]=p[k];}
             auto bind=anatomy::rest(t.bone,t.points[k]);
             vertex.g=bind.y>=24.99f?std::abs(bind.x)-lowpoly::collars[id-1].socket:(t.bone==4?-1.f:1.f);
-            vertex.material=960.f+lowpoly::panelIndex(t.bone);vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
+            vertex.material=960.f+lowpoly::panelIndex(panelKey);vertex.fabricU=p[k].x;vertex.fabricV=p[k].y;vertex.b=p[k].z;
         }
     }
     if(!editor)return;
@@ -310,9 +313,11 @@ static std::string sector(int shape,int i){
     auto& zone=zones[atlasBody][shape];
     if(!ready[atlasBody][shape]){
         for(auto& f:tailor::surface(models->sections[atlasBody],shape)){
-            zone[f.cell]=static_cast<unsigned char>(f.bone);
+
             Vec mid=blank::mul(blank::add(f.a.p,blank::add(f.b.p,f.c.p)),1.f/3);
-            auto code=lowpoly::panelId(f.bone,lowpoly::panelCoords(mid,f.bone,atlasBody));
+            int key=lowpoly::panelKey(f.bone,mid,atlasBody);
+            zone[f.cell]=static_cast<unsigned char>(key);
+            auto code=lowpoly::panelId(key,lowpoly::panelCoords(mid,key,atlasBody));
             if(!code.empty())quadrants[atlasBody][shape][f.cell]=code[1];
         }
         ready[atlasBody][shape]=true;

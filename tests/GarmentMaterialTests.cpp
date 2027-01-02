@@ -82,6 +82,11 @@ int main(int argc,char** argv){
             for(auto& t:mesh)channels|=1<<t.channel;
             if(channels!=3||original::clearance(g,{},false)>=.01f)return 77;
             if(slot==1){
+                for(float x:{-.1f,.01f,.1f}){
+                    bool covered=false;
+                    for(auto& t:mesh)if(ray({x,17,0},{0,1,0},t)>0){covered=true;break;}
+                    if(!covered)return 98;
+                }
                 for(float x:{-.12f,0.f,.12f})for(float y:{15.3f,15.8f,16.35f}){
                     bool closed=false;
                     for(auto& t:mesh)if(ray({x,y,-8},{0,0,1},t)>0){closed=true;break;}
@@ -391,6 +396,10 @@ int main(int argc,char** argv){
         sourceFace.extra.facial.earLines=false;
         sourceFace.extra.facial.liner=0x145390;
         sourceFace.extra.facial.linerStrength=6;
+        sourceFace.extra.facial.opacity[portrait::Style::Freckles]=6;
+        sourceFace.extra.facial.tint[portrait::Style::LidInk]=0x123456;
+        sourceFace.extra.zones[20001].values[2]=.125f;
+        sourceFace.extra.hiddenZones=128;
         sourceFace.extra.rgb=0x123456;
         std::stringstream faceSave;
         if(!creator::writeModel(faceSave,sourceFace)||!creator::readModel(faceSave,savedFace,bank)||
