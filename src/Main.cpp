@@ -79,6 +79,7 @@
 #include "RenderShader.h"
 #include "AdaptiveMesh.h"
 #include "RenderSettings.h"
+#include "EFENative.h"
 #include "ClientConfig.h"
 #include "Blueprints.h"
 #include "Tailoring.h"
@@ -89,6 +90,7 @@ using namespace edw;
 struct Vertex { float x,y,z,r,g,b,ui; float material=0; float fabricU=0,fabricV=0; };
 struct Color {float r,g,b;};
 static graphics::Settings renderOptions;
+static bool efeNativeRequested=false; // F9: native frame generation
 static std::filesystem::path renderOptionsFile;
 static bool renderPanel=false,rightAltHeld=false;
 static building::Site buildingSite;
@@ -123,6 +125,10 @@ class Renderer {
     ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso,uiPso,transparentPso;
     ComPtr<ID3D12Fence> fence;HANDLE eventHandle{};UINT64 fenceNumber=0;
     UINT stride{},w{},h{};Vertex* mapped{};
+    efe_native::Engine efeNative;
+    ComPtr<ID3D12CommandAllocator> efeAllocator;ComPtr<ID3D12GraphicsCommandList> efeList;
+    bool efeLastGenerated=false,efeFailed=false;
+    UINT64 efeGeneratedTotal=0;
     void wait(){++fenceNumber;ck(queue->Signal(fence.Get(),fenceNumber));if(fence->GetCompletedValue()<fenceNumber){ck(fence->SetEventOnCompletion(fenceNumber,eventHandle));WaitForSingleObject(eventHandle,INFINITE);}}
     void surfaces(){
         auto handle=rtHeap->GetCPUDescriptorHandleForHeapStart();
@@ -328,8 +334,21 @@ public:
         uploadImage(sheet,1024,1024,false,true);
     }
     ~Renderer(){if(vertices&&mapped)vertices->Unmap(0,nullptr);if(eventHandle)CloseHandle(eventHandle);}
-    void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
-    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio,UINT backgroundCount=0,XMMATRIX backgroundVP=XMMatrixIdentity(),Vec backgroundEye={},Vec sunDir={}){
+    bool nativeGenerated()const{return efeLastGenerated;}
+    bool nativeUnavailable()const{return efeFailed;}
+    UINT64 nativeGeneratedTotal()const{return efeGeneratedTotal;}
+    void resize(UINT width,UINT height){if(!width||!height||(width==w&&height==h))return;wait();efeNative.releaseTextures();efeLastGenerated=false;for(auto& t:targets)t.Reset();depth.Reset();ck(swap->ResizeBuffers(N,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0));w=width;h=height;surfaces();}
+    void draw(const std::vector<Vertex>& v,UINT worldCount,XMMATRIX vp,Vec eye,bool studio,UINT backgroundCount=0,XMMATRIX backgroundVP=XMMatrixIdentity(),Vec backgroundEye={},Vec sunDir={},bool nativeRequested=false){
+        efeLastGenerated=false;
+        if(!nativeRequested){efeNative.invalidate();efeFailed=false;}
+        bool nativeActive=nativeRequested&&!studio&&worldCount>0&&!efeFailed&&efeNative.prepare(device.Get(),w,h);
+        if(nativeActive&&(!efeAllocator||!efeList)){
+            efeAllocator.Reset();efeList.Reset();
+            if(FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&efeAllocator)))||
+               FAILED(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,efeAllocator.Get(),nullptr,IID_PPV_ARGS(&efeList)))||
+               FAILED(efeList->Close())){efeAllocator.Reset();efeList.Reset();nativeActive=false;}
+        }
+        if(nativeRequested&&!nativeActive&&!studio&&worldCount>0)efeFailed=true;
         if(v.size()>capacity){
             // Large collections of layered decals can outgrow the initial upload heap.
             const size_t next=(v.size()+65535)&~size_t(65535);
@@ -385,10 +404,30 @@ public:
         }
         list->DrawInstanced(opaque-backgroundCount,1,backgroundCount,0);if(worldCount>opaque){list->SetPipelineState(transparentPso.Get());list->DrawInstanced(worldCount-opaque,1,opaque,0);}
         if(studio)list->RSSetScissorRects(1,&scissor);
+        // Native EFE observes the world before HUD; the HUD is redrawn unchanged on synthetic frames.
+        if(nativeActive){list->OMSetRenderTargets(0,nullptr,FALSE,nullptr);efeNative.capture(list.Get(),targets[i].Get());list->OMSetRenderTargets(1,&rt,FALSE,&ds);}
         // HUD, inventory and catalog swatches use neutral studio lighting.
         list->SetGraphicsRoot32BitConstant(0,0,35);
         list->SetPipelineState(uiPso.Get());list->DrawInstanced(UINT(v.size())-worldCount,1,worldCount,0);
-        b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);ck(swap->Present(1,0));wait();
+        b=barrier(targets[i].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);list->ResourceBarrier(1,&b);ck(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);
+        const HRESULT realPresent=swap->Present(1,0);ck(realPresent);
+        // One extra image through the game's own DXGI swapchain. No second simulation update.
+        if(nativeActive&&efeNative.ready()&&realPresent==S_OK){
+            ck(efeAllocator->Reset());ck(efeList->Reset(efeAllocator.Get(),nullptr));
+            const UINT next=swap->GetCurrentBackBufferIndex();
+            auto nextRT=rtHeap->GetCPUDescriptorHandleForHeapStart();nextRT.ptr+=next*stride;
+            auto state=barrier(targets[next].Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET);efeList->ResourceBarrier(1,&state);
+            efeNative.predict(efeList.Get(),nextRT);
+            efeList->SetGraphicsRootSignature(root.Get());efeList->SetGraphicsRoot32BitConstants(0,40,&c,0);efeList->SetGraphicsRoot32BitConstant(0,0,35);
+            efeList->SetDescriptorHeaps(1,heaps);efeList->SetGraphicsRootDescriptorTable(1,rpgHeap->GetGPUDescriptorHandleForHeapStart());
+            efeList->RSSetViewports(1,&viewport);efeList->RSSetScissorRects(1,&scissor);efeList->OMSetRenderTargets(1,&nextRT,FALSE,&ds);
+            efeList->IASetVertexBuffers(0,1,&vb);efeList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            efeList->SetPipelineState(uiPso.Get());efeList->DrawInstanced(UINT(v.size())-worldCount,1,worldCount,0);
+            state=barrier(targets[next].Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);efeList->ResourceBarrier(1,&state);
+            ck(efeList->Close());ID3D12CommandList* generatedLists[]={efeList.Get()};queue->ExecuteCommandLists(1,generatedLists);const HRESULT generatedPresent=swap->Present(1,0);ck(generatedPresent);
+            if(generatedPresent==S_OK){efeLastGenerated=true;++efeGeneratedTotal;}
+        }
+        wait();
     }
 };
 #include "EASMedia.inl"
@@ -3957,6 +3996,7 @@ static LRESULT CALLBACK wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     case WM_KEYDOWN:case WM_SYSKEYDOWN:{
         bool fresh=(lp&(1LL<<30))==0;
         if(fresh)libraryOpeningScan=0;
+        if(fresh&&wp==VK_F9&&mode==Mode::Playing&&!commandOpen&&!onlinePanel){efeNativeRequested=!efeNativeRequested;return 0;}
         if(onlinePanel){
             if(fresh&&(wp==VK_RETURN||wp==VK_ESCAPE||wp==VK_F2))closeOnline(hwnd,wp==VK_RETURN);
             else if(wp=='A'&&(GetKeyState(VK_CONTROL)&0x8000))replaceAddress=true;
@@ -6097,7 +6137,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
         std::array<int,3> reserved{};
         onlineGame.placementReply=0;
         int previousHeld=bag.right(terrain),previousLeft=bag.left(terrain);mode=Mode::Playing;capture(hwnd,focused);
-        auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0;unsigned frames=0;
+        auto last=Clock::now();float accumulator=0,fpsTime=0,fps=0,efeGenFps=0;unsigned frames=0;UINT64 efeGenPrevious=renderer.nativeGeneratedTotal();
         float lifeClock=1,styleClock=1;
         int lastRight=-1,lastLeft=-1;
         std::string sentStyle,sentFabric;
@@ -6943,10 +6983,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                 rect(v,-.24f,-.21f,.48f,.083f,atelier::panel);
                 centered(v,(std::string("E USAR / F MOVER / ")+atelier::views[atelier::aimed]).c_str(),-.225f,.008f,aspect,atelier::gold);
             }
-            fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;fpsTime=0;frames=0;}
-            if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f,.0055f,aspect,white);
-                char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.91f,.0055f,aspect,white);
-                std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.86f,.0055f,aspect,white);}
+            fpsTime+=elapsed;++frames;if(fpsTime>=.5f){fps=frames/fpsTime;efeGenFps=float(renderer.nativeGeneratedTotal()-efeGenPrevious)/fpsTime;efeGenPrevious=renderer.nativeGeneratedTotal();fpsTime=0;frames=0;}
+            const bool efeGameplay=efeNativeRequested&&focused&&mode==Mode::Playing&&!creating&&!inventoryOpen&&!mapOpen&&!commandOpen&&!onlinePanel&&!radialPage&&!campMenu;
+            const float efeHudShift=efeGameplay?.055f:0.f;
+            if(efeGameplay){
+                char info[96];if(renderer.nativeUnavailable())std::snprintf(info,sizeof info,"EFE NATIVE NO DISPONIBLE");
+                else if(renderer.nativeGenerated())std::snprintf(info,sizeof info,"EFE ON  REAL %.0f + GEN %.0f = %.0f",fps,efeGenFps,fps+efeGenFps);
+                else std::snprintf(info,sizeof info,"EFE INICIANDO");
+                text(v,info,-.96f,.98f,.0065f,aspect,Color{1,.90f,0});
+            }
+            if(debug&&!creating&&mode!=Mode::Library&&mode!=Mode::Tailor){char buf[64];std::snprintf(buf,sizeof buf,"FPS %.0f TRI %u  TERRENO / EDICIONES %zu",fps,worldCount/3,terrain.surfaceField.brushes.size());text(v,buf,-.96f,.96f-efeHudShift,.0055f,aspect,white);
+                char meshInfo[160];std::snprintf(meshInfo,sizeof meshInfo,"AVATARES %zu  TRI %zu/%zu  OCULTAS %zu  INTERNAS %zu  LOD %zu",adaptiveFrame.actors,adaptiveFrame.submitted,adaptiveFrame.original,adaptiveFrame.hidden,adaptiveFrame.internal,adaptiveFrame.lod);text(v,meshInfo,-.96f,.91f-efeHudShift,.0055f,aspect,white);
+                std::snprintf(meshInfo,sizeof meshInfo,"CACHE %zu/%zu  FUERA %zu  PROXIES %zu  GPU %zu KB",adaptiveFrame.hits,adaptiveFrame.hits+adaptiveFrame.rebuilds,adaptiveFrame.cull,adaptiveFrame.proxy,(adaptiveFrame.submitted+adaptiveFrame.proxy*12)*3*sizeof(Vertex)/1024);text(v,meshInfo,-.96f,.86f-efeHudShift,.0055f,aspect,white);}
             if(debug&&mode==Mode::Playing&&!spectator&&!inventoryOpen&&!mapOpen){
                 // Draw over the character so the body cannot hide a probe.
                 auto rayOverlay=[&](Vec a,Vec b,Color color,bool hit){
@@ -6989,10 +7037,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
                     if(i<2)std::snprintf(label,sizeof label,"PIE %s  %s",i?"DER":"IZQ",feet.support[i].hit?"CONTACTO":"LIBRE");
                     if(i==2)std::snprintf(label,sizeof label,"CAPSULA  %s",world.grounded?"SUELO":"AIRE");
                     if(i==3)std::snprintf(label,sizeof label,"MIRA  %.2f M  %s",reach,found?"IMPACTO":"LIBRE");
-                    text(v,label,-.96f,.80f-i*.049f,.0055f,aspect,palette[i]);
+                    text(v,label,-.96f,.80f-efeHudShift-i*.049f,.0055f,aspect,palette[i]);
                 }
             }
-            renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye,solar);
+            renderer.draw(v,worldCount,view*projection,eye,creating,backgroundCount,backgroundVP,backgroundEye,solar,efeGameplay);
         }
         if(network&&onlineGame.ready()){
             sendBag();onlineGame.tick({world.player.x,world.player.y,world.player.z,world.facing},.01f);
